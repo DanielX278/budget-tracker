@@ -110,7 +110,11 @@ export async function parseReceiptMediaWithAI(
       ? 'Extract the transaction details from this PDF receipt, bill, or invoice.'
       : 'Extract the transaction details from this receipt photo or payment screenshot.';
 
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
   const prompt = `${intro}${noteContext}
+Today's date is ${todayStr}.
 Available user accounts: ${accountNames}.
 Default currency if none is visible or mentioned: ${options.defaultCurrency}.
 
@@ -125,6 +129,7 @@ Return ONLY valid JSON (no markdown, no explanation):
 }
 Rules:
 - Use the FINAL grand total paid (not subtotal, tax, or change).
+- For European receipt dates like DD/MM/YY or DD.MM.YYYY, interpret day first (DD/MM/YYYY). Never return a date after ${todayStr}.
 - If this is a refund or incoming payment, set "type" to "revenue".
 - If no clear amount is present, return {"amount": 0}.`;
 

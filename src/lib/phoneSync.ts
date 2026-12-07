@@ -56,6 +56,7 @@ export type SyncWireMessage =
   | { type: 'hello'; secret: string; deviceName?: string }
   | { type: 'welcome'; metadata: DesktopSyncMetadata }
   | { type: 'metadata'; metadata: DesktopSyncMetadata }
+  | { type: 'request_metadata' }
   | { type: 'reject'; reason: string }
   | { type: 'capture'; item: PhoneCaptureItem }
   | { type: 'update_capture'; id: string; transactionId: string; patch: CaptureManualValues }
@@ -279,6 +280,14 @@ export async function startDesktopPeerHost(options: DesktopPeerHostOptions): Pro
 
         if (!isAuthed) {
           conn.send({ type: 'reject', reason: 'Unauthenticated' } satisfies SyncWireMessage);
+          return;
+        }
+
+        if (msg.type === 'request_metadata') {
+          conn.send({
+            type: 'metadata',
+            metadata: options.getMetadata(),
+          } satisfies SyncWireMessage);
           return;
         }
 
@@ -600,7 +609,15 @@ export async function startMobilePeerClient(options: MobilePeerClientOptions): P
       return true;
     };
 
-    if (isActiveConnHealthy()) return;
+    if (isActiveConnHealthy()) {
+      // Pull fresh balances/metadata in case a desktop push was missed while the mobile tab slept
+      try {
+        activeConn?.send({ type: 'request_metadata' } satisfies SyncWireMessage);
+      } catch {
+        // ignore
+      }
+      return;
+    }
 
     closeActiveConn();
     options.onStateChange('connecting');
@@ -769,7 +786,11 @@ export async function startMobilePeerClient(options: MobilePeerClientOptions): P
   };
 }
 
-export function buildDesktopMetadata(accounts: Account[], baseCurrency: Currency): DesktopSyncMetadata {
+export function buildDesktopMetadata(
+  accounts: Account[],
+  baseCurrency: Currency,
+  currentCashInBase?: number,
+): DesktopSyncMetadata {
   const summaries: SyncedAccountSummary[] = accounts
     .map(a => {
       const balanceInBase = Math.round(convertCurrency(a.balance, a.currency, baseCurrency) * 100) / 100;
@@ -784,12 +805,17 @@ export function buildDesktopMetadata(accounts: Account[], baseCurrency: Currency
     })
     .sort((a, b) => (b.balanceInBase ?? 0) - (a.balanceInBase ?? 0));
 
-  const visibleTotalInBase =
+  const accountsTotalInBase =
     Math.round(
       summaries
         .filter(a => !a.excludeFromProjection)
         .reduce((sum, a) => sum + (a.balanceInBase ?? 0), 0) * 100,
     ) / 100;
+
+  const visibleTotalInBase =
+    typeof currentCashInBase === 'number' && Number.isFinite(currentCashInBase)
+      ? Math.round(currentCashInBase * 100) / 100
+      : accountsTotalInBase;
 
   return {
     accounts: summaries,

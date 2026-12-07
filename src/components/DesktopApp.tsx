@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { LayoutDashboard, Wallet, Receipt, FolderKanban, Settings, BarChart3, Info, Smartphone, Pin, Globe, RefreshCw, FolderOpen, AlertTriangle, Download } from 'lucide-react';
 import { DataProvider, useData } from '@/contexts/DataContext';
+import { useProjection } from '@/hooks/useProjection';
 import { Dashboard } from '@/components/Dashboard';
 import { AccountsManager } from '@/components/AccountsManager';
 import { ProjectsManager } from '@/components/ProjectsManager';
@@ -47,6 +48,7 @@ function DesktopAppContent() {
     baseCurrency, currencyMode, setCurrencyMode, ratesVersion, showOnboarding, openOnboarding,
     restoreFromSqliteBytes,
   } = useData();
+  const projection = useProjection();
   const [currentView, setCurrentView] = useState<View>('dashboard');
   const [previousView, setPreviousView] = useState<Exclude<View, 'guide'>>('dashboard');
   const [guideInitialPage, setGuideInitialPage] = useState<InfoPageId>('hub');
@@ -66,6 +68,7 @@ function DesktopAppContent() {
     updateAccount,
     categories,
     baseCurrency,
+    currentCash: projection.currentCash,
     recurringTransactions,
     transactions,
     projects,
@@ -80,6 +83,7 @@ function DesktopAppContent() {
       updateAccount,
       categories,
       baseCurrency,
+      currentCash: projection.currentCash,
       recurringTransactions,
       transactions,
       projects,
@@ -93,6 +97,7 @@ function DesktopAppContent() {
     updateAccount,
     categories,
     baseCurrency,
+    projection.currentCash,
     recurringTransactions,
     transactions,
     projects,
@@ -112,7 +117,7 @@ function DesktopAppContent() {
       config: desktopPairing,
       getMetadata: () => {
         const cur = latestDataRef.current;
-        return buildDesktopMetadata(cur.accounts, cur.baseCurrency);
+        return buildDesktopMetadata(cur.accounts, cur.baseCurrency, cur.currentCash);
       },
       onCapture: async (item) => {
         const cur = latestDataRef.current;
@@ -198,12 +203,14 @@ function DesktopAppContent() {
     };
   }, [loading, desktopPairing]);
 
-  // Push live account balance updates to any connected phones
+  // Push live remaining balance & account updates to any connected phones
   useEffect(() => {
     if (loading) return;
     void ratesVersion;
-    peerHostRef.current?.broadcastMetadata?.(buildDesktopMetadata(accounts, baseCurrency));
-  }, [loading, accounts, baseCurrency, ratesVersion]);
+    peerHostRef.current?.broadcastMetadata?.(
+      buildDesktopMetadata(accounts, baseCurrency, projection.currentCash),
+    );
+  }, [loading, accounts, baseCurrency, ratesVersion, projection.currentCash]);
 
   const refCurrency = getReferenceCurrency(baseCurrency);
   void ratesVersion;

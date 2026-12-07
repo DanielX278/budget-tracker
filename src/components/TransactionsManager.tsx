@@ -607,6 +607,12 @@ export function TransactionsManager() {
       })
     : pastTransactions;
 
+  const hiddenUnverifiedPastCount = (activeFrom || activeTo)
+    ? pastRegular.filter(
+        t => t.needsReview && ((activeFrom && t.date < activeFrom) || (activeTo && t.date > activeTo)),
+      ).length
+    : 0;
+
   // Escape key listener to clear selection
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -1571,6 +1577,23 @@ export function TransactionsManager() {
           </div>
         </CardHeader>
         <CardContent>
+          {hiddenUnverifiedPastCount > 0 && (
+            <div className="mb-3 rounded-lg border border-amber-300/70 bg-amber-50/80 dark:border-amber-800/70 dark:bg-amber-950/40 px-3 py-2 flex items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
+              <span>
+                <strong>{hiddenUnverifiedPastCount}</strong> unverified{' '}
+                {hiddenUnverifiedPastCount === 1 ? 'transaction is' : 'transactions are'} outside the current date filter (e.g. an older receipt date).
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 text-xs shrink-0 border-amber-400/70 hover:bg-amber-100 dark:border-amber-700 dark:hover:bg-amber-900/50"
+                onClick={() => setPastFilterPreset('all')}
+              >
+                Show all
+              </Button>
+            </div>
+          )}
           <div className="-ml-3">
           <Table className="table-fixed min-w-[1160px]">
             <TableHeader>

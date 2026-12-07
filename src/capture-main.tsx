@@ -128,7 +128,7 @@ function CaptureApp() {
   };
 
   return (
-    <div className="min-h-dvh bg-background text-foreground flex flex-col justify-between px-5 py-8 pb-[max(2rem,env(safe-area-inset-bottom))]">
+    <div className="min-h-dvh bg-background text-foreground flex flex-col justify-between px-5 py-8 pb-[max(2rem,env(safe-area-inset-bottom))] touch-manipulation">
       <div className="flex-1 flex items-center justify-center">
         <div className="max-w-sm w-full space-y-6">
           <div className="space-y-3 text-center">
@@ -159,7 +159,7 @@ function CaptureApp() {
               }}
               placeholder="Paste pairing link (#pair=…)"
               autoComplete="off"
-              className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm outline-none placeholder:text-muted-foreground/60 focus:border-foreground/40 transition-colors"
+              className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-base outline-none placeholder:text-muted-foreground/60 focus:border-foreground/40 transition-colors"
             />
             {error && <p className="text-xs text-destructive leading-snug">{error}</p>}
             <div className="grid grid-cols-2 gap-2">

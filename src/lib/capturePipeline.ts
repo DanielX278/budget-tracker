@@ -457,12 +457,22 @@ export async function ingestCapture(
   }
 
   // 3. Resolve Date & Timestamp
+  const todayStr = formatLocalDate(new Date());
+  const isMediaCapture = envelope.kind === 'image' || envelope.kind === 'file' || envelope.kind === 'audio';
+  const parsedDateCandidate = (() => {
+    const resolved = parseDateCandidate(parsed.date);
+    // Physical receipt photos/PDFs/voice notes cannot be dated in the future (guards against DD/MM vs MM/DD swaps)
+    if (resolved && isMediaCapture && resolved > todayStr) {
+      return null;
+    }
+    return resolved;
+  })();
   const dateCandidates = [
-    parsed.date,
+    parsedDateCandidate,
     ...(envelope.dateCandidates ?? []),
     envelope.createdAt,
   ];
-  let txDate = formatLocalDate(new Date());
+  let txDate = todayStr;
   for (const cand of dateCandidates) {
     const resolved = parseDateCandidate(cand);
     if (resolved) {
@@ -508,9 +518,17 @@ export async function ingestCapture(
       }
     }
 
-    const fuzzyMatch = combinedRows.find(existing =>
-      isFuzzyDuplicateCandidate(existing, incomingCheck, windowMinutes),
-    );
+    const existingTxIds = options.transactions
+      ? new Set(options.transactions.map(t => t.id))
+      : null;
+
+    const fuzzyMatch = combinedRows.find(existing => {
+      // Ignore orphaned dedupe rows whose linked transaction was already deleted
+      if (existingTxIds && existing.transactionId && !existingTxIds.has(existing.transactionId)) {
+        return false;
+      }
+      return isFuzzyDuplicateCandidate(existing, incomingCheck, windowMinutes);
+    });
     if (fuzzyMatch) {
       // Record this capture ID too so future polls skip it immediately without re-parsing
       dedupeStore.record({
@@ -524,6 +542,11 @@ export async function ingestCapture(
         transactionId: fuzzyMatch.transactionId,
         ingestedAt: txTimestamp,
       });
+      if (!envelope.silentToast) {
+        toast.info(
+          `Skipped duplicate: ${parsed.description} (${formatCurrency(parsed.amount, parsed.currency)})`,
+        );
+      }
       return {
         status: 'duplicate',
         duplicateReason: 'fuzzy',

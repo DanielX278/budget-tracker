@@ -281,11 +281,14 @@ export function MobileCaptureView({
               txType: ack.txType,
               accountName: ack.accountName,
               usedOcrFallback: ack.usedOcrFallback,
+              wasDuplicate: ack.status === 'duplicate',
             }).then(() => {
               if (!active) return;
               void refreshItems();
               if (ack.status === 'updated') {
                 toast.success('Updated on desktop');
+              } else if (ack.status === 'duplicate') {
+                toast.info('Already logged on desktop (duplicate skipped)');
               }
             });
           },
@@ -1004,7 +1007,7 @@ export function MobileCaptureView({
   };
 
   return (
-    <div className="min-h-dvh bg-background text-foreground flex flex-col">
+    <div className="min-h-dvh bg-background text-foreground flex flex-col touch-manipulation">
       {/* Minimal Sticky Header */}
       <header className="sticky top-0 z-20 border-b border-border/60 bg-background/85 backdrop-blur-md px-4 py-3">
         <div className="max-w-md mx-auto flex items-center justify-between gap-2">
@@ -1290,7 +1293,7 @@ export function MobileCaptureView({
                   setTextInput(e.target.value);
                 }}
                 placeholder={`12.50 coffee, 45 ${baseCurrency} coop…`}
-                className="flex-1 min-w-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground/60 py-1.5 px-1"
+                className="flex-1 min-w-0 bg-transparent text-base outline-none placeholder:text-muted-foreground/60 py-1.5 px-1"
                 autoComplete="off"
               />
 
@@ -1478,9 +1481,11 @@ export function MobileCaptureView({
                               : item.status === 'pending_update'
                                 ? 'Edit pending sync'
                                 : item.status === 'synced'
-                                  ? item.usedOcrFallback
-                                    ? 'Logged via OCR'
-                                    : 'Logged'
+                                  ? item.wasDuplicate
+                                    ? 'Duplicate skipped'
+                                    : item.usedOcrFallback
+                                      ? 'Logged via OCR'
+                                      : 'Logged'
                                   : 'Pending sync'}
                           </span>
                           {effectiveAccount && <span className="shrink-0">· {effectiveAccount}</span>}
@@ -1610,7 +1615,7 @@ export function MobileCaptureView({
                     }}
                     placeholder="e.g. 14.50"
                     autoFocus
-                    className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm tabular-nums outline-none focus:border-foreground/40"
+                    className="w-full rounded-xl border border-border bg-background px-3 py-2 text-base tabular-nums outline-none focus:border-foreground/40"
                   />
                 </div>
                 <div className="space-y-1">
@@ -1618,7 +1623,7 @@ export function MobileCaptureView({
                   <select
                     value={editCurrency}
                     onChange={(e) => setEditCurrency(e.target.value as Currency)}
-                    className="w-full rounded-xl border border-border bg-background px-2.5 py-2 text-sm outline-none focus:border-foreground/40"
+                    className="w-full rounded-xl border border-border bg-background px-2.5 py-2 text-base outline-none focus:border-foreground/40"
                   >
                     {SUPPORTED_CURRENCIES.map((cur) => (
                       <option key={cur} value={cur}>
@@ -1637,7 +1642,7 @@ export function MobileCaptureView({
                   value={editDescription}
                   onChange={(e) => setEditDescription(e.target.value)}
                   placeholder="e.g. Coop, Coffee, Pharmacy"
-                  className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm outline-none focus:border-foreground/40"
+                  className="w-full rounded-xl border border-border bg-background px-3 py-2 text-base outline-none focus:border-foreground/40"
                 />
               </div>
 
@@ -1648,7 +1653,7 @@ export function MobileCaptureView({
                   <select
                     value={editAccount}
                     onChange={(e) => setEditAccount(e.target.value)}
-                    className="w-full rounded-xl border border-border bg-background px-2.5 py-2 text-sm outline-none focus:border-foreground/40"
+                    className="w-full rounded-xl border border-border bg-background px-2.5 py-2 text-base outline-none focus:border-foreground/40"
                   >
                     <option value="">Automatic</option>
                     {visibleAccounts.map((acc) => (

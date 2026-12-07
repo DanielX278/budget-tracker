@@ -2866,3 +2866,61 @@ test('Emergency buffer absorbs sibling estimate overdrafts without double-counti
   assert.equal(eCalc3.remainingAmount, 40);
   assert.equal(eCalc3.effectiveAmountCHF, 50);
 });
+
+test('buildDesktopMetadata uses explicit currentCashInBase so unlinked transactions stay synced with desktop', () => {
+  const accounts: Account[] = [
+    { id: 'a1', name: 'Main', currency: 'CHF', balance: 1000, excludeFromProjection: false },
+    { id: 'a2', name: 'Savings', currency: 'CHF', balance: 5000, excludeFromProjection: true },
+  ];
+  // Without explicit currentCashInBase, falls back to visible accounts sum (1000)
+  const fallbackMeta = buildDesktopMetadata(accounts, 'CHF');
+  assert.equal(fallbackMeta.visibleTotalInBase, 1000);
+
+  // With explicit currentCashInBase (e.g. after a 42.50 unlinked paid expense on desktop), uses 957.50
+  const syncedMeta = buildDesktopMetadata(accounts, 'CHF', 957.5);
+  assert.equal(syncedMeta.visibleTotalInBase, 957.5);
+});
+
+test('ingestCapture ignores orphaned dedupe rows whose transaction was deleted', async () => {
+  const dedupeStore = createInMemoryDedupeStore([
+    {
+      id: 'p2p:old-deleted-cap',
+      source: 'p2p',
+      contentHash: 'deadbeef00000001',
+      amount: 9.1,
+      currency: 'EUR',
+      date: '2026-12-07',
+      merchantNorm: 'autogrill',
+      transactionId: 'tx-deleted-1',
+      ingestedAt: '2026-12-07T12:00:00.000Z',
+    },
+  ]);
+
+  const added: Omit<Transaction, 'id'>[] = [];
+  const result = await ingestCapture(
+    {
+      id: 'p2p:new-receipt-cap',
+      channel: 'p2p',
+      kind: 'text',
+      rawText: '9.10 EUR Autogrill',
+      createdAt: '2026-12-07T12:05:00.000Z',
+      silentToast: true,
+    },
+    {
+      addTransaction: (tx) => {
+        added.push(tx);
+        return 'tx-new-2';
+      },
+      accounts: [],
+      defaultCurrency: 'CHF',
+      // tx-deleted-1 is no longer present in transactions!
+      transactions: [],
+      dedupeStore,
+    },
+  );
+
+  assert.equal(result.status, 'imported');
+  assert.equal(added.length, 1);
+  assert.equal(added[0].amount, 9.1);
+  assert.equal(added[0].currency, 'EUR');
+});

@@ -750,6 +750,7 @@ export function updateTransactionRow(t: TransactionRow): void {
 
 export function deleteTransactionRow(id: string): void {
   runSQL('DELETE FROM transactions WHERE id = :id', { ':id': id });
+  runSQL('DELETE FROM ingested_captures WHERE transactionId = :id', { ':id': id });
 }
 
 // -- Recurring Transactions --

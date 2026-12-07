@@ -36,6 +36,7 @@ export interface PhoneCaptureItem {
   loggedType?: TransactionType;
   loggedAccountName?: string;
   usedOcrFallback?: boolean;
+  wasDuplicate?: boolean;
   failureReason?: string;
   // Explicit user-edited values (used before sync, after failed OCR, or when editing a synced item)
   manualOverride?: CaptureManualValues;
@@ -154,6 +155,7 @@ export interface OutboxSyncAckDetails {
   txType?: TransactionType;
   accountName?: string;
   usedOcrFallback?: boolean;
+  wasDuplicate?: boolean;
 }
 
 async function putOutboxItem(updated: PhoneCaptureItem, allItems: PhoneCaptureItem[]): Promise<void> {
@@ -203,6 +205,7 @@ export async function markOutboxItemSynced(
     loggedType: details.txType ?? target.loggedType,
     loggedAccountName: details.accountName ?? target.loggedAccountName,
     usedOcrFallback: details.usedOcrFallback ?? target.usedOcrFallback,
+    wasDuplicate: details.wasDuplicate ?? false,
     failureReason: undefined,
     pendingPatch: undefined,
     manualOverride: undefined,
