@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react';
 import {
   Plus, Pencil, Trash2, FolderOpen, Eye, EyeOff, Download, Loader2,
   Archive, ArchiveRestore, ChevronDown, Tag, Link2, Gift, Calendar, ShieldAlert,
-  Lock, CheckCircle2, RotateCcw, Calculator
+  ShieldOff, ArrowUpRight, Lock, CheckCircle2, RotateCcw, Calculator
 } from 'lucide-react';
 import { useData } from '@/contexts/DataContext';
 import { formatCurrency, convertCurrency } from '@/lib/currency-service';
@@ -55,6 +55,7 @@ import { CategoryCell } from '@/components/transactions/CategoryCell';
 interface EstimateVisualState {
   progressPct: number;
   washStyle?: CSSProperties;
+  useDualWash?: boolean;
   railClass: string;
   parentRowClass: string;
   childRowClass: string;
@@ -76,18 +77,19 @@ function getEstimateVisualState(
     };
   }
 
+  const usedAmount = item.isEmergency ? calc.totalUsedAmount : calc.subItemsSum;
   const progressPct =
     calc.originalAmount <= 0
-      ? (calc.subItemsSum > 0 ? 100 : 0)
-      : Math.min(100, Math.max(0, (calc.subItemsSum / calc.originalAmount) * 100));
+      ? (usedAmount > 0 ? 100 : 0)
+      : Math.min(100, Math.max(0, (usedAmount / calc.originalAmount) * 100));
 
   const isEmergency = Boolean(item.isEmergency);
   const tone: 'emergency' | 'destructive' | 'emerald' | 'amber' | 'default' = calc.isClosed
     ? 'emerald'
-    : isEmergency
-      ? 'emergency'
-      : calc.isOverBudget
-        ? 'destructive'
+    : calc.isOverBudget
+      ? 'destructive'
+      : isEmergency
+        ? 'emergency'
         : progressPct >= 85
           ? 'amber'
           : 'default';
@@ -131,26 +133,40 @@ function getEstimateVisualState(
     },
     emergency: {
       washVar: 'var(--estimate-wash-emergency)',
-      railClass: 'shadow-[inset_3px_0_0_rgb(239_68_68)]',
+      railClass: 'shadow-[inset_3px_0_0_rgb(234_88_12)]',
       parentRowClass: isExpanded
-        ? 'bg-red-50/55 hover:bg-red-50/80 dark:bg-red-950/25 dark:hover:bg-red-950/40'
-        : 'bg-red-50/35 hover:bg-red-50/65 dark:bg-red-950/15 dark:hover:bg-red-950/30',
-      childRowClass: 'bg-red-50/30 hover:bg-red-50/55 dark:bg-red-950/15 dark:hover:bg-red-950/30',
-      chevronClass: isExpanded ? 'text-red-600 dark:text-red-400' : 'text-red-500/80 hover:text-red-600',
+        ? 'bg-amber-50/50 hover:bg-amber-50/75 dark:bg-amber-950/25 dark:hover:bg-amber-950/40'
+        : 'bg-amber-50/30 hover:bg-amber-50/55 dark:bg-amber-950/15 dark:hover:bg-amber-950/30',
+      childRowClass: 'bg-amber-50/25 hover:bg-amber-50/45 dark:bg-amber-950/15 dark:hover:bg-amber-950/25',
+      chevronClass: isExpanded ? 'text-orange-600 dark:text-orange-400' : 'text-orange-500/80 hover:text-orange-600',
     },
   }[tone];
 
-  const washStyle: CSSProperties | undefined =
-    progressPct > 0
-      ? ({
-          '--est-wash': toneConfig.washVar,
-          '--est-pct': `${progressPct.toFixed(1)}%`,
-        } as CSSProperties)
-      : undefined;
+  const useDualWash = isEmergency && tone === 'emergency' && progressPct > 0;
+  let washStyle: CSSProperties | undefined;
+
+  if (useDualWash) {
+    const directPct =
+      calc.originalAmount <= 0
+        ? (calc.subItemsSum > 0 ? 100 : 0)
+        : Math.min(100, Math.max(0, (calc.subItemsSum / calc.originalAmount) * 100));
+    washStyle = {
+      '--est-wash-direct': 'var(--estimate-wash-emergency-direct)',
+      '--est-wash-overdraft': 'var(--estimate-wash-emergency-overdraft)',
+      '--est-direct-pct': `${directPct.toFixed(1)}%`,
+      '--est-total-pct': `${progressPct.toFixed(1)}%`,
+    } as CSSProperties;
+  } else if (progressPct > 0) {
+    washStyle = {
+      '--est-wash': toneConfig.washVar,
+      '--est-pct': `${progressPct.toFixed(1)}%`,
+    } as CSSProperties;
+  }
 
   return {
     progressPct,
     washStyle,
+    useDualWash,
     railClass: toneConfig.railClass,
     parentRowClass: toneConfig.parentRowClass,
     childRowClass: toneConfig.childRowClass,
@@ -364,6 +380,31 @@ export function ProjectsManager() {
       toast.info(`Reopened "${item.description}"`);
     }
   }, [updateProjectItem]);
+
+  const handleToggleExcludeFromEmergency = useCallback((item: ProjectItem) => {
+    const nextExcluded = !item.excludeFromEmergency;
+    updateProjectItem({ ...item, excludeFromEmergency: nextExcluded });
+    if (nextExcluded) {
+      toast.info(`"${item.description}" overbudget will no longer be absorbed by Emergency`);
+    } else {
+      toast.success(`"${item.description}" overbudget is now absorbed by Emergency`);
+    }
+  }, [updateProjectItem]);
+
+  const handleJumpToEstimate = useCallback((estimateId: string) => {
+    setExpandedEstimates(prev => {
+      if (prev.has(estimateId)) return prev;
+      const next = new Set(prev);
+      next.add(estimateId);
+      return next;
+    });
+    requestAnimationFrame(() => {
+      document.getElementById(`project-item-${estimateId}`)?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+    });
+  }, []);
 
   const handleToggleLockPlan = useCallback((project: Project) => {
     if (project.budgetBaseline != null) {
@@ -836,9 +877,13 @@ export function ProjectsManager() {
     const isLocked = project.budgetBaseline != null;
 
     const allProjectItems = projectItems.filter(i => i.projectId === project.id);
-    const hasEmergencyEstimate = allProjectItems.some(
+    const activeEmergencyEstimate = allProjectItems.find(
       i => i.isEstimate && i.isEmergency && !i.ignored,
     );
+    const hasEmergencyEstimate = Boolean(activeEmergencyEstimate);
+    const activeEmergencyCalc = activeEmergencyEstimate
+      ? getEstimateBudgetCalculations(activeEmergencyEstimate, projectItems, baseCurrency)
+      : undefined;
     const emergencyPct = !isLocked && !hasEmergencyEstimate && project.emergencyPercent && project.emergencyPercent > 0
       ? project.emergencyPercent
       : 0;
@@ -1112,21 +1157,47 @@ export function ProjectsManager() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {topLevelItems.map(item => {
+                  {topLevelItems.map((item, idx) => {
                     if (item.isEstimate) {
                       const calc = getEstimateBudgetCalculations(item, projectItems, baseCurrency);
                       const isExpanded = expandedEstimates.has(item.id);
                       const isEmergencyEst = Boolean(item.isEmergency);
                       const visual = getEstimateVisualState(item, calc, isExpanded);
+                      const showEmergencyDivider =
+                        isEmergencyEst && idx > 0 && !topLevelItems[idx - 1].isEmergency;
+
+                      // For non-emergency overbudget expense estimates when an active emergency buffer exists
+                      const canToggleEmergencyAbsorption =
+                        !isEmergencyEst &&
+                        !item.ignored &&
+                        item.type === 'expense' &&
+                        calc.isOverBudget &&
+                        Boolean(activeEmergencyEstimate && activeEmergencyCalc);
+
+                      const emergencyCoverageLabel = (() => {
+                        if (!activeEmergencyCalc || item.excludeFromEmergency) return '';
+                        if (!activeEmergencyCalc.isOverBudget) return 'covered by emergency';
+                        if (activeEmergencyCalc.subItemsSumCHF < activeEmergencyCalc.originalAmountCHF) {
+                          return 'partially in emergency';
+                        }
+                        return 'in emergency (buffer full)';
+                      })();
 
                       return (
                         <Fragment key={item.id}>
+                          {showEmergencyDivider && (
+                            <TableRow className="h-2.5 border-0 hover:bg-transparent pointer-events-none">
+                              <TableCell colSpan={projectCategoriesEnabled ? 5 : 4} className="p-0" />
+                            </TableRow>
+                          )}
                           <TableRow
+                            id={`project-item-${item.id}`}
                             style={visual.washStyle}
                             className={cn(
                               'cursor-pointer transition-colors duration-200',
-                              visual.washStyle && 'estimate-progress-row',
+                              visual.washStyle && (visual.useDualWash ? 'estimate-progress-row-dual' : 'estimate-progress-row'),
                               visual.parentRowClass,
+                              isEmergencyEst && !item.ignored && 'border-t-2 border-dashed border-amber-500/45 dark:border-amber-400/35',
                               isExpanded ? 'border-b border-border/40' : '',
                             )}
                             onClick={() => toggleExpandEstimate(item.id)}
@@ -1151,10 +1222,15 @@ export function ProjectsManager() {
                                   {isEmergencyEst ? (
                                     <Badge
                                       variant="outline"
-                                      className="text-[10px] font-semibold bg-red-100/90 text-red-700 border-red-300 dark:bg-red-950/80 dark:text-red-300 dark:border-red-700 tracking-wide px-1.5 py-0 h-4 inline-flex items-center gap-1"
+                                      className={cn(
+                                        'text-[10px] font-semibold tracking-wide px-1.5 py-0 h-4 inline-flex items-center gap-1',
+                                        calc.isOverBudget && !calc.isClosed
+                                          ? 'bg-red-100/90 text-red-700 border-red-300 dark:bg-red-950/80 dark:text-red-300 dark:border-red-700'
+                                          : 'bg-amber-100/90 text-amber-800 border-amber-300/90 dark:bg-amber-950/75 dark:text-amber-300 dark:border-amber-700/70',
+                                      )}
                                     >
                                       <ShieldAlert className="h-2.5 w-2.5 shrink-0" />
-                                      Emergency
+                                      Emergency Buffer
                                     </Badge>
                                   ) : (
                                     <Badge variant="outline" className="text-[10px] font-semibold bg-primary/10 text-primary border-primary/30 tracking-wide px-1.5 py-0 h-4">
@@ -1166,16 +1242,49 @@ export function ProjectsManager() {
                                       Closed
                                     </Badge>
                                   )}
-                                  <span className={cn('font-semibold', isEmergencyEst ? 'text-red-800 dark:text-red-200' : 'text-foreground')}>
+                                  <span
+                                    className={cn(
+                                      'font-semibold',
+                                      isEmergencyEst
+                                        ? calc.isOverBudget && !calc.isClosed
+                                          ? 'text-red-800 dark:text-red-200'
+                                          : 'text-amber-950 dark:text-amber-100'
+                                        : 'text-foreground',
+                                    )}
+                                  >
                                     {item.description}
                                   </span>
                                 </div>
                                 <div className="flex items-center gap-2 text-[11px] text-muted-foreground mt-0.5 flex-wrap">
-                                  <span>
-                                    {calc.activeSubItemsCount !== calc.subItemsCount
-                                      ? `${calc.activeSubItemsCount} of ${calc.subItemsCount} sub-items active`
-                                      : `${calc.subItemsCount} sub-item${calc.subItemsCount !== 1 ? 's' : ''}`}
-                                  </span>
+                                  {isEmergencyEst ? (
+                                    calc.subItemsCount === 0 && calc.absorbedOverdrafts.length === 0 ? (
+                                      <span>Buffer ready · catches expenses &amp; overbudgets</span>
+                                    ) : (
+                                      <>
+                                        {calc.subItemsCount > 0 && (
+                                          <span>
+                                            {calc.activeSubItemsCount !== calc.subItemsCount
+                                              ? `${calc.activeSubItemsCount} of ${calc.subItemsCount} expenses active`
+                                              : `${calc.subItemsCount} expense${calc.subItemsCount !== 1 ? 's' : ''}`}
+                                          </span>
+                                        )}
+                                        {calc.subItemsCount > 0 && calc.absorbedOverdrafts.length > 0 && (
+                                          <span>•</span>
+                                        )}
+                                        {calc.absorbedOverdrafts.length > 0 && (
+                                          <span className="text-amber-700 dark:text-amber-400 font-medium">
+                                            {calc.absorbedOverdrafts.length} overbudget{calc.absorbedOverdrafts.length !== 1 ? 's' : ''} absorbed
+                                          </span>
+                                        )}
+                                      </>
+                                    )
+                                  ) : (
+                                    <span>
+                                      {calc.activeSubItemsCount !== calc.subItemsCount
+                                        ? `${calc.activeSubItemsCount} of ${calc.subItemsCount} sub-items active`
+                                        : `${calc.subItemsCount} sub-item${calc.subItemsCount !== 1 ? 's' : ''}`}
+                                    </span>
+                                  )}
                                   {item.date && (
                                     <>
                                       <span>•</span>
@@ -1209,8 +1318,19 @@ export function ProjectsManager() {
                                 <div className="flex items-center justify-end gap-2">
                                   {calc.isOverBudget ? (
                                     <div className="flex items-baseline gap-1.5">
-                                      <span className="font-bold text-destructive text-sm">
-                                        {calc.activeSubItemsCount > 1 && calc.breakdownFormula ? `${calc.breakdownFormula}` : formatCurrency(calc.subItemsSum, item.currency)}
+                                      <span
+                                        className="font-bold text-destructive text-sm"
+                                        title={
+                                          isEmergencyEst && calc.absorbedOverdraftSum > 0
+                                            ? `Direct expenses: ${formatCurrency(calc.subItemsSum, item.currency)} + Absorbed overbudgets: ${formatCurrency(calc.absorbedOverdraftSum, item.currency)}`
+                                            : undefined
+                                        }
+                                      >
+                                        {isEmergencyEst
+                                          ? formatCurrency(calc.totalUsedAmount, item.currency)
+                                          : calc.activeSubItemsCount > 1 && calc.breakdownFormula
+                                            ? `${calc.breakdownFormula}`
+                                            : formatCurrency(calc.subItemsSum, item.currency)}
                                       </span>
                                       <span className="text-xs text-muted-foreground line-through">
                                         (est. {formatCurrency(item.amount, item.currency)})
@@ -1218,8 +1338,23 @@ export function ProjectsManager() {
                                     </div>
                                   ) : (
                                     <div className="flex items-baseline gap-1.5">
-                                      <span className="font-semibold text-foreground text-sm">
-                                        {calc.activeSubItemsCount > 0 && calc.breakdownFormula ? `${calc.breakdownFormula}` : formatCurrency(0, item.currency)}
+                                      <span
+                                        className="font-semibold text-foreground text-sm"
+                                        title={
+                                          isEmergencyEst && calc.absorbedOverdraftSum > 0
+                                            ? `Direct expenses: ${formatCurrency(calc.subItemsSum, item.currency)} + Absorbed overbudgets: ${formatCurrency(calc.absorbedOverdraftSum, item.currency)}`
+                                            : undefined
+                                        }
+                                      >
+                                        {isEmergencyEst
+                                          ? calc.absorbedOverdraftSum > 0
+                                            ? formatCurrency(calc.totalUsedAmount, item.currency)
+                                            : calc.activeSubItemsCount > 0 && calc.breakdownFormula
+                                              ? `${calc.breakdownFormula}`
+                                              : formatCurrency(0, item.currency)
+                                          : calc.activeSubItemsCount > 0 && calc.breakdownFormula
+                                            ? `${calc.breakdownFormula}`
+                                            : formatCurrency(0, item.currency)}
                                       </span>
                                       <span className="text-xs text-muted-foreground">
                                         / {formatCurrency(item.amount, item.currency)}
@@ -1229,11 +1364,45 @@ export function ProjectsManager() {
                                   <TypeBadge type={item.type} showIcon={false} className="text-[10px] px-1 h-4" />
                                 </div>
 
-                                <div className="text-[10px]">
+                                <div className="text-[10px] flex items-center justify-end gap-1.5 flex-wrap">
                                   {calc.isOverBudget ? (
-                                    <span className="text-destructive font-semibold bg-destructive/10 px-1.5 py-0.5 rounded">
-                                      Over budget by +{formatCurrency(calc.overdraftAmount, item.currency)}
-                                    </span>
+                                    <>
+                                      <span className="text-destructive font-semibold bg-destructive/10 px-1.5 py-0.5 rounded">
+                                        {isEmergencyEst ? 'Buffer exceeded by' : 'Over budget by'} +{formatCurrency(calc.overdraftAmount, item.currency)}
+                                      </span>
+                                      {canToggleEmergencyAbsorption && (
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleToggleExcludeFromEmergency(item);
+                                          }}
+                                          title={
+                                            item.excludeFromEmergency
+                                              ? 'Excluded from Emergency buffer — click to absorb'
+                                              : 'Absorbed by Emergency buffer — click to stop absorbing'
+                                          }
+                                          className={cn(
+                                            'inline-flex items-center gap-1 px-1.5 py-0.5 rounded border transition-colors cursor-pointer font-medium',
+                                            item.excludeFromEmergency
+                                              ? 'border-dashed border-muted-foreground/40 text-muted-foreground hover:text-foreground hover:border-amber-500/60 hover:bg-amber-50/50 dark:hover:bg-amber-950/30'
+                                              : 'border-amber-400/50 bg-amber-100/70 text-amber-800 hover:bg-amber-100 dark:border-amber-600/40 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-950/80',
+                                          )}
+                                        >
+                                          {item.excludeFromEmergency ? (
+                                            <>
+                                              <ShieldOff className="h-2.5 w-2.5 shrink-0" />
+                                              <span>not in emergency</span>
+                                            </>
+                                          ) : (
+                                            <>
+                                              <ShieldAlert className="h-2.5 w-2.5 shrink-0" />
+                                              <span>{emergencyCoverageLabel}</span>
+                                            </>
+                                          )}
+                                        </button>
+                                      )}
+                                    </>
                                   ) : calc.isClosed ? (
                                     <span className="text-emerald-700 dark:text-emerald-400 font-medium">
                                       {calc.savedAmount > 0
@@ -1242,7 +1411,7 @@ export function ProjectsManager() {
                                     </span>
                                   ) : (
                                     <span className="text-muted-foreground">
-                                      {formatCurrency(calc.remainingAmount, item.currency)} remaining
+                                      {formatCurrency(calc.remainingAmount, item.currency)} {isEmergencyEst ? 'buffer left' : 'remaining'}
                                     </span>
                                   )}
                                 </div>
@@ -1253,7 +1422,7 @@ export function ProjectsManager() {
                                 variant="ghost"
                                 size="icon"
                                 onClick={() => openAddSubItem(project.id, item.id)}
-                                title="Add Sub-item to this estimate"
+                                title={isEmergencyEst ? 'Add Emergency Expense' : 'Add Sub-item to this estimate'}
                               >
                                 <Plus className="h-4 w-4" />
                               </Button>
@@ -1278,10 +1447,10 @@ export function ProjectsManager() {
                               <Button variant="ghost" size="icon" onClick={() => toggleItemIgnored(item.id)} title={item.ignored ? "Unhide" : "Hide from calculations"}>
                                 {item.ignored ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
                               </Button>
-                              <Button variant="ghost" size="icon" onClick={() => openEditEstimate(item)} title="Edit Estimate Budget">
+                              <Button variant="ghost" size="icon" onClick={() => openEditEstimate(item)} title={isEmergencyEst ? 'Edit Emergency Buffer' : 'Edit Estimate Budget'}>
                                 <Pencil className="h-4 w-4" />
                               </Button>
-                              <Button variant="ghost" size="icon" onClick={() => { setItemToDelete(item); setDeleteItemDialogOpen(true); }} title="Delete Estimate Budget">
+                              <Button variant="ghost" size="icon" onClick={() => { setItemToDelete(item); setDeleteItemDialogOpen(true); }} title={isEmergencyEst ? 'Delete Emergency Buffer' : 'Delete Estimate Budget'}>
                                 <Trash2 className="h-4 w-4 text-destructive" />
                               </Button>
                             </TableCell>
@@ -1290,6 +1459,74 @@ export function ProjectsManager() {
                           {/* Expanded native same-size sub-item rows */}
                           {isExpanded && (
                             <>
+                              {/* Virtual absorbed overbudget rows for Emergency Buffer */}
+                              {isEmergencyEst && calc.absorbedOverdrafts.map(ov => {
+                                const sourceEst = allProjectItems.find(i => i.id === ov.estimateId);
+                                return (
+                                  <TableRow
+                                    key={`${item.id}-overdraft-${ov.estimateId}`}
+                                    onClick={() => handleJumpToEstimate(ov.estimateId)}
+                                    title={`Jump to "${ov.description}"`}
+                                    className={cn(
+                                      'cursor-pointer transition-colors duration-200 border-b border-border/40',
+                                      'bg-amber-50/40 hover:bg-amber-100/50 dark:bg-amber-950/20 dark:hover:bg-amber-950/35',
+                                    )}
+                                  >
+                                    <TableCell className={cn('w-11 pl-4 pr-1 text-center', visual.railClass)}>
+                                      <ArrowUpRight className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 mx-auto" />
+                                    </TableCell>
+                                    <TableCell className="pl-5">
+                                      <div className="flex flex-col min-w-0">
+                                        <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                                          <Badge
+                                            variant="outline"
+                                            className="text-[10px] font-medium bg-amber-100/80 text-amber-800 border-amber-300/80 dark:bg-amber-950/70 dark:text-amber-300 dark:border-amber-700/60 px-1.5 py-0 h-4 shrink-0"
+                                          >
+                                            Overbudget
+                                          </Badge>
+                                          <span className="font-medium text-foreground truncate">
+                                            {ov.description}
+                                          </span>
+                                        </div>
+                                        <span className="text-[11px] text-muted-foreground mt-0.5">
+                                          Auto-absorbed from estimate
+                                          {ov.currency !== item.currency && (
+                                            <> · +{formatCurrency(ov.overdraftAmount, ov.currency)}</>
+                                          )}
+                                        </span>
+                                      </div>
+                                    </TableCell>
+                                    {projectCategoriesEnabled && (
+                                      <TableCell>
+                                        <span className="text-xs text-muted-foreground/60">—</span>
+                                      </TableCell>
+                                    )}
+                                    <TableCell className="text-right tabular-nums">
+                                      <div className="flex items-center justify-end gap-2">
+                                        <span className="font-medium text-amber-700 dark:text-amber-400 text-sm">
+                                          -{formatCurrency(ov.overdraftInEmergencyCur, item.currency)}
+                                        </span>
+                                        <Badge variant="outline" className="text-[10px] px-1 h-4 text-amber-700 dark:text-amber-400 border-amber-300/70 dark:border-amber-700/60">
+                                          overrun
+                                        </Badge>
+                                      </div>
+                                    </TableCell>
+                                    <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
+                                      {sourceEst && (
+                                        <Button
+                                          variant="ghost"
+                                          size="icon"
+                                          onClick={() => handleToggleExcludeFromEmergency(sourceEst)}
+                                          title={`Stop absorbing "${ov.description}" overbudget in Emergency`}
+                                        >
+                                          <ShieldOff className="h-4 w-4 text-muted-foreground hover:text-foreground" />
+                                        </Button>
+                                      )}
+                                    </TableCell>
+                                  </TableRow>
+                                );
+                              })}
+
                               {calc.subItems.map(sub => (
                                 <TableRow
                                   key={sub.id}
@@ -1412,11 +1649,13 @@ export function ProjectsManager() {
                                       onClick={() => openAddSubItem(project.id, item.id)}
                                     >
                                       <Plus className="h-3.5 w-3.5" />
-                                      Add sub-item
+                                      {isEmergencyEst ? 'Add emergency expense' : 'Add sub-item'}
                                     </Button>
-                                    {calc.subItems.length === 0 && (
+                                    {calc.subItems.length === 0 && (!isEmergencyEst || calc.absorbedOverdrafts.length === 0) && (
                                       <span className="text-xs text-muted-foreground">
-                                        No sub-items yet — add one or link from Transactions
+                                        {isEmergencyEst
+                                          ? 'No expenses or overbudgets yet — add one or overbudgets will appear here automatically'
+                                          : 'No sub-items yet — add one or link from Transactions'}
                                       </span>
                                     )}
                                   </div>

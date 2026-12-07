@@ -120,6 +120,7 @@ CREATE TABLE IF NOT EXISTS project_items (
   linkedTransactionId TEXT,
   isEstimate INTEGER NOT NULL DEFAULT 0,
   isEmergency INTEGER NOT NULL DEFAULT 0,
+  excludeFromEmergency INTEGER NOT NULL DEFAULT 0,
   closed INTEGER NOT NULL DEFAULT 0,
   parentEstimateId TEXT,
   amountFormula TEXT,
@@ -239,6 +240,9 @@ function runMigrationsAndDefaults(database: Database): void {
     }
     if (!pColNames.includes('isEmergency')) {
       database.run("ALTER TABLE project_items ADD COLUMN isEmergency INTEGER NOT NULL DEFAULT 0");
+    }
+    if (!pColNames.includes('excludeFromEmergency')) {
+      database.run("ALTER TABLE project_items ADD COLUMN excludeFromEmergency INTEGER NOT NULL DEFAULT 0");
     }
     if (!pColNames.includes('closed')) {
       database.run("ALTER TABLE project_items ADD COLUMN closed INTEGER NOT NULL DEFAULT 0");
@@ -646,6 +650,7 @@ interface ProjectItemRow {
   linkedTransactionId: string | null;
   isEstimate?: number; // 0 or 1
   isEmergency?: number; // 0 or 1
+  excludeFromEmergency?: number; // 0 or 1
   closed?: number; // 0 or 1
   parentEstimateId?: string | null;
   amountFormula?: string | null;
@@ -659,7 +664,7 @@ export function getAllProjectItems(): ProjectItemRow[] {
 
 export function insertProjectItem(pi: ProjectItemRow): void {
   runSQL(
-    'INSERT INTO project_items (id, projectId, description, amount, currency, type, paid, paidDate, date, ignored, reconciled, linkedTransactionId, isEstimate, isEmergency, closed, parentEstimateId, amountFormula, category, originalDescription) VALUES (:id, :projectId, :description, :amount, :currency, :type, :paid, :paidDate, :date, :ignored, :reconciled, :linkedTransactionId, :isEstimate, :isEmergency, :closed, :parentEstimateId, :amountFormula, :category, :originalDescription)',
+    'INSERT INTO project_items (id, projectId, description, amount, currency, type, paid, paidDate, date, ignored, reconciled, linkedTransactionId, isEstimate, isEmergency, excludeFromEmergency, closed, parentEstimateId, amountFormula, category, originalDescription) VALUES (:id, :projectId, :description, :amount, :currency, :type, :paid, :paidDate, :date, :ignored, :reconciled, :linkedTransactionId, :isEstimate, :isEmergency, :excludeFromEmergency, :closed, :parentEstimateId, :amountFormula, :category, :originalDescription)',
     {
       ':id': pi.id, ':projectId': pi.projectId, ':description': pi.description, ':amount': pi.amount,
       ':currency': pi.currency, ':type': pi.type, ':paid': pi.paid, ':paidDate': pi.paidDate,
@@ -667,6 +672,7 @@ export function insertProjectItem(pi: ProjectItemRow): void {
       ':linkedTransactionId': pi.linkedTransactionId,
       ':isEstimate': pi.isEstimate ?? 0,
       ':isEmergency': pi.isEmergency ?? 0,
+      ':excludeFromEmergency': pi.excludeFromEmergency ?? 0,
       ':closed': pi.closed ?? 0,
       ':parentEstimateId': pi.parentEstimateId ?? null,
       ':amountFormula': pi.amountFormula ?? null,
@@ -678,7 +684,7 @@ export function insertProjectItem(pi: ProjectItemRow): void {
 
 export function updateProjectItemRow(pi: ProjectItemRow): void {
   runSQL(
-    'UPDATE project_items SET projectId = :projectId, description = :description, amount = :amount, currency = :currency, type = :type, paid = :paid, paidDate = :paidDate, date = :date, ignored = :ignored, reconciled = :reconciled, linkedTransactionId = :linkedTransactionId, isEstimate = :isEstimate, isEmergency = :isEmergency, closed = :closed, parentEstimateId = :parentEstimateId, amountFormula = :amountFormula, category = :category, originalDescription = :originalDescription WHERE id = :id',
+    'UPDATE project_items SET projectId = :projectId, description = :description, amount = :amount, currency = :currency, type = :type, paid = :paid, paidDate = :paidDate, date = :date, ignored = :ignored, reconciled = :reconciled, linkedTransactionId = :linkedTransactionId, isEstimate = :isEstimate, isEmergency = :isEmergency, excludeFromEmergency = :excludeFromEmergency, closed = :closed, parentEstimateId = :parentEstimateId, amountFormula = :amountFormula, category = :category, originalDescription = :originalDescription WHERE id = :id',
     {
       ':id': pi.id, ':projectId': pi.projectId, ':description': pi.description, ':amount': pi.amount,
       ':currency': pi.currency, ':type': pi.type, ':paid': pi.paid, ':paidDate': pi.paidDate,
@@ -686,6 +692,7 @@ export function updateProjectItemRow(pi: ProjectItemRow): void {
       ':linkedTransactionId': pi.linkedTransactionId,
       ':isEstimate': pi.isEstimate ?? 0,
       ':isEmergency': pi.isEmergency ?? 0,
+      ':excludeFromEmergency': pi.excludeFromEmergency ?? 0,
       ':closed': pi.closed ?? 0,
       ':parentEstimateId': pi.parentEstimateId ?? null,
       ':amountFormula': pi.amountFormula ?? null,

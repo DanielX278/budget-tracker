@@ -2782,3 +2782,87 @@ test('autoImportPhoneCapture returns structured ack details, flags unparseable i
   assert.equal(fixed.description, 'Pharmacy');
   assert.equal(added.length, 2);
 });
+
+test('Emergency buffer absorbs sibling estimate overdrafts without double-counting and respects excludeFromEmergency', () => {
+  const flightsEst: ProjectItem = {
+    id: 'est-flights',
+    projectId: 'p-trip',
+    description: 'Flights',
+    amount: 100,
+    currency: 'CHF',
+    type: 'expense',
+    paid: false,
+    isEstimate: true,
+  };
+  const flightsSub: ProjectItem = {
+    id: 'sub-flights-1',
+    projectId: 'p-trip',
+    parentEstimateId: 'est-flights',
+    description: 'Swiss Air',
+    amount: 130,
+    currency: 'CHF',
+    type: 'expense',
+    paid: true,
+  };
+  const emergencyEst: ProjectItem = {
+    id: 'est-emergency',
+    projectId: 'p-trip',
+    description: 'Emergency (10%)',
+    amount: 50,
+    currency: 'CHF',
+    type: 'expense',
+    paid: false,
+    isEstimate: true,
+    isEmergency: true,
+  };
+  const emergencySub: ProjectItem = {
+    id: 'sub-emerg-1',
+    projectId: 'p-trip',
+    parentEstimateId: 'est-emergency',
+    description: 'Bandages',
+    amount: 10,
+    currency: 'CHF',
+    type: 'expense',
+    paid: true,
+  };
+
+  // 1. Emergency absorbs +30 overdraft from Flights alongside 10 direct expense => 40/50 used, 10 remaining
+  const all1 = [flightsEst, flightsSub, emergencyEst, emergencySub];
+  const fCalc1 = getEstimateBudgetCalculations(flightsEst, all1, 'CHF');
+  const eCalc1 = getEstimateBudgetCalculations(emergencyEst, all1, 'CHF');
+
+  assert.equal(fCalc1.overdraftAmount, 30);
+  assert.equal(fCalc1.effectiveAmountCHF, 130);
+  assert.equal(eCalc1.absorbedOverdrafts.length, 1);
+  assert.equal(eCalc1.absorbedOverdraftSum, 30);
+  assert.equal(eCalc1.totalUsedAmount, 40);
+  assert.equal(eCalc1.remainingAmount, 10);
+  assert.equal(eCalc1.isOverBudget, false);
+  // Project total = Flights effective (130) + Emergency effective (10 direct + 10 remaining = 20) = 150 (no double-counting!)
+  assert.equal(eCalc1.effectiveAmountCHF, 20);
+  assert.equal(fCalc1.effectiveAmountCHF + eCalc1.effectiveAmountCHF, 150);
+
+  // 2. When Flights overdraft exceeds Emergency buffer (160 spent => +60 overdraft, +10 direct => 70/50)
+  const flightsSubOver: ProjectItem = { ...flightsSub, amount: 160 };
+  const all2 = [flightsEst, flightsSubOver, emergencyEst, emergencySub];
+  const fCalc2 = getEstimateBudgetCalculations(flightsEst, all2, 'CHF');
+  const eCalc2 = getEstimateBudgetCalculations(emergencyEst, all2, 'CHF');
+
+  assert.equal(eCalc2.totalUsedAmount, 70);
+  assert.equal(eCalc2.remainingAmount, 0);
+  assert.equal(eCalc2.isOverBudget, true);
+  assert.equal(eCalc2.overdraftAmount, 20);
+  // Project total = 160 + 10 = 170 (original 150 + 20 buffer excess)
+  assert.equal(fCalc2.effectiveAmountCHF + eCalc2.effectiveAmountCHF, 170);
+
+  // 3. Opting out via excludeFromEmergency restores Emergency remaining and stops absorption
+  const flightsExcluded: ProjectItem = { ...flightsEst, excludeFromEmergency: true };
+  const all3 = [flightsExcluded, flightsSub, emergencyEst, emergencySub];
+  const eCalc3 = getEstimateBudgetCalculations(emergencyEst, all3, 'CHF');
+
+  assert.equal(eCalc3.absorbedOverdrafts.length, 0);
+  assert.equal(eCalc3.absorbedOverdraftSum, 0);
+  assert.equal(eCalc3.totalUsedAmount, 10);
+  assert.equal(eCalc3.remainingAmount, 40);
+  assert.equal(eCalc3.effectiveAmountCHF, 50);
+});

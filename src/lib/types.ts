@@ -76,7 +76,8 @@ export interface ProjectItem {
   reconciled?: boolean;
   linkedTransactionId?: string;
   isEstimate?: boolean;
-  isEmergency?: boolean; // Special red emergency estimate budget
+  isEmergency?: boolean; // Special emergency buffer estimate
+  excludeFromEmergency?: boolean; // For estimates: opt out of having overbudget absorbed by project's Emergency buffer
   closed?: boolean; // For estimates: releases unused remainder from unpaid cashflow
   parentEstimateId?: string;
   amountFormula?: string;

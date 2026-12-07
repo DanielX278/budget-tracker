@@ -2,6 +2,15 @@ import type { Currency, Project, ProjectItem } from '@/lib/types';
 import { convertCurrency, formatCurrency, getBaseCurrency } from '@/lib/currency-service';
 import { sortProjectItemsDesc } from '@/lib/utils';
 
+export interface AbsorbedOverdraftEntry {
+  estimateId: string;
+  description: string;
+  currency: Currency;
+  overdraftAmount: number;
+  overdraftInEmergencyCur: number;
+  overdraftAmountCHF: number;
+}
+
 export interface EstimateBudgetCalculation {
   subItems: ProjectItem[];
   activeSubItems: ProjectItem[];
@@ -11,6 +20,11 @@ export interface EstimateBudgetCalculation {
   originalAmountCHF: number;
   subItemsSum: number;
   subItemsSumCHF: number;
+  absorbedOverdrafts: AbsorbedOverdraftEntry[];
+  absorbedOverdraftSum: number;
+  absorbedOverdraftSumCHF: number;
+  totalUsedAmount: number;
+  totalUsedAmountCHF: number;
   remainingAmount: number;
   remainingAmountCHF: number;
   effectiveAmount: number;
@@ -71,24 +85,77 @@ export function getEstimateBudgetCalculations(
     }
   }
 
+  // If this is an active Emergency buffer, absorb overdrafts from eligible sibling expense estimates
+  const absorbedOverdrafts: AbsorbedOverdraftEntry[] = [];
+  let absorbedOverdraftSum = 0;
+  let absorbedOverdraftSumCHF = 0;
+
+  const isEstimateIgnored = !!estimateItem.ignored;
+  if (estimateItem.isEmergency && !isEstimateIgnored) {
+    const siblingEstimates = allProjectItems.filter(
+      i =>
+        i.projectId === estimateItem.projectId &&
+        i.id !== estimateItem.id &&
+        i.isEstimate &&
+        !i.isEmergency &&
+        !i.ignored &&
+        i.type === 'expense' &&
+        !i.excludeFromEmergency,
+    );
+
+    for (const sib of siblingEstimates) {
+      const sibCalc = getEstimateBudgetCalculations(sib, allProjectItems, baseCurrency);
+      if (sibCalc.overdraftAmountCHF > 0) {
+        const overdraftInEmergencyCur =
+          sib.currency === estimateItem.currency
+            ? sibCalc.overdraftAmount
+            : convertCurrency(sibCalc.overdraftAmountCHF, baseCurrency, estimateItem.currency);
+
+        absorbedOverdrafts.push({
+          estimateId: sib.id,
+          description: sib.description,
+          currency: sib.currency,
+          overdraftAmount: sibCalc.overdraftAmount,
+          overdraftInEmergencyCur,
+          overdraftAmountCHF: sibCalc.overdraftAmountCHF,
+        });
+        absorbedOverdraftSum += overdraftInEmergencyCur;
+        absorbedOverdraftSumCHF += sibCalc.overdraftAmountCHF;
+      }
+    }
+  }
+
+  const totalUsedAmount = subItemsSum + absorbedOverdraftSum;
+  const totalUsedAmountCHF = subItemsSumCHF + absorbedOverdraftSumCHF;
+
   const isClosed = !!estimateItem.closed;
-  const rawRemainingAmount = Math.max(0, originalAmount - subItemsSum);
-  const rawRemainingAmountCHF = Math.max(0, originalAmountCHF - subItemsSumCHF);
+  const rawRemainingAmount = Math.max(0, originalAmount - totalUsedAmount);
+  const rawRemainingAmountCHF = Math.max(0, originalAmountCHF - totalUsedAmountCHF);
 
   const remainingAmount = isClosed ? 0 : rawRemainingAmount;
   const remainingAmountCHF = isClosed ? 0 : rawRemainingAmountCHF;
   const savedAmount = isClosed ? rawRemainingAmount : 0;
   const savedAmountCHF = isClosed ? rawRemainingAmountCHF : 0;
 
-  const effectiveAmount = isClosed ? subItemsSum : Math.max(originalAmount, subItemsSum);
-  const effectiveAmountCHF = isClosed ? subItemsSumCHF : Math.max(originalAmountCHF, subItemsSumCHF);
+  // For emergency buffers, absorbed overdrafts are already counted inside their source
+  // sibling estimates' effectiveAmount, so emergency only contributes its direct expenses
+  // plus its remaining unused reserve (preventing double-counting).
+  const effectiveAmount = estimateItem.isEmergency
+    ? subItemsSum + remainingAmount
+    : isClosed
+      ? subItemsSum
+      : Math.max(originalAmount, subItemsSum);
+  const effectiveAmountCHF = estimateItem.isEmergency
+    ? subItemsSumCHF + remainingAmountCHF
+    : isClosed
+      ? subItemsSumCHF
+      : Math.max(originalAmountCHF, subItemsSumCHF);
 
-  const isOverBudget = subItemsSum > originalAmount;
-  const overdraftAmount = Math.max(0, subItemsSum - originalAmount);
-  const overdraftAmountCHF = Math.max(0, subItemsSumCHF - originalAmountCHF);
+  const isOverBudget = totalUsedAmount > originalAmount;
+  const overdraftAmount = Math.max(0, totalUsedAmount - originalAmount);
+  const overdraftAmountCHF = Math.max(0, totalUsedAmountCHF - originalAmountCHF);
 
   // If the estimate budget itself is hidden (ignored), it stops being counted for cashflow
-  const isEstimateIgnored = !!estimateItem.ignored;
   const effectivePaidCHF = isEstimateIgnored ? 0 : paidSubItemsSumCHF;
   const effectiveUnpaidCHF = isEstimateIgnored ? 0 : (unpaidSubItemsSumCHF + remainingAmountCHF);
 
@@ -113,6 +180,11 @@ export function getEstimateBudgetCalculations(
     originalAmountCHF,
     subItemsSum,
     subItemsSumCHF,
+    absorbedOverdrafts,
+    absorbedOverdraftSum,
+    absorbedOverdraftSumCHF,
+    totalUsedAmount,
+    totalUsedAmountCHF,
     remainingAmount,
     remainingAmountCHF,
     effectiveAmount: isEstimateIgnored ? 0 : effectiveAmount,

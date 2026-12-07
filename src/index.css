@@ -82,7 +82,9 @@
   --estimate-wash-amber: oklch(0.769 0.188 70.08 / 0.13);
   --estimate-wash-destructive: oklch(0.577 0.245 27.325 / 0.11);
   --estimate-wash-emerald: oklch(0.6 0.14 160 / 0.11);
-  --estimate-wash-emergency: oklch(0.577 0.245 27.325 / 0.12);
+  --estimate-wash-emergency: oklch(0.70 0.17 48 / 0.13);
+  --estimate-wash-emergency-direct: oklch(0.62 0.20 22 / 0.15);
+  --estimate-wash-emergency-overdraft: oklch(0.77 0.18 72 / 0.18);
   --status-planned-accent: oklch(0.45 0 0 / 0.32);
   --status-overdue-accent: oklch(0.577 0.245 27.325 / 0.78);
   --status-settled-flash: oklch(0.205 0 0 / 0.08);
@@ -125,7 +127,9 @@
   --estimate-wash-amber: oklch(0.769 0.188 70.08 / 0.16);
   --estimate-wash-destructive: oklch(0.637 0.237 25.331 / 0.16);
   --estimate-wash-emerald: oklch(0.696 0.17 162.48 / 0.15);
-  --estimate-wash-emergency: oklch(0.637 0.237 25.331 / 0.17);
+  --estimate-wash-emergency: oklch(0.73 0.17 50 / 0.17);
+  --estimate-wash-emergency-direct: oklch(0.67 0.20 22 / 0.21);
+  --estimate-wash-emergency-overdraft: oklch(0.77 0.18 72 / 0.22);
   --status-planned-accent: oklch(0.78 0 0 / 0.34);
   --status-overdue-accent: oklch(0.637 0.237 25.331 / 0.82);
   --status-settled-flash: oklch(0.985 0 0 / 0.10);
@@ -168,6 +172,18 @@ body {
     var(--est-wash, transparent) 0%,
     var(--est-wash, transparent) var(--est-pct, 0%),
     transparent var(--est-pct, 0%),
+    transparent 100%
+  );
+}
+
+.estimate-progress-row-dual {
+  background-image: linear-gradient(
+    to right,
+    var(--est-wash-direct, transparent) 0%,
+    var(--est-wash-direct, transparent) var(--est-direct-pct, 0%),
+    var(--est-wash-overdraft, transparent) var(--est-direct-pct, 0%),
+    var(--est-wash-overdraft, transparent) var(--est-total-pct, 0%),
+    transparent var(--est-total-pct, 0%),
     transparent 100%
   );
 }
