@@ -1,0 +1,80 @@
+{
+  "macroExportVersion": 1,
+  "macro": {
+    "m_GUID": -614289103847301,
+    "m_name": "Budget Tracker - Sync Email Receipts",
+    "m_description": "Forwards receipt/invoice email notifications from Gmail, Outlook, or Spark to your Todoist Sync Inbox.",
+    "m_descriptionOpen": true,
+    "m_category": "Budget Tracker",
+    "m_enabled": true,
+    "m_isOrCondition": false,
+    "localVariables": [],
+    "m_triggerList": [
+      {
+        "m_classType": "NotificationTrigger",
+        "m_SIGUID": -614289103847302,
+        "m_isDisabled": false,
+        "m_isOrCondition": false,
+        "m_option": 0,
+        "m_applicationNameList": [
+          "Gmail",
+          "Outlook",
+          "Spark"
+        ],
+        "m_packageNameList": [
+          "com.google.android.gm",
+          "com.microsoft.office.outlook",
+          "com.readdle.spark"
+        ],
+        "m_textContent": "receipt|invoice|order|payment|charged|fattura|ricevuta|quittung|rechnung|reçu|€|\\$|CHF|£",
+        "enableRegex": true,
+        "m_exactMatch": false,
+        "m_excludes": false,
+        "m_excludeApps": false,
+        "m_ignoreOngoing": true,
+        "m_supressMultiples": true,
+        "m_constraintList": []
+      }
+    ],
+    "m_actionList": [
+      {
+        "m_classType": "HttpRequestAction",
+        "m_SIGUID": -614289103847303,
+        "m_isDisabled": false,
+        "m_isOrCondition": false,
+        "m_constraintList": [],
+        "requestConfig": {
+          "urlToOpen": "https://api.todoist.com/api/v1/tasks",
+          "requestType": 1,
+          "contentType": "application/json",
+          "contentBodyText": "{\"project_id\":\"YOUR_SYNC_INBOX_PROJECT_ID\",\"content\":\"{\\\"source\\\":\\\"email\\\",\\\"source_os\\\":\\\"android\\\",\\\"app\\\":\\\"[not_app_name]\\\",\\\"subject\\\":\\\"[not_title]\\\",\\\"body\\\":\\\"[notification]\\\"}\"}",
+          "contentBodySource": 0,
+          "headerParams": [
+            {
+              "paramName": "Authorization",
+              "paramValue": "Bearer YOUR_TODOIST_API_TOKEN"
+            },
+            {
+              "paramName": "Content-Type",
+              "paramValue": "application/json"
+            }
+          ],
+          "queryParams": [],
+          "requestTimeOutSeconds": 15,
+          "blockNextAction": false,
+          "allowAnyCertificate": false,
+          "basicAuthEnabled": false,
+          "basicAuthUsername": "",
+          "basicAuthPassword": "",
+          "followRedirects": true,
+          "localFileUri": "",
+          "prettifyJson": false,
+          "saveReturnCodeToVariable": false,
+          "saveResponseType": 0
+        }
+      }
+    ],
+    "m_constraintList": []
+  },
+  "globalVariables": []
+}

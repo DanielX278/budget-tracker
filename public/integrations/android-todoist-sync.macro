@@ -1,0 +1,78 @@
+{
+  "macroExportVersion": 1,
+  "macro": {
+    "m_GUID": -614289103847291,
+    "m_name": "Budget Tracker - Sync Payment Notification",
+    "m_description": "Forwards Google Wallet and banking notifications to your Todoist Sync Inbox. After importing, open the Notification Received trigger to add your own banking apps.",
+    "m_descriptionOpen": true,
+    "m_category": "Budget Tracker",
+    "m_enabled": true,
+    "m_isOrCondition": false,
+    "localVariables": [],
+    "m_triggerList": [
+      {
+        "m_classType": "NotificationTrigger",
+        "m_SIGUID": -614289103847292,
+        "m_isDisabled": false,
+        "m_isOrCondition": false,
+        "m_option": 0,
+        "m_applicationNameList": [
+          "Google Wallet",
+          "Revolut"
+        ],
+        "m_packageNameList": [
+          "com.google.android.apps.walletnfcrel",
+          "com.revolut.revolut"
+        ],
+        "m_textContent": "",
+        "enableRegex": false,
+        "m_exactMatch": false,
+        "m_excludes": false,
+        "m_excludeApps": false,
+        "m_ignoreOngoing": true,
+        "m_supressMultiples": true,
+        "m_constraintList": []
+      }
+    ],
+    "m_actionList": [
+      {
+        "m_classType": "HttpRequestAction",
+        "m_SIGUID": -614289103847293,
+        "m_isDisabled": false,
+        "m_isOrCondition": false,
+        "m_constraintList": [],
+        "requestConfig": {
+          "urlToOpen": "https://api.todoist.com/api/v1/tasks",
+          "requestType": 1,
+          "contentType": "application/json",
+          "contentBodyText": "{\"project_id\":\"YOUR_SYNC_INBOX_PROJECT_ID\",\"content\":\"{\\\"source_os\\\":\\\"android\\\",\\\"app\\\":\\\"[not_app_name]\\\",\\\"title\\\":\\\"[not_title]\\\",\\\"notification\\\":\\\"[notification]\\\"}\"}",
+          "contentBodySource": 0,
+          "headerParams": [
+            {
+              "paramName": "Authorization",
+              "paramValue": "Bearer YOUR_TODOIST_API_TOKEN"
+            },
+            {
+              "paramName": "Content-Type",
+              "paramValue": "application/json"
+            }
+          ],
+          "queryParams": [],
+          "requestTimeOutSeconds": 15,
+          "blockNextAction": false,
+          "allowAnyCertificate": false,
+          "basicAuthEnabled": false,
+          "basicAuthUsername": "",
+          "basicAuthPassword": "",
+          "followRedirects": true,
+          "localFileUri": "",
+          "prettifyJson": false,
+          "saveReturnCodeToVariable": false,
+          "saveResponseType": 0
+        }
+      }
+    ],
+    "m_constraintList": []
+  },
+  "globalVariables": []
+}

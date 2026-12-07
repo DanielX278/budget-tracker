@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="6" y1="2" x2="58" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1b2538"/>
+      <stop offset="55%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#070b14"/>
+    </linearGradient>
+    <radialGradient id="ambient" cx="50" cy="15" r="38" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#10b981" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="pastArea" x1="21" y1="35" x2="21" y2="51.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f8fafc" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#f8fafc" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="projArea" x1="40.5" y1="16" x2="40.5" y2="51.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.44"/>
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0.02"/>
+    </linearGradient>
+    <linearGradient id="pastLine" x1="11" y1="45.5" x2="30.5" y2="35.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#cbd5e1"/>
+      <stop offset="100%" stop-color="#ffffff"/>
+    </linearGradient>
+    <linearGradient id="projLine" x1="30.5" y1="35.5" x2="50.5" y2="16" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="55%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#a7f3d0"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.22"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#34d399" stop-opacity="0.20"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Obsidian squircle container -->
+  <rect width="64" height="64" rx="15" fill="url(#bg)"/>
+  <rect width="64" height="64" rx="15" fill="url(#ambient)"/>
+  <rect x="1" y="1" width="62" height="62" rx="14" stroke="url(#rim)" stroke-width="1.5"/>
+
+  <!-- Split area washes: actuals (left) vs forward projection (right) -->
+  <path d="M 11 45.5 C 18.5 44, 24.5 39.5, 30.5 35.5 L 30.5 51.5 L 11 51.5 Z" fill="url(#pastArea)"/>
+  <path d="M 30.5 35.5 C 36.5 31.5, 43 23.5, 50.5 16 L 50.5 51.5 L 30.5 51.5 Z" fill="url(#projArea)"/>
+
+  <!-- Grounded ledger baseline -->
+  <line x1="11" y1="51.5" x2="53" y2="51.5" stroke="#ffffff" stroke-opacity="0.16" stroke-width="2" stroke-linecap="round"/>
+
+  <!-- Today hairline divider -->
+  <line x1="30.5" y1="38.5" x2="30.5" y2="51.5" stroke="#ffffff" stroke-opacity="0.28" stroke-width="1.75" stroke-dasharray="2.2 2.8" stroke-linecap="round"/>
+
+  <!-- Forward projection curve (emerald) drawn first so Today joint sits cleanly on top -->
+  <path d="M 30.5 35.5 C 36.5 31.5, 43 23.5, 50.5 16" stroke="url(#projLine)" stroke-width="6.25" stroke-linecap="round"/>
+
+  <!-- Actuals curve (crisp white) -->
+  <path d="M 11 45.5 C 18.5 44, 24.5 39.5, 30.5 35.5" stroke="url(#pastLine)" stroke-width="6.25" stroke-linecap="round"/>
+
+  <!-- Today anchor node -->
+  <circle cx="30.5" cy="35.5" r="3.6" fill="#ffffff"/>
+  <circle cx="30.5" cy="35.5" r="1.6" fill="#0f172a"/>
+
+  <!-- Projected peak beacon -->
+  <circle cx="50.5" cy="16" r="8.75" fill="#34d399" fill-opacity="0.24"/>
+  <circle cx="50.5" cy="16" r="4.8" fill="#6ee7b7"/>
+  <circle cx="50.5" cy="16" r="2.1" fill="#ecfdf5"/>
+</svg>

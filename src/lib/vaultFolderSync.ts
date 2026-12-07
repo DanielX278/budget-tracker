@@ -1,0 +1,572 @@
+/**
+ * Unified Vault + Inbox Folder Engine powered by the File System Access API.
+ *
+ * Lets desktop Chrome/Edge/Brave/Arc users bind a single local or cloud-synced
+ * folder (e.g. `iCloud Drive/BudgetTracker/`, `OneDrive/BudgetTracker/`,
+ * `Google Drive/BudgetTracker/`, or `Syncthing/BudgetTracker/`) that handles:
+ *
+ * 1. `vault/budget.sqlite` + `vault/meta.json` — automatic local disk persistence
+ *    mirroring IndexedDB so browser cache clears can never lose data.
+ * 2. `inbox/` → `processed/` (or `failed/`) — zero-account async ingestion of
+ *    JSON, JSONL (Apple Shortcuts Append to Text File), `.eml`, `.txt`, and
+ *    receipt photos/screenshots dropped by phone automations.
+ */
+import type { Account, Currency } from './types';
+import { compressReceiptImage } from './mobileOutbox';
+import { ingestCapture, type CapturePipelineOptions } from './capturePipeline';
+
+// ─── Minimal File System Access API Types (for strict TS builds) ─────
+
+export type FsPermissionState = 'granted' | 'denied' | 'prompt';
+
+export interface FsWritableFileStream {
+  write(data: Blob | BufferSource | string): Promise<void>;
+  close(): Promise<void>;
+}
+
+export interface FsFileHandle {
+  readonly kind: 'file';
+  readonly name: string;
+  getFile(): Promise<File>;
+  createWritable(): Promise<FsWritableFileStream>;
+}
+
+export interface FsDirectoryHandle {
+  readonly kind: 'directory';
+  readonly name: string;
+  queryPermission?: (descriptor?: { mode?: 'read' | 'readwrite' }) => Promise<FsPermissionState>;
+  requestPermission?: (descriptor?: { mode?: 'read' | 'readwrite' }) => Promise<FsPermissionState>;
+  getDirectoryHandle(name: string, options?: { create?: boolean }): Promise<FsDirectoryHandle>;
+  getFileHandle(name: string, options?: { create?: boolean }): Promise<FsFileHandle>;
+  removeEntry(name: string, options?: { recursive?: boolean }): Promise<void>;
+  entries(): AsyncIterableIterator<[string, FsFileHandle | FsDirectoryHandle]>;
+}
+
+interface WindowWithPicker extends Window {
+  showDirectoryPicker?: (options?: {
+    id?: string;
+    mode?: 'read' | 'readwrite';
+    startIn?: 'desktop' | 'documents' | 'downloads' | 'music' | 'pictures' | 'videos';
+  }) => Promise<FsDirectoryHandle>;
+}
+
+export interface VaultMeta {
+  schemaVersion: number;
+  updatedAt: string;
+  baseCurrency: Currency;
+  accounts: Array<{ id: string; name: string; currency: Currency }>;
+}
+
+export type VaultConnectionStatus = 'unsupported' | 'disconnected' | 'needs_permission' | 'connected';
+
+export interface VaultInboxScanResult {
+  scannedFiles: number;
+  importedCount: number;
+  duplicateCount: number;
+  failedCount: number;
+}
+
+export type InboxFileKind = 'json' | 'jsonl' | 'email' | 'text' | 'image' | 'ignore';
+
+// ─── Pure File Classification & Splitting Helpers (Unit Tested) ──────
+
+const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp']);
+
+export function classifyInboxFilename(filename: string): InboxFileKind {
+  const trimmed = filename.trim();
+  if (!trimmed) return 'ignore';
+  // Ignore hidden OS metadata, iCloud evicted stubs, and partial sync temp files
+  if (
+    trimmed.startsWith('.') ||
+    trimmed.startsWith('~') ||
+    trimmed.toLowerCase() === 'desktop.ini' ||
+    trimmed.toLowerCase() === 'thumbs.db' ||
+    /\.(?:tmp|part|crdownload|icloud|syncthing|error\.txt)$/i.test(trimmed)
+  ) {
+    return 'ignore';
+  }
+
+  const dotIdx = trimmed.lastIndexOf('.');
+  if (dotIdx < 0) return 'ignore';
+  const ext = trimmed.slice(dotIdx + 1).toLowerCase();
+
+  if (ext === 'json') return 'json';
+  if (ext === 'jsonl' || ext === 'ndjson') return 'jsonl';
+  if (ext === 'eml') return 'email';
+  if (ext === 'txt') return 'text';
+  if (IMAGE_EXTENSIONS.has(ext)) return 'image';
+  return 'ignore';
+}
+
+export interface SplitInboxEntry {
+  entryIndex: number;
+  kind: 'json' | 'email' | 'text';
+  rawText: string;
+}
+
+/**
+ * Splits a single inbox text/JSON/JSONL/EML file into one or more capture entries.
+ * Supports:
+ * - Single JSON object (`{...}`)
+ * - JSON array of capture objects (`[{...}, {...}]`)
+ * - JSON Lines (`.jsonl` or multi-line JSON objects appended by Apple Shortcuts "Append to Text File")
+ * - `.eml` email files
+ * - Plain text notes
+ */
+export function splitInboxTextEntries(
+  fileKind: Exclude<InboxFileKind, 'image' | 'ignore'>,
+  rawContent: string,
+): SplitInboxEntry[] {
+  const trimmed = rawContent.trim();
+  if (!trimmed) return [];
+
+  if (fileKind === 'email') {
+    return [{ entryIndex: 0, kind: 'email', rawText: trimmed }];
+  }
+
+  if (fileKind === 'json') {
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      if (Array.isArray(parsed)) {
+        return parsed
+          .filter(item => item !== null && item !== undefined)
+          .map((item, idx) => ({
+            entryIndex: idx,
+            kind: 'json' as const,
+            rawText: typeof item === 'string' ? item : JSON.stringify(item),
+          }));
+      }
+      return [{ entryIndex: 0, kind: 'json', rawText: trimmed }];
+    } catch {
+      // Fallback: file may have multiple appended JSON objects (e.g. Apple Shortcuts appended to a .json file)
+      const lines = trimmed
+        .split(/\r?\n/)
+        .map(l => l.trim())
+        .filter(Boolean);
+      if (lines.length > 1 && lines.every(l => l.startsWith('{') && l.endsWith('}'))) {
+        return lines.map((line, idx) => ({ entryIndex: idx, kind: 'json', rawText: line }));
+      }
+      return [{ entryIndex: 0, kind: 'text', rawText: trimmed }];
+    }
+  }
+
+  if (fileKind === 'jsonl') {
+    return trimmed
+      .split(/\r?\n/)
+      .map(l => l.trim())
+      .filter(Boolean)
+      .map((line, idx) => ({
+        entryIndex: idx,
+        kind: line.startsWith('{') ? ('json' as const) : ('text' as const),
+        rawText: line,
+      }));
+  }
+
+  // Plain `.txt`: if every non-empty line is a JSON object (Apple Shortcuts "Append to Text File"), split per line
+  const nonEmptyLines = trimmed
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(Boolean);
+  if (nonEmptyLines.length > 1 && nonEmptyLines.every(l => l.startsWith('{') && l.endsWith('}'))) {
+    return nonEmptyLines.map((line, idx) => ({
+      entryIndex: idx,
+      kind: 'json',
+      rawText: line,
+    }));
+  }
+
+  // Also support multi-line shorthand notes (e.g. one "exp 12.50 coffee" per line)
+  if (
+    nonEmptyLines.length > 1 &&
+    nonEmptyLines.every(l => /^(?:exp|expense|rev|revenue|inv|investment)\s+\d/i.test(l))
+  ) {
+    return nonEmptyLines.map((line, idx) => ({
+      entryIndex: idx,
+      kind: 'text',
+      rawText: line,
+    }));
+  }
+
+  return [{ entryIndex: 0, kind: 'text', rawText: trimmed }];
+}
+
+// ─── Handle Persistence in IndexedDB ─────────────────────────────────
+
+const HANDLE_DB_NAME = 'budgetTrackerVaultHandleDB';
+const HANDLE_STORE_NAME = 'handles';
+const HANDLE_KEY = 'vaultDirectory';
+const LOCAL_META_UPDATED_KEY = 'budgetTracker_vaultLastSavedAt';
+
+export function isVaultFolderSupported(): boolean {
+  return typeof window !== 'undefined' && typeof (window as WindowWithPicker).showDirectoryPicker === 'function';
+}
+
+function openHandleDB(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(HANDLE_DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(HANDLE_STORE_NAME)) {
+        req.result.createObjectStore(HANDLE_STORE_NAME);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function saveStoredVaultHandle(handle: FsDirectoryHandle): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  const db = await openHandleDB();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(HANDLE_STORE_NAME, 'readwrite');
+    const req = tx.objectStore(HANDLE_STORE_NAME).put(handle, HANDLE_KEY);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function loadStoredVaultHandle(): Promise<FsDirectoryHandle | null> {
+  if (typeof indexedDB === 'undefined') return null;
+  try {
+    const db = await openHandleDB();
+    return await new Promise<FsDirectoryHandle | null>((resolve, reject) => {
+      const tx = db.transaction(HANDLE_STORE_NAME, 'readonly');
+      const req = tx.objectStore(HANDLE_STORE_NAME).get(HANDLE_KEY);
+      req.onsuccess = () => resolve((req.result as FsDirectoryHandle | undefined) ?? null);
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function clearStoredVaultHandle(): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  try {
+    const db = await openHandleDB();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(HANDLE_STORE_NAME, 'readwrite');
+      const req = tx.objectStore(HANDLE_STORE_NAME).delete(HANDLE_KEY);
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    // ignore
+  }
+}
+
+export function getLastVaultSavedAt(): string | null {
+  if (typeof localStorage === 'undefined') return null;
+  return localStorage.getItem(LOCAL_META_UPDATED_KEY);
+}
+
+function setLastVaultSavedAt(iso: string): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(LOCAL_META_UPDATED_KEY, iso);
+  } catch {
+    // ignore
+  }
+}
+
+// ─── Permission & Directory Provisioning ─────────────────────────────
+
+export async function queryVaultPermission(handle: FsDirectoryHandle): Promise<FsPermissionState> {
+  if (typeof handle.queryPermission !== 'function') return 'granted';
+  try {
+    return await handle.queryPermission({ mode: 'readwrite' });
+  } catch {
+    return 'prompt';
+  }
+}
+
+export async function requestVaultPermission(handle: FsDirectoryHandle): Promise<boolean> {
+  if (typeof handle.requestPermission !== 'function') return true;
+  try {
+    const res = await handle.requestPermission({ mode: 'readwrite' });
+    return res === 'granted';
+  } catch {
+    return false;
+  }
+}
+
+export async function ensureVaultSubdirectories(root: FsDirectoryHandle): Promise<{
+  vaultDir: FsDirectoryHandle;
+  inboxDir: FsDirectoryHandle;
+  processedDir: FsDirectoryHandle;
+  failedDir: FsDirectoryHandle;
+}> {
+  const [vaultDir, inboxDir, processedDir, failedDir] = await Promise.all([
+    root.getDirectoryHandle('vault', { create: true }),
+    root.getDirectoryHandle('inbox', { create: true }),
+    root.getDirectoryHandle('processed', { create: true }),
+    root.getDirectoryHandle('failed', { create: true }),
+  ]);
+  return { vaultDir, inboxDir, processedDir, failedDir };
+}
+
+export async function pickVaultFolder(): Promise<FsDirectoryHandle | null> {
+  if (!isVaultFolderSupported()) return null;
+  const picker = (window as WindowWithPicker).showDirectoryPicker!;
+  try {
+    const handle = await picker({
+      id: 'budget-tracker-vault',
+      mode: 'readwrite',
+      startIn: 'documents',
+    });
+    await ensureVaultSubdirectories(handle);
+    await saveStoredVaultHandle(handle);
+    return handle;
+  } catch (err) {
+    // User cancelled picker
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      return null;
+    }
+    throw err;
+  }
+}
+
+// ─── Vault SQLite Read / Write ───────────────────────────────────────
+
+async function writeFileBytes(dir: FsDirectoryHandle, filename: string, data: Blob | BufferSource | string): Promise<void> {
+  const fileHandle = await dir.getFileHandle(filename, { create: true });
+  const writable = await fileHandle.createWritable();
+  try {
+    await writable.write(data);
+  } finally {
+    await writable.close();
+  }
+}
+
+export async function writeVaultSnapshot(
+  root: FsDirectoryHandle,
+  sqliteBytes: Uint8Array,
+  options: { accounts: Account[]; baseCurrency: Currency },
+): Promise<string> {
+  const { vaultDir } = await ensureVaultSubdirectories(root);
+  const copy = new Uint8Array(sqliteBytes.byteLength);
+  copy.set(sqliteBytes);
+
+  const nowIso = new Date().toISOString();
+  const meta: VaultMeta = {
+    schemaVersion: 1,
+    updatedAt: nowIso,
+    baseCurrency: options.baseCurrency,
+    accounts: options.accounts.map(a => ({ id: a.id, name: a.name, currency: a.currency })),
+  };
+
+  await writeFileBytes(vaultDir, 'budget.sqlite', copy);
+  await writeFileBytes(vaultDir, 'meta.json', JSON.stringify(meta, null, 2));
+  setLastVaultSavedAt(nowIso);
+  return nowIso;
+}
+
+export async function readVaultSnapshot(root: FsDirectoryHandle): Promise<{
+  sqliteBytes: Uint8Array;
+  meta: VaultMeta | null;
+  lastModified: number;
+} | null> {
+  try {
+    const vaultDir = await root.getDirectoryHandle('vault', { create: false });
+    const dbHandle = await vaultDir.getFileHandle('budget.sqlite', { create: false });
+    const dbFile = await dbHandle.getFile();
+    if (dbFile.size < 16) return null;
+    const buf = await dbFile.arrayBuffer();
+    const sqliteBytes = new Uint8Array(buf);
+
+    let meta: VaultMeta | null = null;
+    try {
+      const metaHandle = await vaultDir.getFileHandle('meta.json', { create: false });
+      const metaFile = await metaHandle.getFile();
+      meta = JSON.parse(await metaFile.text()) as VaultMeta;
+    } catch {
+      // meta.json is optional
+    }
+
+    return { sqliteBytes, meta, lastModified: dbFile.lastModified };
+  } catch {
+    return null;
+  }
+}
+
+// ─── Inbox Folder Ingestion & Archival ───────────────────────────────
+
+async function archiveInboxFile(
+  inboxDir: FsDirectoryHandle,
+  targetDir: FsDirectoryHandle,
+  filename: string,
+  file: File,
+  errorReason?: string,
+): Promise<void> {
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const archivedName = `${stamp}_${filename}`;
+  const rawBytes = new Uint8Array(await file.arrayBuffer());
+  await writeFileBytes(targetDir, archivedName, rawBytes);
+  if (errorReason) {
+    await writeFileBytes(
+      targetDir,
+      `${archivedName}.error.txt`,
+      `Failed to import "${filename}" at ${new Date().toISOString()}\nReason: ${errorReason}\n`,
+    );
+  }
+  await inboxDir.removeEntry(filename);
+}
+
+let isScanningInbox = false;
+
+/**
+ * Scans `inbox/` inside the bound Vault folder, ingests every supported capture
+ * file (JSON, JSONL, `.eml`, `.txt`, receipt images) through the unified
+ * `ingestCapture()` pipeline, and moves files to `processed/` or `failed/`.
+ */
+export async function scanVaultInbox(
+  root: FsDirectoryHandle,
+  pipelineOptions: CapturePipelineOptions,
+): Promise<VaultInboxScanResult> {
+  if (isScanningInbox) {
+    return { scannedFiles: 0, importedCount: 0, duplicateCount: 0, failedCount: 0 };
+  }
+
+  isScanningInbox = true;
+  let scannedFiles = 0;
+  let importedCount = 0;
+  let duplicateCount = 0;
+  let failedCount = 0;
+
+  try {
+    const { inboxDir, processedDir, failedDir } = await ensureVaultSubdirectories(root);
+
+    const fileEntries: Array<{ name: string; handle: FsFileHandle }> = [];
+    for await (const [name, entry] of inboxDir.entries()) {
+      if (entry.kind === 'file') {
+        fileEntries.push({ name, handle: entry });
+      }
+    }
+
+    // Deterministic oldest-first order by filename
+    fileEntries.sort((a, b) => a.name.localeCompare(b.name));
+
+    for (const { name, handle } of fileEntries) {
+      const fileKind = classifyInboxFilename(name);
+      if (fileKind === 'ignore') continue;
+
+      let file: File;
+      try {
+        file = await handle.getFile();
+      } catch {
+        continue;
+      }
+
+      // Skip zero-byte files (may still be mid-write by iCloud/OneDrive/Syncthing)
+      if (file.size === 0) continue;
+
+      scannedFiles++;
+      const fileMtimeIso = Number.isFinite(file.lastModified)
+        ? new Date(file.lastModified).toISOString()
+        : new Date().toISOString();
+
+      try {
+        if (fileKind === 'image') {
+          const { base64, mimeType } = await compressReceiptImage(file);
+          const res = await ingestCapture(
+            {
+              id: `folder:${name}:${file.size}:${file.lastModified}`,
+              channel: 'folder',
+              kind: 'image',
+              imageBase64: base64,
+              imageMimeType: mimeType,
+              createdAt: fileMtimeIso,
+              transactionSource: 'folder',
+              alwaysNeedsReview: true,
+              silentToast: true,
+            },
+            pipelineOptions,
+          );
+
+          if (res.status === 'imported') {
+            importedCount++;
+            await archiveInboxFile(inboxDir, processedDir, name, file);
+          } else if (res.status === 'duplicate') {
+            duplicateCount++;
+            await archiveInboxFile(inboxDir, processedDir, name, file);
+          } else {
+            failedCount++;
+            await archiveInboxFile(inboxDir, failedDir, name, file, res.reason ?? 'Could not parse receipt image');
+          }
+          continue;
+        }
+
+        const rawContent = await file.text();
+        const entries = splitInboxTextEntries(fileKind, rawContent);
+        if (entries.length === 0) {
+          failedCount++;
+          await archiveInboxFile(inboxDir, failedDir, name, file, 'File was empty after trimming');
+          continue;
+        }
+
+        let fileImported = 0;
+        let fileDuplicates = 0;
+        let fileFailures = 0;
+        const failureReasons: string[] = [];
+
+        for (const entry of entries) {
+          const res = await ingestCapture(
+            {
+              id: `folder:${name}#${entry.entryIndex}:${file.size}:${file.lastModified}`,
+              channel: 'folder',
+              kind: entry.kind,
+              rawText: entry.rawText,
+              createdAt: fileMtimeIso,
+              transactionSource: entry.kind === 'email' ? 'email' : 'folder',
+              alwaysNeedsReview: true,
+              silentToast: true,
+            },
+            pipelineOptions,
+          );
+
+          if (res.status === 'imported') {
+            fileImported++;
+          } else if (res.status === 'duplicate') {
+            fileDuplicates++;
+          } else {
+            fileFailures++;
+            failureReasons.push(`Entry #${entry.entryIndex}: ${res.reason ?? 'Unparseable'}`);
+          }
+        }
+
+        importedCount += fileImported;
+        duplicateCount += fileDuplicates;
+
+        if (fileImported > 0 || fileDuplicates > 0) {
+          await archiveInboxFile(inboxDir, processedDir, name, file);
+        } else {
+          failedCount += Math.max(1, fileFailures);
+          await archiveInboxFile(
+            inboxDir,
+            failedDir,
+            name,
+            file,
+            failureReasons.join('; ') || 'No valid transactions found',
+          );
+        }
+      } catch (err) {
+        failedCount++;
+        try {
+          await archiveInboxFile(
+            inboxDir,
+            failedDir,
+            name,
+            file,
+            err instanceof Error ? err.message : 'Unexpected ingestion error',
+          );
+        } catch {
+          // If archiving itself failed (e.g. permission revoked), leave file intact
+        }
+      }
+    }
+
+    return { scannedFiles, importedCount, duplicateCount, failedCount };
+  } finally {
+    isScanningInbox = false;
+  }
+}

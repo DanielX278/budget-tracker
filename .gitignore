@@ -1,0 +1,56 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Environment & secrets (NEVER commit API keys or tokens)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.cert
+
+# Local databases, personal backups & sync inbox exports
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+*.db-wal
+*backup*.json
+budget-export*.json
+budget-export*.csv
+inbox/
+
+# Build & dependencies
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Local macOS personal launchers (contain machine-specific paths / binaries)
+com.budgettracker.dev.plist
+Budget Tracker.app/
+Budget Tracker.command
+start-app.sh
+
+# macOS iCloud exclude
+*.nosync
+node_modules.nosync
+dist.nosync

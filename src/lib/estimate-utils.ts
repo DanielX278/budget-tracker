@@ -1,0 +1,179 @@
+import type { Currency, Project, ProjectItem } from '@/lib/types';
+import { convertCurrency, formatCurrency, getBaseCurrency } from '@/lib/currency-service';
+import { sortProjectItemsDesc } from '@/lib/utils';
+
+export interface EstimateBudgetCalculation {
+  subItems: ProjectItem[];
+  activeSubItems: ProjectItem[];
+  subItemsCount: number;
+  activeSubItemsCount: number;
+  originalAmount: number;
+  originalAmountCHF: number;
+  subItemsSum: number;
+  subItemsSumCHF: number;
+  remainingAmount: number;
+  remainingAmountCHF: number;
+  effectiveAmount: number;
+  effectiveAmountCHF: number;
+  isOverBudget: boolean;
+  overdraftAmount: number;
+  overdraftAmountCHF: number;
+  isClosed: boolean;
+  savedAmount: number;
+  savedAmountCHF: number;
+  paidSubItemsSum: number;
+  paidSubItemsSumCHF: number;
+  unpaidSubItemsSum: number;
+  unpaidSubItemsSumCHF: number;
+  effectivePaidCHF: number;
+  effectiveUnpaidCHF: number;
+  breakdownFormula: string;
+}
+
+export function getEstimateBudgetCalculations(
+  estimateItem: ProjectItem,
+  allProjectItems: ProjectItem[],
+  baseCurrency: Currency = getBaseCurrency(),
+): EstimateBudgetCalculation {
+  // All sub-items (including hidden) sorted newest-first so latest entries appear at the top
+  const subItems = sortProjectItemsDesc(
+    allProjectItems.filter(i => i.parentEstimateId === estimateItem.id),
+  );
+
+  // Hidden sub-items stop being counted in the budget
+  const activeSubItems = subItems.filter(i => !i.ignored);
+
+  const originalAmount = estimateItem.amount;
+  const originalAmountCHF = convertCurrency(estimateItem.amount, estimateItem.currency, baseCurrency);
+
+  let subItemsSum = 0;
+  let subItemsSumCHF = 0;
+  let paidSubItemsSum = 0;
+  let paidSubItemsSumCHF = 0;
+  let unpaidSubItemsSum = 0;
+  let unpaidSubItemsSumCHF = 0;
+
+  for (const sub of activeSubItems) {
+    const inBase = convertCurrency(sub.amount, sub.currency, baseCurrency);
+    const inEstimateCur = sub.currency === estimateItem.currency
+      ? sub.amount
+      : convertCurrency(inBase, baseCurrency, estimateItem.currency);
+
+    subItemsSum += inEstimateCur;
+    subItemsSumCHF += inBase;
+
+    if (sub.paid) {
+      paidSubItemsSum += inEstimateCur;
+      paidSubItemsSumCHF += inBase;
+    } else {
+      unpaidSubItemsSum += inEstimateCur;
+      unpaidSubItemsSumCHF += inBase;
+    }
+  }
+
+  const isClosed = !!estimateItem.closed;
+  const rawRemainingAmount = Math.max(0, originalAmount - subItemsSum);
+  const rawRemainingAmountCHF = Math.max(0, originalAmountCHF - subItemsSumCHF);
+
+  const remainingAmount = isClosed ? 0 : rawRemainingAmount;
+  const remainingAmountCHF = isClosed ? 0 : rawRemainingAmountCHF;
+  const savedAmount = isClosed ? rawRemainingAmount : 0;
+  const savedAmountCHF = isClosed ? rawRemainingAmountCHF : 0;
+
+  const effectiveAmount = isClosed ? subItemsSum : Math.max(originalAmount, subItemsSum);
+  const effectiveAmountCHF = isClosed ? subItemsSumCHF : Math.max(originalAmountCHF, subItemsSumCHF);
+
+  const isOverBudget = subItemsSum > originalAmount;
+  const overdraftAmount = Math.max(0, subItemsSum - originalAmount);
+  const overdraftAmountCHF = Math.max(0, subItemsSumCHF - originalAmountCHF);
+
+  // If the estimate budget itself is hidden (ignored), it stops being counted for cashflow
+  const isEstimateIgnored = !!estimateItem.ignored;
+  const effectivePaidCHF = isEstimateIgnored ? 0 : paidSubItemsSumCHF;
+  const effectiveUnpaidCHF = isEstimateIgnored ? 0 : (unpaidSubItemsSumCHF + remainingAmountCHF);
+
+  // Breakdown formula text for active sub-items: e.g. "10 + 15 = EUR 25.00"
+  let breakdownFormula = '';
+  if (activeSubItems.length === 1) {
+    breakdownFormula = formatCurrency(activeSubItems[0].amount, activeSubItems[0].currency);
+  } else if (activeSubItems.length > 1) {
+    const parts = activeSubItems.slice(0, 5).map(s => String(Math.round(s.amount * 100) / 100));
+    if (activeSubItems.length > 5) {
+      parts.push('...');
+    }
+    breakdownFormula = parts.join(' + ') + ' = ' + formatCurrency(subItemsSum, estimateItem.currency);
+  }
+
+  return {
+    subItems,
+    activeSubItems,
+    subItemsCount: subItems.length,
+    activeSubItemsCount: activeSubItems.length,
+    originalAmount,
+    originalAmountCHF,
+    subItemsSum,
+    subItemsSumCHF,
+    remainingAmount,
+    remainingAmountCHF,
+    effectiveAmount: isEstimateIgnored ? 0 : effectiveAmount,
+    effectiveAmountCHF: isEstimateIgnored ? 0 : effectiveAmountCHF,
+    isOverBudget,
+    overdraftAmount,
+    overdraftAmountCHF,
+    isClosed,
+    savedAmount,
+    savedAmountCHF,
+    paidSubItemsSum,
+    paidSubItemsSumCHF,
+    unpaidSubItemsSum,
+    unpaidSubItemsSumCHF,
+    effectivePaidCHF,
+    effectiveUnpaidCHF,
+    breakdownFormula,
+  };
+}
+
+/**
+ * Computes a project's live emergency contingency amount in `baseCurrency`, based on
+ * the project's net total (expenses minus revenues, including estimate budgets)
+ * multiplied by `project.emergencyPercent / 100`.
+ *
+ * Returns `0` once a project is locked (`budgetBaseline != null`) or already has
+ * a fixed Emergency Estimate Budget (`isEstimate && isEmergency`), preventing double-counting.
+ */
+export function getProjectEmergencyAmount(
+  project: Project,
+  allProjectItems: ProjectItem[],
+  baseCurrency: Currency = getBaseCurrency(),
+): number {
+  const pct = project.emergencyPercent;
+  if (!pct || pct <= 0) return 0;
+  if (project.budgetBaseline != null) return 0;
+
+  const hasFixedEmergencyEstimate = allProjectItems.some(
+    i => i.projectId === project.id && i.isEstimate && i.isEmergency && !i.ignored,
+  );
+  if (hasFixedEmergencyEstimate) return 0;
+
+  const items = allProjectItems.filter(i => i.projectId === project.id && !i.ignored);
+  const standaloneItems = items.filter(i => !i.isEstimate && !i.parentEstimateId);
+  const estimateBudgets = items.filter(i => i.isEstimate);
+
+  let totalExpenses = 0;
+  let totalRevenues = 0;
+
+  for (const item of standaloneItems) {
+    const inBase = convertCurrency(item.amount, item.currency, baseCurrency);
+    if (item.type === 'revenue') totalRevenues += inBase;
+    else totalExpenses += inBase;
+  }
+
+  for (const est of estimateBudgets) {
+    const calc = getEstimateBudgetCalculations(est, allProjectItems, baseCurrency);
+    if (est.type === 'revenue') totalRevenues += calc.effectiveAmountCHF;
+    else totalExpenses += calc.effectiveAmountCHF;
+  }
+
+  const projectTotal = totalExpenses - totalRevenues;
+  return Math.max(0, projectTotal) * (pct / 100);
+}
