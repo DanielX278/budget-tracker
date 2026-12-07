@@ -38,8 +38,8 @@ export function parseOcrReceiptText(
 ): ParsedNotificationResult | null {
   const cleaned = ocrText
     .replace(/\r\n/g, '\n')
-    // Common OCR misreads near currency/numbers (e.g. "CHF 12, 50" -> "CHF 12.50")
-    .replace(/(\d)\s*,\s*(\d{2})(?!\d)/g, '$1.$2')
+    // Common OCR misreads near currency/numbers (e.g. "CHF 12, 50" or "12 . 50" -> "12.50")
+    .replace(/(\d)\s*[.,]\s*(\d{2})(?!\d)/g, '$1.$2')
     .replace(/[|]/g, ' ')
     .replace(/[ \t]{2,}/g, ' ')
     .trim();

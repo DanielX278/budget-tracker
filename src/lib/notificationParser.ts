@@ -43,7 +43,7 @@ const SYMBOL_TO_CURRENCY: Array<[RegExp, Currency]> = [
   [/US\s*\$|\$/, 'USD'],
   [/£/, 'GBP'],
   [/¥/, 'JPY'],
-  [/S?Fr\.?/i, 'CHF'],
+  [/\bS?Fr(?:\.(?!\w)|\b)/i, 'CHF'],
   [/₹/, 'INR'],
   [/₩/, 'KRW'],
   [/₺/, 'TRY'],
@@ -90,9 +90,21 @@ const GENERIC_EMAIL_DOMAINS = new Set([
 
 const GENERIC_SENDER_NOISE = /\b(?:no[\s-]?reply|noreply|do[\s-]?not[\s-]?reply|receipts?|billing|invoices?|orders?|payments?|notifications?|alerts?|support|help|info|team|hello|customerservice|customer\s+service|service|mail|email|confirmations?)\b/gi;
 
-const CURRENCY_AMOUNT_REGEX = /(?:(US\$|S?Fr\.?|[€$£¥₹₩₺₪]|R\$|\b(?:CHF|EUR|USD|GBP|JPY|KRW|TRY|CNY|AUD|CAD|SEK|NOK|DKK|PLN|CZK|HUF|RON|BGN|BRL|MXN|INR|ZAR|SGD|HKD|NZD|THB|IDR|MYR|PHP|ILS|ISK)\b)\s*[-+]?\s*(\d{1,3}(?:[.,'\s]\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)|[-+]?\s*(\d{1,3}(?:[.,'\s]\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(US\$|S?Fr\.?|[€$£¥₹₩₺₪]|R\$|zł|Kč|\b(?:CHF|EUR|USD|GBP|JPY|KRW|TRY|CNY|AUD|CAD|SEK|NOK|DKK|PLN|CZK|HUF|RON|BGN|BRL|MXN|INR|ZAR|SGD|HKD|NZD|THB|IDR|MYR|PHP|ILS|ISK)\b))/gi;
+const SUPPORTED_CURRENCY_CODES_PATTERN = SUPPORTED_CURRENCIES.join('|');
 
-const TOTAL_LINE_REGEX = /\b(?:grand\s+total|total\s+paid|amount\s+paid|amount\s+charged|total\s+charged|order\s+total|payment\s+total|amount\s+due|total\s+due|charged\s+amount|you\s+paid|totale\s+pagato|importo\s+totale|totale|gesamtbetrag|gesamtsumme|endbetrag|gesamt|montant\s+total|montant\s+pay[ée]|total\s+ttc|importe\s+total|total)\b/i;
+const SWISS_FRANC_TOKEN = '\\bS?Fr(?:\\.(?!\\w)|\\b)';
+
+const CURRENCY_AMOUNT_REGEX = new RegExp(
+  `(?:(US\\$|${SWISS_FRANC_TOKEN}|[€$£¥₹₩₺₪]|R\\$|\\b(?:${SUPPORTED_CURRENCY_CODES_PATTERN})\\b)\\s*[-+]?\\s*(\\d{1,3}(?:[.,'\\s]\\d{3})*(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)|[-+]?\\s*(\\d{1,3}(?:[.,'\\s]\\d{3})*(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)\\s*(US\\$|${SWISS_FRANC_TOKEN}|[€$£¥₹₩₺₪]|R\\$|zł|Kč|\\b(?:${SUPPORTED_CURRENCY_CODES_PATTERN})\\b))`,
+  'gi',
+);
+
+const STRIP_AMOUNT_REGEX = new RegExp(
+  `(?:(?:US\\$|${SWISS_FRANC_TOKEN}|[€$£¥₹₩₺₪]|R\\$|\\b(?:${SUPPORTED_CURRENCY_CODES_PATTERN})\\b)\\s*)?[-+]?\\d{1,3}(?:[.,']\\d{3})*(?:[.,]\\d{1,2})?(?:\\s*(?:US\\$|${SWISS_FRANC_TOKEN}|[€$£¥₹₩₺₪]|R\\$|zł|Kč|\\b(?:${SUPPORTED_CURRENCY_CODES_PATTERN})\\b))?`,
+  'gi',
+);
+
+const TOTAL_LINE_REGEX = /\b(?:grand\s+total|total\s+paid|amount\s+paid|amount\s+charged|total\s+charged|order\s+total|payment\s+total|amount\s+due|total\s+due|charged\s+amount|you\s+paid|totale\s+pagato|importo\s+totale|da\s+pagare|importo|totale|gesamtbetrag|gesamtsumme|endbetrag|zu\s+zahlen|endsumme|summe|betrag|gesamt|montant\s+total|montant\s+pay[ée]|[àa]\s+payer|total\s+ttc|importe\s+total|total)\b/i;
 
 const SUBTOTAL_LINE_REGEX = /\b(?:sub[\s-]?total|subtotale|zwischensumme|sous[\s-]?total)\b/i;
 
@@ -231,7 +243,7 @@ function extractMerchantFromEmail(from?: string, subject?: string, body?: string
     const cleanedSubject = cleanMerchantCandidate(
       subject
         .replace(GENERIC_SENDER_NOISE, ' ')
-        .replace(/(?:US\$|S?Fr\.?|[€$£¥₹₩₺₪]|[A-Z]{3})?\s*\d+(?:[.,]\d{1,2})?\s*(?:US\$|S?Fr\.?|[€$£¥₹₩₺₪]|[A-Z]{3})?/gi, '')
+        .replace(STRIP_AMOUNT_REGEX, ' ')
         .replace(/\s{2,}/g, ' '),
     );
     if (cleanedSubject.length >= 2) {
@@ -319,15 +331,24 @@ export function parseEmailReceipt(
     }
   }
 
-  // 3. Last resort for manual imports only: plain number on a Total line without currency symbol
+  // 3. Last resort for manual imports only: plain number on a Total line (or the line immediately after) without currency symbol
   if (!chosen && !input.requireReceiptKeyword) {
-    for (const line of lines) {
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
       if (TOTAL_LINE_REGEX.test(line) && !SUBTOTAL_LINE_REGEX.test(line)) {
         const plain = line.match(/(\d+(?:[.,]\d{1,2}))/);
         if (plain) {
           const amount = parseLocalizedNumber(plain[1]);
           if (Number.isFinite(amount) && amount > 0) {
             chosen = { amount, currency: fallbackCurrency, detectedCurrency: false };
+          }
+        } else if (i + 1 < lines.length) {
+          const nextPlain = lines[i + 1].match(/^\s*[-+]?\s*(\d+(?:[.,]\d{1,2}))\s*$/);
+          if (nextPlain) {
+            const amount = parseLocalizedNumber(nextPlain[1]);
+            if (Number.isFinite(amount) && amount > 0) {
+              chosen = { amount, currency: fallbackCurrency, detectedCurrency: false };
+            }
           }
         }
       }
@@ -417,9 +438,15 @@ export function extractAmountAndCurrency(
   // Match currency+number or number+currency, or standalone decimal number
   const patterns: RegExp[] = [
     // Symbol/Code before number: "€ 14,50", "CHF 12.40", "$25.00"
-    /(?:US\$|S?Fr\.?|[€$£¥₹₩₺₪]|R\$|[A-Z]{3})\s*[-+]?\s*(\d{1,3}(?:[.,'\s]\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)/i,
+    new RegExp(
+      `(?:US\\$|${SWISS_FRANC_TOKEN}|[€$£¥₹₩₺₪]|R\\$|\\b(?:${SUPPORTED_CURRENCY_CODES_PATTERN})\\b)\\s*[-+]?\\s*(\\d{1,3}(?:[.,'\\s]\\d{3})*(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)`,
+      'i',
+    ),
     // Number before Symbol/Code: "14,50 €", "24.90 EUR", "12.40 CHF"
-    /[-+]?\s*(\d{1,3}(?:[.,'\s]\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(?:US\$|S?Fr\.?|[€$£¥₹₩₺₪]|R\$|zł|Kč|[A-Z]{3})\b/i,
+    new RegExp(
+      `[-+]?\\s*(\\d{1,3}(?:[.,'\\s]\\d{3})*(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)\\s*(?:US\\$|${SWISS_FRANC_TOKEN}|[€$£¥₹₩₺₪]|R\\$|zł|Kč|\\b(?:${SUPPORTED_CURRENCY_CODES_PATTERN})\\b)`,
+      'i',
+    ),
     // Plain number fallback
     /(\d+(?:[.,]\d{1,2})?)/,
   ];
@@ -491,8 +518,7 @@ function extractMerchantFromNotification(title: string, body: string, app: strin
 
   if (!isGenericTitle) {
     const stripped = cleanMerchantCandidate(
-      trimmedTitle
-        .replace(/(?:US\$|S?Fr\.?|[€$£¥₹₩₺₪]|[A-Z]{3})?\s*\d+(?:[.,]\d{1,2})?\s*(?:US\$|S?Fr\.?|[€$£¥₹₩₺₪]|[A-Z]{3})?/gi, '')
+      trimmedTitle.replace(STRIP_AMOUNT_REGEX, ' ').replace(/\s{2,}/g, ' '),
     );
     if (stripped.length >= 2) {
       return stripped;
@@ -501,7 +527,7 @@ function extractMerchantFromNotification(title: string, body: string, app: strin
 
   // Fallback: strip amounts and generic noise from body
   const bodyClean = cleanMerchantCandidate(
-    body.replace(/(?:US\$|S?Fr\.?|[€$£¥₹₩₺₪]|[A-Z]{3})?\s*\d+(?:[.,]\d{1,2})?\s*(?:US\$|S?Fr\.?|[€$£¥₹₩₺₪]|[A-Z]{3})?/gi, '')
+    body.replace(STRIP_AMOUNT_REGEX, ' ').replace(/\s{2,}/g, ' '),
   );
   if (bodyClean.length >= 2) {
     return bodyClean.slice(0, 60);

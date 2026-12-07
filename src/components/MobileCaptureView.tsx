@@ -22,6 +22,8 @@ import {
   Square,
   X,
   Loader2,
+  Pencil,
+  AlertCircle,
 } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -30,12 +32,15 @@ import {
   listOutboxItems,
   enqueueOutboxItem,
   markOutboxItemSynced,
+  markOutboxItemFailed,
+  updateOutboxItem,
   deleteOutboxItem,
   clearSyncedOutboxItems,
   compressReceiptImage,
   blobToBase64,
   consumeStagedSharePayloads,
   buildInboxFileFromOutboxItem,
+  type CaptureManualValues,
   type PhoneCaptureItem,
 } from '@/lib/mobileOutbox';
 import {
@@ -47,7 +52,9 @@ import {
 } from '@/lib/pairingStorage';
 import { formatCurrency } from '@/lib/currency-service';
 import { parseEmlContent } from '@/lib/receiptImport';
-import type { SyncConnectionState, MobilePeerClient } from '@/lib/phoneSync';
+import { parseTaskPayload } from '@/lib/notificationParser';
+import { SUPPORTED_CURRENCIES, type Currency, type TransactionType } from '@/lib/types';
+import type { SyncAckPayload, SyncConnectionState, MobilePeerClient } from '@/lib/phoneSync';
 
 interface MobileCaptureViewProps {
   pairing: PairingConfig;
@@ -137,8 +144,17 @@ export function MobileCaptureView({
   const [interimTranscript, setInterimTranscript] = useState('');
   const [recordSeconds, setRecordSeconds] = useState(0);
 
+  // Edit modal state for verifying/fixing logged, pending, or failed OCR captures
+  const [editingItem, setEditingItem] = useState<PhoneCaptureItem | null>(null);
+  const [editAmount, setEditAmount] = useState('');
+  const [editCurrency, setEditCurrency] = useState<Currency>('CHF');
+  const [editDescription, setEditDescription] = useState('');
+  const [editAccount, setEditAccount] = useState('');
+  const [editType, setEditType] = useState<TransactionType>('expense');
+  const [editError, setEditError] = useState('');
+
   const clientRef = useRef<MobilePeerClient | null>(null);
-  const inFlightRef = useRef<Set<string>>(new Set());
+  const inFlightRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const textInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
@@ -172,25 +188,54 @@ export function MobileCaptureView({
     return all;
   }, []);
 
+  const clearInFlight = useCallback((id?: string) => {
+    const map = inFlightRef.current;
+    if (id) {
+      const t = map.get(id);
+      if (t) clearTimeout(t);
+      map.delete(id);
+      return;
+    }
+    for (const t of map.values()) clearTimeout(t);
+    map.clear();
+  }, []);
+
+  const markInFlight = useCallback((id: string) => {
+    const map = inFlightRef.current;
+    const prev = map.get(id);
+    if (prev) clearTimeout(prev);
+    // Release after 30s if an ack was lost mid-OCR or during phone sleep so retries aren't permanently blocked
+    const timer = setTimeout(() => {
+      map.delete(id);
+    }, 30_000);
+    map.set(id, timer);
+  }, []);
+
   const flushPending = useCallback(async () => {
     const client = clientRef.current;
     if (!client) return;
     const all = await listOutboxItems();
-    const pending = all.filter(i => i.status === 'pending' && !inFlightRef.current.has(i.id));
-    for (const item of pending) {
-      const sent = client.sendCapture(item);
+    const queue = all.filter(
+      i => (i.status === 'pending' || i.status === 'pending_update') && !inFlightRef.current.has(i.id),
+    );
+    for (const item of queue) {
+      let sent = false;
+      if (item.status === 'pending_update' && item.syncedTransactionId && item.pendingPatch) {
+        sent = client.sendUpdate(item.id, item.syncedTransactionId, item.pendingPatch);
+      } else {
+        sent = client.sendCapture(item);
+      }
       if (sent) {
-        inFlightRef.current.add(item.id);
+        markInFlight(item.id);
       } else {
         break;
       }
     }
-  }, []);
+  }, [markInFlight]);
 
   // Load outbox immediately, then defer WebRTC P2P client until after first paint
   useEffect(() => {
     let active = true;
-    const inFlight = inFlightRef.current;
     void refreshItems();
 
     let rafId: number | null = null;
@@ -208,7 +253,7 @@ export function MobileCaptureView({
             if (state === 'connected') {
               void flushPending();
             } else if (state === 'offline') {
-              inFlight.clear();
+              clearInFlight();
             }
           },
           onMetadata: (meta) => {
@@ -216,10 +261,32 @@ export function MobileCaptureView({
             setMetadata(meta);
             setNowTick(Date.now());
           },
-          onAck: (id, summary) => {
-            inFlight.delete(id);
-            void markOutboxItemSynced(id, summary).then(() => {
-              if (active) void refreshItems();
+          onAck: (ack: SyncAckPayload) => {
+            clearInFlight(ack.id);
+            if (ack.status === 'unparseable') {
+              const reason = ack.reason || 'Could not detect an amount';
+              void markOutboxItemFailed(ack.id, reason, ack.summary).then(() => {
+                if (!active) return;
+                void refreshItems();
+                toast.error(`Not registered: ${reason}. Tap the edit button to fix.`);
+              });
+              return;
+            }
+            void markOutboxItemSynced(ack.id, {
+              summary: ack.summary,
+              transactionId: ack.transactionId,
+              amount: ack.amount,
+              currency: ack.currency,
+              description: ack.description,
+              txType: ack.txType,
+              accountName: ack.accountName,
+              usedOcrFallback: ack.usedOcrFallback,
+            }).then(() => {
+              if (!active) return;
+              void refreshItems();
+              if (ack.status === 'updated') {
+                toast.success('Updated on desktop');
+              }
             });
           },
           onRejected: (reason) => {
@@ -251,11 +318,11 @@ export function MobileCaptureView({
         cancelAnimationFrame(rafId);
       }
       if (startTimer !== null) clearTimeout(startTimer);
-      inFlight.clear();
+      clearInFlight();
       clientRef.current?.destroy();
       clientRef.current = null;
     };
-  }, [pairing, refreshItems, flushPending]);
+  }, [pairing, refreshItems, flushPending, clearInFlight]);
 
   // Clean up any active voice recording on unmount
   useEffect(() => {
@@ -293,7 +360,7 @@ export function MobileCaptureView({
         void flushPending();
         toast.success('Shared receipt sent to desktop');
       } else {
-        toast.success(`Saved offline (${item.previewSummary || 'Shared receipt'}) — will sync when desktop opens`);
+        toast.success(`Saved on phone (${item.previewSummary || 'Shared receipt'}) — open Quick Capture while desktop is open to sync`);
       }
     })();
   }, [initialSharedText, onConsumeSharedText, refreshItems, flushPending]);
@@ -398,7 +465,7 @@ export function MobileCaptureView({
       void flushPending();
       toast.success('Sent to desktop');
     } else {
-      toast.success('Saved offline — will sync when desktop opens');
+      toast.success('Saved on phone — open Quick Capture while desktop is open to sync');
     }
   };
 
@@ -425,7 +492,7 @@ export function MobileCaptureView({
           void flushPending();
           toast.success(`${label} sent to desktop`);
         } else {
-          toast.success(`${label} saved offline — will sync when desktop opens`);
+          toast.success(`${label} saved on phone — open Quick Capture while desktop is open to sync`);
         }
       } catch {
         toast.error('Could not process that image. Try again.');
@@ -465,7 +532,7 @@ export function MobileCaptureView({
           void flushPending();
           toast.success('PDF sent to desktop for parsing');
         } else {
-          toast.success('PDF saved offline — will sync when desktop opens');
+          toast.success('PDF saved on phone — open Quick Capture while desktop is open to sync');
         }
       } catch {
         toast.error('Could not read that PDF file.');
@@ -513,7 +580,7 @@ export function MobileCaptureView({
           void flushPending();
           toast.success('Email receipt sent to desktop');
         } else {
-          toast.success('Email receipt saved offline — will sync when desktop opens');
+          toast.success('Email receipt saved on phone — open Quick Capture while desktop is open to sync');
         }
       } catch {
         toast.error('Could not read that file.');
@@ -688,7 +755,7 @@ export function MobileCaptureView({
               void flushPending();
               toast.success('Voice note sent to desktop');
             } else {
-              toast.success('Voice note saved offline — will sync when desktop opens');
+              toast.success('Voice note saved on phone — open Quick Capture while desktop is open to sync');
             }
           } catch {
             toast.error('Could not save voice recording.');
@@ -793,7 +860,8 @@ export function MobileCaptureView({
     onExitCompanionMode();
   };
 
-  const pendingCount = items.filter(i => i.status === 'pending').length;
+  const pendingCount = items.filter(i => i.status === 'pending' || i.status === 'pending_update').length;
+  const failedCount = items.filter(i => i.status === 'failed').length;
   const syncedCount = items.filter(i => i.status === 'synced').length;
 
   const visibleAccounts = useMemo(() => {
@@ -802,6 +870,111 @@ export function MobileCaptureView({
   }, [metadata]);
 
   const baseCurrency = metadata?.baseCurrency ?? 'CHF';
+
+  const openEditModal = useCallback((item: PhoneCaptureItem) => {
+    const source = item.pendingPatch ?? item.manualOverride;
+    let initialAmount = source?.amount ?? item.loggedAmount;
+    let initialCurrency: Currency = source?.currency ?? item.loggedCurrency ?? baseCurrency;
+    let initialDescription =
+      source?.description ??
+      item.loggedDescription ??
+      (item.kind === 'text' ? (item.text ?? '') : (item.text ?? ''));
+    let initialType: TransactionType = source?.type ?? item.loggedType ?? 'expense';
+
+    // If we don't have structured values yet (e.g. pending text capture), try parsing locally to prefill
+    if (initialAmount === undefined && item.text?.trim()) {
+      const parsed = parseTaskPayload(item.text, { defaultCurrency: baseCurrency, accounts: [] });
+      if (parsed && parsed.amount > 0) {
+        initialAmount = parsed.amount;
+        initialCurrency = parsed.currency;
+        initialDescription = parsed.description;
+        initialType = parsed.type;
+      }
+    }
+
+    setEditAmount(initialAmount !== undefined && initialAmount > 0 ? String(initialAmount) : '');
+    setEditCurrency(initialCurrency);
+    setEditDescription(initialDescription);
+    setEditAccount(source?.accountHint ?? item.loggedAccountName ?? item.accountHint ?? '');
+    setEditType(initialType);
+    setEditError('');
+    setEditingItem(item);
+  }, [baseCurrency]);
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingItem) return;
+
+    const normalizedAmount = Number(editAmount.trim().replace(',', '.'));
+    if (!Number.isFinite(normalizedAmount) || normalizedAmount <= 0) {
+      setEditError('Please enter a valid amount greater than 0.');
+      return;
+    }
+
+    const roundedAmount = Math.round(normalizedAmount * 100) / 100;
+    const cleanedDesc = editDescription.trim() || 'Receipt expense';
+    const values: CaptureManualValues = {
+      amount: roundedAmount,
+      currency: editCurrency,
+      description: cleanedDesc,
+      type: editType,
+      accountHint: editAccount,
+    };
+    const formattedAmt = formatCurrency(roundedAmount, editCurrency);
+    const summary = `${cleanedDesc} (${formattedAmt})`;
+
+    clearInFlight(editingItem.id);
+
+    if (
+      (editingItem.status === 'synced' || editingItem.status === 'pending_update') &&
+      editingItem.syncedTransactionId
+    ) {
+      await updateOutboxItem(editingItem.id, {
+        status: 'pending_update',
+        pendingPatch: values,
+        loggedAmount: roundedAmount,
+        loggedCurrency: editCurrency,
+        loggedDescription: cleanedDesc,
+        loggedType: editType,
+        loggedAccountName: editAccount || undefined,
+        accountHint: editAccount || undefined,
+        previewSummary: summary,
+      });
+      await refreshItems();
+      setEditingItem(null);
+
+      if (connStateRef.current === 'connected') {
+        void flushPending();
+        toast.success('Sending edit to desktop…');
+      } else {
+        toast.success('Edit saved on phone — keep Quick Capture open while desktop is open to sync');
+      }
+      return;
+    }
+
+    // Pending, failed OCR, or legacy synced item without transactionId -> re-queue with explicit values
+    await updateOutboxItem(editingItem.id, {
+      status: 'pending',
+      manualOverride: values,
+      loggedAmount: roundedAmount,
+      loggedCurrency: editCurrency,
+      loggedDescription: cleanedDesc,
+      loggedType: editType,
+      loggedAccountName: editAccount || undefined,
+      accountHint: editAccount || undefined,
+      failureReason: undefined,
+      previewSummary: summary,
+    });
+    await refreshItems();
+    setEditingItem(null);
+
+    if (connStateRef.current === 'connected') {
+      void flushPending();
+      toast.success('Sending updated expense to desktop…');
+    } else {
+      toast.success('Saved on phone — keep Quick Capture open while desktop is open to sync');
+    }
+  };
   const hasBalanceData = typeof metadata?.visibleTotalInBase === 'number' || visibleAccounts.some(a => typeof a.balance === 'number');
   const visibleTotalInBase = useMemo(() => {
     if (typeof metadata?.visibleTotalInBase === 'number') {
@@ -1200,10 +1373,10 @@ export function MobileCaptureView({
         {/* Offline Queue Banner */}
         {pendingCount > 0 && connState !== 'connected' && (
           <div className="rounded-xl border border-amber-500/25 bg-amber-500/8 px-3 py-2 flex items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-300">
-            <div className="flex items-center gap-2 min-w-0">
-              <Clock className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">
-                <strong>{pendingCount}</strong> queued offline — opens desktop to sync
+            <div className="flex items-start gap-2 min-w-0">
+              <Clock className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+              <span className="leading-snug">
+                <strong>{pendingCount}</strong> queued on phone — keep this page open while desktop is open to sync (or tap Share to save to Vault Inbox).
               </span>
             </div>
             <Button
@@ -1215,6 +1388,16 @@ export function MobileCaptureView({
             >
               Retry
             </Button>
+          </div>
+        )}
+
+        {/* Unregistered / Failed OCR Banner */}
+        {failedCount > 0 && (
+          <div className="rounded-xl border border-destructive/30 bg-destructive/8 px-3 py-2 flex items-center gap-2 text-xs text-destructive">
+            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+            <span className="leading-snug">
+              <strong>{failedCount}</strong> {failedCount === 1 ? 'capture was' : 'captures were'} not registered — tap the pencil icon to enter the amount.
+            </span>
           </div>
         )}
 
@@ -1241,56 +1424,261 @@ export function MobileCaptureView({
             </p>
           ) : (
             <div className="rounded-2xl border border-border/80 bg-card divide-y divide-border/60 overflow-hidden">
-              {items.map((item) => (
-                <div
-                  key={item.id}
-                  className="px-3 py-2.5 flex items-center justify-between gap-2.5"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    {item.status === 'synced' ? (
-                      <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
-                    ) : (
-                      <Clock className="h-4 w-4 text-amber-500 shrink-0" />
-                    )}
-                    <div className="min-w-0">
-                      <p className="text-xs font-medium truncate flex items-center gap-1.5">
-                        {renderItemIcon(item)}
-                        <span className="truncate">{item.previewSummary || item.text || 'Receipt capture'}</span>
-                      </p>
-                      <p className="text-[11px] text-muted-foreground flex items-center gap-1.5 mt-0.5">
-                        <span>{item.status === 'synced' ? 'Synced' : 'Pending sync'}</span>
-                        {item.accountHint && <span>· {item.accountHint}</span>}
-                      </p>
-                    </div>
-                  </div>
+              {items.map((item) => {
+                const effectiveAmount =
+                  item.pendingPatch?.amount ?? item.manualOverride?.amount ?? item.loggedAmount;
+                const effectiveCurrency =
+                  item.pendingPatch?.currency ?? item.manualOverride?.currency ?? item.loggedCurrency ?? baseCurrency;
+                const effectiveTitle =
+                  item.pendingPatch?.description ??
+                  item.manualOverride?.description ??
+                  item.loggedDescription ??
+                  item.previewSummary ??
+                  item.text ??
+                  'Receipt capture';
+                const effectiveAccount =
+                  item.pendingPatch?.accountHint ??
+                  item.manualOverride?.accountHint ??
+                  item.loggedAccountName ??
+                  item.accountHint;
 
-                  <div className="flex items-center gap-0.5 shrink-0">
-                    {item.status === 'pending' && (
+                return (
+                  <div
+                    key={item.id}
+                    className={`px-3 py-2.5 flex items-center justify-between gap-2.5 ${
+                      item.status === 'failed' ? 'bg-destructive/[0.04]' : ''
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      {item.status === 'synced' ? (
+                        <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
+                      ) : item.status === 'failed' ? (
+                        <AlertCircle className="h-4 w-4 text-destructive shrink-0" />
+                      ) : (
+                        <Clock className="h-4 w-4 text-amber-500 shrink-0" />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          {renderItemIcon(item)}
+                          <span className="text-xs font-medium truncate">{effectiveTitle}</span>
+                          {typeof effectiveAmount === 'number' && effectiveAmount > 0 && (
+                            <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-foreground">
+                              {formatCurrency(effectiveAmount, effectiveCurrency)}
+                            </span>
+                          )}
+                        </div>
+                        <p
+                          className={`text-[11px] flex items-center gap-1.5 mt-0.5 truncate ${
+                            item.status === 'failed' ? 'text-destructive font-medium' : 'text-muted-foreground'
+                          }`}
+                        >
+                          <span className="truncate">
+                            {item.status === 'failed'
+                              ? `Not registered${item.failureReason ? ` · ${item.failureReason}` : ''}`
+                              : item.status === 'pending_update'
+                                ? 'Edit pending sync'
+                                : item.status === 'synced'
+                                  ? item.usedOcrFallback
+                                    ? 'Logged via OCR'
+                                    : 'Logged'
+                                  : 'Pending sync'}
+                          </span>
+                          {effectiveAccount && <span className="shrink-0">· {effectiveAccount}</span>}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-0.5 shrink-0">
                       <button
                         type="button"
-                        onClick={() => void handleShareItemToFolder(item)}
-                        className="p-1.5 text-muted-foreground hover:text-foreground rounded-md transition-colors"
-                        title="Save to BudgetTracker/inbox/ folder"
-                        aria-label="Save capture to inbox folder"
+                        onClick={() => openEditModal(item)}
+                        className={`p-1.5 rounded-md transition-colors ${
+                          item.status === 'failed'
+                            ? 'text-destructive bg-destructive/10 hover:bg-destructive/15'
+                            : 'text-muted-foreground hover:text-foreground hover:bg-muted/70'
+                        }`}
+                        title="Edit expense details"
+                        aria-label="Edit capture"
                       >
-                        <Share2 className="h-3.5 w-3.5" />
+                        <Pencil className="h-3.5 w-3.5" />
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => void deleteOutboxItem(item.id).then(() => refreshItems())}
-                      className="p-1.5 text-muted-foreground hover:text-destructive rounded-md transition-colors"
-                      aria-label="Delete capture"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                      {item.status === 'pending' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleShareItemToFolder(item)}
+                          className="p-1.5 text-muted-foreground hover:text-foreground rounded-md transition-colors"
+                          title="Save to BudgetTracker/inbox/ folder"
+                          aria-label="Save capture to inbox folder"
+                        >
+                          <Share2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void deleteOutboxItem(item.id).then(() => refreshItems())}
+                        className="p-1.5 text-muted-foreground hover:text-destructive rounded-md transition-colors"
+                        aria-label="Delete capture"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>
       </main>
+
+      {/* Edit Capture Sheet / Modal */}
+      {editingItem && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setEditingItem(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-t-2xl sm:rounded-2xl border border-border bg-card p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl space-y-3.5 max-h-[90dvh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold">
+                  {editingItem.status === 'failed'
+                    ? 'Enter Receipt Details'
+                    : editingItem.status === 'synced' || editingItem.status === 'pending_update'
+                      ? 'Edit Logged Expense'
+                      : 'Edit Pending Expense'}
+                </h3>
+                <p className="text-[11px] text-muted-foreground">
+                  {editingItem.status === 'failed'
+                    ? 'OCR could not read a total. Enter it below to log on desktop.'
+                    : editingItem.syncedTransactionId
+                      ? 'Changes will update the transaction on your desktop.'
+                      : 'These exact values will be logged when synced to desktop.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingItem(null)}
+                className="h-7 w-7 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted"
+                aria-label="Close editor"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {editingItem.imageBase64 && (
+              <div className="rounded-xl border border-border/70 bg-muted/30 p-1.5 flex justify-center">
+                <img
+                  src={`data:${editingItem.imageMimeType || 'image/jpeg'};base64,${editingItem.imageBase64}`}
+                  alt="Receipt preview"
+                  className="max-h-44 rounded-lg object-contain"
+                />
+              </div>
+            )}
+
+            <form onSubmit={(e) => void handleSaveEdit(e)} className="space-y-3">
+              {/* Type segmented toggle */}
+              <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted/60 p-1 text-xs">
+                {(['expense', 'revenue', 'investment'] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setEditType(t)}
+                    className={`rounded-lg py-1.5 font-medium capitalize transition-colors ${
+                      editType === t
+                        ? 'bg-background text-foreground shadow-xs'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {t === 'revenue' ? 'Income' : t}
+                  </button>
+                ))}
+              </div>
+
+              {/* Amount + Currency */}
+              <div className="grid grid-cols-3 gap-2">
+                <div className="col-span-2 space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Amount</label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={editAmount}
+                    onChange={(e) => {
+                      setEditAmount(e.target.value);
+                      if (editError) setEditError('');
+                    }}
+                    placeholder="e.g. 14.50"
+                    autoFocus
+                    className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm tabular-nums outline-none focus:border-foreground/40"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Currency</label>
+                  <select
+                    value={editCurrency}
+                    onChange={(e) => setEditCurrency(e.target.value as Currency)}
+                    className="w-full rounded-xl border border-border bg-background px-2.5 py-2 text-sm outline-none focus:border-foreground/40"
+                  >
+                    {SUPPORTED_CURRENCIES.map((cur) => (
+                      <option key={cur} value={cur}>
+                        {cur}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Description */}
+              <div className="space-y-1">
+                <label className="text-[11px] font-medium text-muted-foreground">Description / Merchant</label>
+                <input
+                  type="text"
+                  value={editDescription}
+                  onChange={(e) => setEditDescription(e.target.value)}
+                  placeholder="e.g. Coop, Coffee, Pharmacy"
+                  className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm outline-none focus:border-foreground/40"
+                />
+              </div>
+
+              {/* Account */}
+              {visibleAccounts.length > 0 && (
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Account</label>
+                  <select
+                    value={editAccount}
+                    onChange={(e) => setEditAccount(e.target.value)}
+                    className="w-full rounded-xl border border-border bg-background px-2.5 py-2 text-sm outline-none focus:border-foreground/40"
+                  >
+                    <option value="">Automatic</option>
+                    {visibleAccounts.map((acc) => (
+                      <option key={acc.id} value={acc.name}>
+                        {acc.name} ({acc.currency})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {editError && <p className="text-xs text-destructive">{editError}</p>}
+
+              <div className="flex items-center gap-2 pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="flex-1 rounded-xl"
+                  onClick={() => setEditingItem(null)}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" className="flex-1 rounded-xl">
+                  {editingItem.status === 'failed' ? 'Save & Send' : 'Save Changes'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Subtle Footer */}
       <footer className="border-t border-border/60 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] mt-auto">

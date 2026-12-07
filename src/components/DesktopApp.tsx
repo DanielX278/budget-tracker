@@ -9,8 +9,9 @@ import { CashSummary } from '@/components/CashSummary';
 import { SettingsDialog } from '@/components/SettingsDialog';
 import { OnboardingDialog } from '@/components/OnboardingDialog';
 import { Button } from '@/components/ui/button';
-import { Toaster } from 'sonner';
-import { getDisplayRate, getReferenceCurrency } from '@/lib/currency-service';
+import { Toaster, toast } from 'sonner';
+import { formatCurrency, getDisplayRate, getReferenceCurrency } from '@/lib/currency-service';
+import { identifyAccountForTransaction } from '@/lib/account-matcher';
 import type { CurrencyMode } from '@/lib/types';
 import type { SettingsTabInput } from '@/components/settings/settingsTypes';
 import type { InfoPageId } from '@/components/info/infoTypes';
@@ -41,7 +42,7 @@ const NAV_ITEMS: { id: Exclude<View, 'guide'>; label: string; icon: React.ReactN
 
 function DesktopAppContent() {
   const {
-    loading, addTransaction, accounts, updateAccount, categories, recurringTransactions, transactions,
+    loading, addTransaction, updateTransaction, accounts, updateAccount, categories, recurringTransactions, transactions,
     projects, projectItems, projectCategoriesEnabled,
     baseCurrency, currencyMode, setCurrencyMode, ratesVersion, showOnboarding, openOnboarding,
     restoreFromSqliteBytes,
@@ -60,6 +61,7 @@ function DesktopAppContent() {
   // Keep fresh references for incoming P2P captures without restarting the WebRTC host
   const latestDataRef = useRef({
     addTransaction,
+    updateTransaction,
     accounts,
     updateAccount,
     categories,
@@ -73,6 +75,7 @@ function DesktopAppContent() {
   useEffect(() => {
     latestDataRef.current = {
       addTransaction,
+      updateTransaction,
       accounts,
       updateAccount,
       categories,
@@ -85,6 +88,7 @@ function DesktopAppContent() {
     };
   }, [
     addTransaction,
+    updateTransaction,
     accounts,
     updateAccount,
     categories,
@@ -124,6 +128,52 @@ function DesktopAppContent() {
           projectItems: cur.projectItems,
           useProjectCategories: cur.projectCategoriesEnabled,
         });
+      },
+      onUpdateCapture: async ({ transactionId, patch }) => {
+        const cur = latestDataRef.current;
+        const existing = cur.transactions.find(t => t.id === transactionId);
+        if (!existing) {
+          return {
+            status: 'unparseable',
+            reason: 'Transaction was already deleted on desktop',
+          };
+        }
+        const matchedAccount = patch.accountHint?.trim()
+          ? identifyAccountForTransaction({ description: patch.accountHint }, cur.accounts)
+          : undefined;
+        const nextDescription = patch.description.trim() || existing.description;
+        const nextAmount = Math.round(patch.amount * 100) / 100;
+        const nextAccountId =
+          patch.accountHint === ''
+            ? undefined
+            : matchedAccount
+              ? matchedAccount.id
+              : existing.accountId;
+
+        cur.updateTransaction({
+          ...existing,
+          amount: nextAmount,
+          currency: patch.currency,
+          description: nextDescription,
+          type: patch.type,
+          accountId: nextAccountId,
+        });
+
+        const resolvedAccName = cur.accounts.find(a => a.id === nextAccountId)?.name;
+        const formattedAmt = formatCurrency(nextAmount, patch.currency);
+        const summary = `${nextDescription} (${formattedAmt})`;
+        toast.success(`Updated from phone: ${summary}`);
+
+        return {
+          status: 'updated',
+          summary,
+          transactionId: existing.id,
+          amount: nextAmount,
+          currency: patch.currency,
+          description: nextDescription,
+          txType: patch.type,
+          accountName: resolvedAccName,
+        };
       },
       onStateChange: (state, count) => {
         if (!active) return;

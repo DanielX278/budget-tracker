@@ -7,7 +7,7 @@ import {
 import { useProjection } from '@/hooks/useProjection';
 import { useData } from '@/contexts/DataContext';
 import { formatCurrency, convertCurrency } from '@/lib/currency-service';
-import { getProjectEmergencyAmount } from '@/lib/estimate-utils';
+import { getEstimateBudgetCalculations, getProjectEmergencyAmount } from '@/lib/estimate-utils';
 import {
   countUnfulfilledRecurringOccurrences,
   getEstimateDailyRate,
@@ -444,12 +444,25 @@ export function Dashboard() {
   const unpaidInvestmentsList = sortTransactionsAsc(
     transactions.filter(t => getEffectiveCashflowType(t, accountById) === 'investment' && !t.paid && !isTxHidden(t) && t.date <= futureDateStr)
   );
-  const unpaidProjectExpensesList = sortProjectItemsAsc(
-    projectItems.filter(i => !i.paid && i.type === 'expense' && !isPiHidden(i) && (!i.date || i.date <= futureDateStr))
-  );
-  const unpaidProjectRevenuesList = sortProjectItemsAsc(
-    projectItems.filter(i => !i.paid && i.type === 'revenue' && !isPiHidden(i) && (!i.date || i.date <= futureDateStr))
-  );
+  const buildUnpaidProjectBreakdownList = (type: 'expense' | 'revenue') => {
+    const entries: ProjectItem[] = [];
+    for (const item of projectItems) {
+      if (item.type !== type || isPiHidden(item)) continue;
+      if (item.date && item.date > futureDateStr) continue;
+      if (item.isEstimate) {
+        const calc = getEstimateBudgetCalculations(item, projectItems, baseCurrency);
+        if (calc.remainingAmountCHF > 0.005) {
+          entries.push({ ...item, amount: calc.remainingAmount });
+        }
+      } else if (!item.paid && !item.linkedTransactionId) {
+        entries.push(item);
+      }
+    }
+    return sortProjectItemsAsc(entries);
+  };
+
+  const unpaidProjectExpensesList = buildUnpaidProjectBreakdownList('expense');
+  const unpaidProjectRevenuesList = buildUnpaidProjectBreakdownList('revenue');
   const projectEmergencyExpensesList = projects
     .filter(p => !p.ignored && !p.archived && p.emergencyPercent && p.emergencyPercent > 0 && (!p.startDate || p.startDate <= futureDateStr))
     .map(p => ({ project: p, amount: getProjectEmergencyAmount(p, projectItems, baseCurrency) }))

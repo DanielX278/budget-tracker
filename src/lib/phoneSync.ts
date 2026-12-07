@@ -4,8 +4,8 @@
  * Designed behind a clean `SyncTransport` interface so an optional E2EE cloud relay
  * can be swapped in later without changing any UI code.
  */
-import type { Account, Currency } from './types';
-import type { PhoneCaptureItem } from './mobileOutbox';
+import type { Account, Currency, TransactionType } from './types';
+import type { CaptureManualValues, PhoneCaptureItem } from './mobileOutbox';
 import { convertCurrency } from './currency-service';
 import {
   type PairingConfig,
@@ -32,13 +32,34 @@ export {
 
 export type SyncConnectionState = 'idle' | 'listening' | 'connecting' | 'connected' | 'offline' | 'error';
 
+export interface SyncAckPayload {
+  id: string;
+  status?: 'imported' | 'duplicate' | 'unparseable' | 'updated';
+  summary?: string;
+  transactionId?: string;
+  amount?: number;
+  currency?: Currency;
+  description?: string;
+  txType?: TransactionType;
+  accountName?: string;
+  usedOcrFallback?: boolean;
+  reason?: string;
+}
+
+export interface CaptureUpdateRequest {
+  id: string;
+  transactionId: string;
+  patch: CaptureManualValues;
+}
+
 export type SyncWireMessage =
   | { type: 'hello'; secret: string; deviceName?: string }
   | { type: 'welcome'; metadata: DesktopSyncMetadata }
   | { type: 'metadata'; metadata: DesktopSyncMetadata }
   | { type: 'reject'; reason: string }
   | { type: 'capture'; item: PhoneCaptureItem }
-  | { type: 'ack'; id: string; summary?: string };
+  | { type: 'update_capture'; id: string; transactionId: string; patch: CaptureManualValues }
+  | ({ type: 'ack' } & SyncAckPayload);
 
 export interface SyncTransport {
   destroy(): void;
@@ -164,7 +185,8 @@ export function markCaptureProcessed(id: string): void {
 export interface DesktopPeerHostOptions {
   config: PairingConfig;
   getMetadata: () => DesktopSyncMetadata;
-  onCapture: (item: PhoneCaptureItem) => Promise<{ summary?: string }>;
+  onCapture: (item: PhoneCaptureItem) => Promise<Omit<SyncAckPayload, 'id'>>;
+  onUpdateCapture?: (req: CaptureUpdateRequest) => Promise<Omit<SyncAckPayload, 'id'>>;
   onStateChange?: (state: SyncConnectionState, connectedPhones: number) => void;
 }
 
@@ -179,11 +201,10 @@ const PEER_ICE_CONFIG: RTCConfiguration = {
 export async function startDesktopPeerHost(options: DesktopPeerHostOptions): Promise<SyncTransport> {
   const { Peer } = await import('peerjs');
   let destroyed = false;
+  let peer: import('peerjs').Peer | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let retryDelayMs = 2000;
   const authenticatedPeers = new Map<string, import('peerjs').DataConnection>();
-  const peer = new Peer(getDesktopPeerId(options.config.pairId), {
-    debug: 0,
-    config: PEER_ICE_CONFIG,
-  });
 
   const emitState = (state: SyncConnectionState) => {
     if (!destroyed) {
@@ -191,90 +212,217 @@ export async function startDesktopPeerHost(options: DesktopPeerHostOptions): Pro
     }
   };
 
-  peer.on('open', () => {
-    emitState(authenticatedPeers.size > 0 ? 'connected' : 'listening');
-  });
+  const clearRetry = () => {
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+  };
 
-  peer.on('connection', (conn) => {
-    let isAuthed = false;
+  const scheduleRecreate = (explicitDelayMs?: number) => {
+    if (destroyed || retryTimer) return;
+    const delay = explicitDelayMs ?? retryDelayMs;
+    retryDelayMs = Math.min(15_000, Math.round(retryDelayMs * 1.6));
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      if (!destroyed) createPeer();
+    }, delay);
+  };
 
-    conn.on('data', (raw) => {
-      const msg = raw as SyncWireMessage;
-      if (!msg || typeof msg !== 'object') return;
-
-      if (msg.type === 'hello') {
-        if (msg.secret !== options.config.secret) {
-          conn.send({ type: 'reject', reason: 'Invalid pairing secret' } satisfies SyncWireMessage);
-          setTimeout(() => conn.close(), 100);
-          return;
-        }
-        isAuthed = true;
-        authenticatedPeers.set(conn.peer, conn);
-        emitState('connected');
-        conn.send({
-          type: 'welcome',
-          metadata: options.getMetadata(),
-        } satisfies SyncWireMessage);
-        return;
+  const createPeer = () => {
+    if (destroyed) return;
+    if (peer) {
+      try {
+        peer.destroy();
+      } catch {
+        // ignore
       }
+      peer = null;
+    }
+    authenticatedPeers.clear();
 
-      if (!isAuthed) {
-        conn.send({ type: 'reject', reason: 'Unauthenticated' } satisfies SyncWireMessage);
-        return;
-      }
+    const nextPeer = new Peer(getDesktopPeerId(options.config.pairId), {
+      debug: 0,
+      config: PEER_ICE_CONFIG,
+    });
+    peer = nextPeer;
 
-      if (msg.type === 'capture' && msg.item?.id) {
-        void (async () => {
-          if (hasProcessedCapture(msg.item.id)) {
-            conn.send({ type: 'ack', id: msg.item.id } satisfies SyncWireMessage);
+    nextPeer.on('open', () => {
+      if (destroyed || peer !== nextPeer) return;
+      retryDelayMs = 2000;
+      emitState(authenticatedPeers.size > 0 ? 'connected' : 'listening');
+    });
+
+    nextPeer.on('connection', (conn) => {
+      if (destroyed || peer !== nextPeer) return;
+      let isAuthed = false;
+
+      conn.on('data', (raw) => {
+        const msg = raw as SyncWireMessage;
+        if (!msg || typeof msg !== 'object') return;
+
+        if (msg.type === 'hello') {
+          if (msg.secret !== options.config.secret) {
+            conn.send({ type: 'reject', reason: 'Invalid pairing secret' } satisfies SyncWireMessage);
+            setTimeout(() => conn.close(), 100);
             return;
           }
-          try {
-            const result = await options.onCapture(msg.item);
-            markCaptureProcessed(msg.item.id);
-            conn.send({
-              type: 'ack',
-              id: msg.item.id,
-              summary: result.summary,
-            } satisfies SyncWireMessage);
-          } catch (err) {
-            console.error('Failed to ingest phone capture:', err);
-          }
-        })();
-      }
+          isAuthed = true;
+          authenticatedPeers.set(conn.peer, conn);
+          emitState('connected');
+          conn.send({
+            type: 'welcome',
+            metadata: options.getMetadata(),
+          } satisfies SyncWireMessage);
+          return;
+        }
+
+        if (!isAuthed) {
+          conn.send({ type: 'reject', reason: 'Unauthenticated' } satisfies SyncWireMessage);
+          return;
+        }
+
+        if (msg.type === 'capture' && msg.item?.id) {
+          void (async () => {
+            if (hasProcessedCapture(msg.item.id)) {
+              conn.send({ type: 'ack', id: msg.item.id, status: 'duplicate' } satisfies SyncWireMessage);
+              return;
+            }
+            try {
+              const result = await options.onCapture(msg.item);
+              // Only mark as processed when actually registered (or duplicate), so unparseable receipts can be edited & retried
+              if (result.status !== 'unparseable') {
+                markCaptureProcessed(msg.item.id);
+              }
+              conn.send({
+                type: 'ack',
+                id: msg.item.id,
+                ...result,
+              } satisfies SyncWireMessage);
+            } catch (err) {
+              console.error('Failed to ingest phone capture:', err);
+              conn.send({
+                type: 'ack',
+                id: msg.item.id,
+                status: 'unparseable',
+                reason: err instanceof Error ? err.message : 'Failed to process capture',
+              } satisfies SyncWireMessage);
+            }
+          })();
+          return;
+        }
+
+        if (msg.type === 'update_capture' && msg.id && msg.transactionId && msg.patch) {
+          void (async () => {
+            if (!options.onUpdateCapture) {
+              conn.send({
+                type: 'ack',
+                id: msg.id,
+                status: 'unparseable',
+                reason: 'Desktop does not support editing captures yet',
+              } satisfies SyncWireMessage);
+              return;
+            }
+            try {
+              const result = await options.onUpdateCapture({
+                id: msg.id,
+                transactionId: msg.transactionId,
+                patch: msg.patch,
+              });
+              conn.send({
+                type: 'ack',
+                id: msg.id,
+                ...result,
+              } satisfies SyncWireMessage);
+            } catch (err) {
+              console.error('Failed to update phone capture:', err);
+              conn.send({
+                type: 'ack',
+                id: msg.id,
+                status: 'unparseable',
+                reason: err instanceof Error ? err.message : 'Failed to update transaction',
+              } satisfies SyncWireMessage);
+            }
+          })();
+        }
+      });
+
+      conn.on('close', () => {
+        authenticatedPeers.delete(conn.peer);
+        emitState(authenticatedPeers.size > 0 ? 'connected' : 'listening');
+      });
+
+      conn.on('error', () => {
+        authenticatedPeers.delete(conn.peer);
+        emitState(authenticatedPeers.size > 0 ? 'connected' : 'listening');
+      });
     });
 
-    conn.on('close', () => {
-      authenticatedPeers.delete(conn.peer);
-      emitState(authenticatedPeers.size > 0 ? 'connected' : 'listening');
-    });
-
-    conn.on('error', () => {
-      authenticatedPeers.delete(conn.peer);
-      emitState(authenticatedPeers.size > 0 ? 'connected' : 'listening');
-    });
-  });
-
-  peer.on('disconnected', () => {
-    emitState('offline');
-    if (!destroyed) {
+    nextPeer.on('disconnected', () => {
+      if (destroyed || peer !== nextPeer) return;
+      emitState('offline');
       setTimeout(() => {
-        if (!destroyed && !peer.destroyed) {
+        if (!destroyed && peer === nextPeer && !nextPeer.destroyed) {
           try {
-            peer.reconnect();
+            nextPeer.reconnect();
           } catch {
-            // ignore
+            scheduleRecreate(3000);
           }
         }
-      }, 3000);
-    }
-  });
+      }, 2500);
+    });
 
-  peer.on('error', (err) => {
-    // 'unavailable-id' can happen on fast hot-reload; treat gracefully
-    console.warn('Desktop P2P peer warning:', err?.type || err);
-    emitState('offline');
-  });
+    nextPeer.on('error', (err) => {
+      if (destroyed || peer !== nextPeer) return;
+      const errType = (err as { type?: string } | null)?.type;
+      console.warn('Desktop P2P peer warning:', errType || err);
+      emitState('offline');
+      // Recover from transient signaling errors or `unavailable-id` after a fast page reload
+      if (
+        errType === 'unavailable-id' ||
+        errType === 'network' ||
+        errType === 'server-error' ||
+        errType === 'socket-error' ||
+        errType === 'socket-closed'
+      ) {
+        scheduleRecreate(errType === 'unavailable-id' ? 2500 : 4000);
+      }
+    });
+  };
+
+  const onHostWake = () => {
+    if (destroyed) return;
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+    if (!peer || peer.destroyed) {
+      clearRetry();
+      createPeer();
+    } else if (peer.disconnected) {
+      try {
+        peer.reconnect();
+      } catch {
+        clearRetry();
+        createPeer();
+      }
+    }
+  };
+
+  const onBeforeUnload = () => {
+    try {
+      peer?.destroy();
+    } catch {
+      // ignore
+    }
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('online', onHostWake);
+    window.addEventListener('pagehide', onBeforeUnload);
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onHostWake);
+  }
+
+  createPeer();
 
   return {
     broadcastMetadata(metadata: DesktopSyncMetadata) {
@@ -291,12 +439,21 @@ export async function startDesktopPeerHost(options: DesktopPeerHostOptions): Pro
     },
     destroy() {
       destroyed = true;
+      clearRetry();
       authenticatedPeers.clear();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', onHostWake);
+        window.removeEventListener('pagehide', onBeforeUnload);
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onHostWake);
+      }
       try {
-        peer.destroy();
+        peer?.destroy();
       } catch {
         // ignore
       }
+      peer = null;
     },
   };
 }
@@ -305,6 +462,7 @@ export async function startDesktopPeerHost(options: DesktopPeerHostOptions): Pro
 
 export interface MobilePeerClient {
   sendCapture(item: PhoneCaptureItem): boolean;
+  sendUpdate(id: string, transactionId: string, patch: CaptureManualValues): boolean;
   reconnectNow(): void;
   destroy(): void;
 }
@@ -313,22 +471,40 @@ export interface MobilePeerClientOptions {
   config: PairingConfig;
   onStateChange: (state: SyncConnectionState) => void;
   onMetadata: (meta: DesktopSyncMetadata) => void;
-  onAck: (id: string, summary?: string) => void;
+  onAck: (ack: SyncAckPayload) => void;
   onRejected: (reason: string) => void;
 }
 
 export async function startMobilePeerClient(options: MobilePeerClientOptions): Promise<MobilePeerClient> {
   const { Peer } = await import('peerjs');
   let destroyed = false;
+  let peer: import('peerjs').Peer | null = null;
   let activeConn: import('peerjs').DataConnection | null = null;
   let isAuthed = false;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let handshakeTimer: ReturnType<typeof setTimeout> | null = null;
   let backoffMs = 2000;
 
-  const peer = new Peer({
-    debug: 0,
-    config: PEER_ICE_CONFIG,
-  });
+  const clearHandshakeTimer = () => {
+    if (handshakeTimer) {
+      clearTimeout(handshakeTimer);
+      handshakeTimer = null;
+    }
+  };
+
+  const closeActiveConn = () => {
+    clearHandshakeTimer();
+    if (activeConn) {
+      const old = activeConn;
+      activeConn = null;
+      isAuthed = false;
+      try {
+        old.close();
+      } catch {
+        // ignore
+      }
+    }
+  };
 
   const scheduleReconnect = (explicitDelayMs?: number) => {
     if (destroyed || retryTimer) return;
@@ -340,10 +516,93 @@ export async function startMobilePeerClient(options: MobilePeerClientOptions): P
     }, delayMs);
   };
 
-  const connectToDesktop = () => {
-    if (destroyed || peer.destroyed || !peer.open) return;
-    if (activeConn && activeConn.open && isAuthed) return;
+  const initPeer = () => {
+    if (destroyed) return;
+    closeActiveConn();
+    if (peer) {
+      try {
+        peer.destroy();
+      } catch {
+        // ignore
+      }
+      peer = null;
+    }
 
+    const nextPeer = new Peer({
+      debug: 0,
+      config: PEER_ICE_CONFIG,
+    });
+    peer = nextPeer;
+
+    nextPeer.on('open', () => {
+      if (destroyed || peer !== nextPeer) return;
+      connectToDesktop();
+    });
+
+    nextPeer.on('error', (err) => {
+      if (destroyed || peer !== nextPeer) return;
+      const errType = (err as { type?: string } | null)?.type;
+      console.warn('Mobile P2P peer warning:', errType || err);
+      closeActiveConn();
+      options.onStateChange('offline');
+      if (
+        errType === 'network' ||
+        errType === 'server-error' ||
+        errType === 'socket-error' ||
+        errType === 'socket-closed'
+      ) {
+        scheduleReconnect(4000);
+      } else {
+        scheduleReconnect(5000);
+      }
+    });
+
+    nextPeer.on('disconnected', () => {
+      if (destroyed || peer !== nextPeer) return;
+      closeActiveConn();
+      options.onStateChange('offline');
+      setTimeout(() => {
+        if (!destroyed && peer === nextPeer && !nextPeer.destroyed) {
+          try {
+            nextPeer.reconnect();
+          } catch {
+            scheduleReconnect(4000);
+          }
+        }
+      }, 2000);
+    });
+  };
+
+  const connectToDesktop = () => {
+    if (destroyed) return;
+    if (!peer || peer.destroyed) {
+      initPeer();
+      return;
+    }
+    if (!peer.open) {
+      if (peer.disconnected) {
+        try {
+          peer.reconnect();
+        } catch {
+          initPeer();
+        }
+      } else {
+        scheduleReconnect(3000);
+      }
+      return;
+    }
+    const isActiveConnHealthy = () => {
+      if (!activeConn || !activeConn.open || !isAuthed) return false;
+      const pc = (activeConn as unknown as { peerConnection?: RTCPeerConnection }).peerConnection;
+      if (pc && (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'disconnected' || pc.iceConnectionState === 'closed')) {
+        return false;
+      }
+      return true;
+    };
+
+    if (isActiveConnHealthy()) return;
+
+    closeActiveConn();
     options.onStateChange('connecting');
     try {
       const conn = peer.connect(getDesktopPeerId(options.config.pairId), {
@@ -352,7 +611,17 @@ export async function startMobilePeerClient(options: MobilePeerClientOptions): P
       activeConn = conn;
       isAuthed = false;
 
+      // Guard against WebRTC ICE negotiation hanging indefinitely on mobile networks
+      handshakeTimer = setTimeout(() => {
+        if (!destroyed && activeConn === conn && !isAuthed) {
+          closeActiveConn();
+          options.onStateChange('offline');
+          scheduleReconnect(4000);
+        }
+      }, 10_000);
+
       conn.on('open', () => {
+        if (destroyed || activeConn !== conn) return;
         conn.send({
           type: 'hello',
           secret: options.config.secret,
@@ -361,10 +630,12 @@ export async function startMobilePeerClient(options: MobilePeerClientOptions): P
       });
 
       conn.on('data', (raw) => {
+        if (destroyed || activeConn !== conn) return;
         const msg = raw as SyncWireMessage;
         if (!msg || typeof msg !== 'object') return;
 
         if (msg.type === 'welcome') {
+          clearHandshakeTimer();
           isAuthed = true;
           backoffMs = 2000;
           saveCachedMobileMetadata(msg.metadata);
@@ -374,71 +645,68 @@ export async function startMobilePeerClient(options: MobilePeerClientOptions): P
           saveCachedMobileMetadata(msg.metadata);
           options.onMetadata(msg.metadata);
         } else if (msg.type === 'reject') {
+          clearHandshakeTimer();
           isAuthed = false;
           options.onStateChange('error');
           options.onRejected(msg.reason);
         } else if (msg.type === 'ack') {
-          options.onAck(msg.id, msg.summary);
+          options.onAck({
+            id: msg.id,
+            status: msg.status,
+            summary: msg.summary,
+            transactionId: msg.transactionId,
+            amount: msg.amount,
+            currency: msg.currency,
+            description: msg.description,
+            txType: msg.txType,
+            accountName: msg.accountName,
+            usedOcrFallback: msg.usedOcrFallback,
+            reason: msg.reason,
+          });
         }
       });
 
       conn.on('close', () => {
+        if (activeConn !== conn) return;
+        clearHandshakeTimer();
         isAuthed = false;
-        if (activeConn === conn) activeConn = null;
+        activeConn = null;
         options.onStateChange('offline');
         scheduleReconnect(4000);
       });
 
       conn.on('error', () => {
+        if (activeConn !== conn) return;
+        clearHandshakeTimer();
         isAuthed = false;
-        if (activeConn === conn) activeConn = null;
+        activeConn = null;
         options.onStateChange('offline');
         scheduleReconnect(5000);
       });
     } catch {
+      closeActiveConn();
       options.onStateChange('offline');
       scheduleReconnect(5000);
     }
   };
 
-  peer.on('open', () => {
-    connectToDesktop();
-  });
-
-  peer.on('error', () => {
-    isAuthed = false;
-    options.onStateChange('offline');
-    scheduleReconnect(5000);
-  });
-
-  peer.on('disconnected', () => {
-    isAuthed = false;
-    options.onStateChange('offline');
-    if (!destroyed && !peer.destroyed) {
-      setTimeout(() => {
-        if (!destroyed && !peer.destroyed) {
-          try {
-            peer.reconnect();
-          } catch {
-            scheduleReconnect(5000);
-          }
-        }
-      }, 2000);
-    }
-  });
-
   const onVisibilityOrOnline = () => {
     if (!destroyed && (typeof document === 'undefined' || document.visibilityState === 'visible')) {
+      backoffMs = 2000;
       connectToDesktop();
     }
   };
 
   if (typeof window !== 'undefined') {
     window.addEventListener('online', onVisibilityOrOnline);
+    window.addEventListener('focus', onVisibilityOrOnline);
+    window.addEventListener('pageshow', onVisibilityOrOnline);
   }
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', onVisibilityOrOnline);
   }
+
+  initPeer();
 
   return {
     sendCapture(item: PhoneCaptureItem): boolean {
@@ -450,17 +718,31 @@ export async function startMobilePeerClient(options: MobilePeerClientOptions): P
         return false;
       }
     },
+    sendUpdate(id: string, transactionId: string, patch: CaptureManualValues): boolean {
+      if (!activeConn || !activeConn.open || !isAuthed) return false;
+      try {
+        activeConn.send({ type: 'update_capture', id, transactionId, patch } satisfies SyncWireMessage);
+        return true;
+      } catch {
+        return false;
+      }
+    },
     reconnectNow() {
       if (retryTimer) {
         clearTimeout(retryTimer);
         retryTimer = null;
       }
       backoffMs = 2000;
-      if (peer.disconnected && !peer.destroyed) {
+      if (!peer || peer.destroyed) {
+        initPeer();
+        return;
+      }
+      if (peer.disconnected) {
         try {
           peer.reconnect();
         } catch {
-          // fall through to connectToDesktop
+          initPeer();
+          return;
         }
       }
       connectToDesktop();
@@ -468,18 +750,21 @@ export async function startMobilePeerClient(options: MobilePeerClientOptions): P
     destroy() {
       destroyed = true;
       if (retryTimer) clearTimeout(retryTimer);
+      closeActiveConn();
       if (typeof window !== 'undefined') {
         window.removeEventListener('online', onVisibilityOrOnline);
+        window.removeEventListener('focus', onVisibilityOrOnline);
+        window.removeEventListener('pageshow', onVisibilityOrOnline);
       }
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisibilityOrOnline);
       }
       try {
-        activeConn?.close();
-        peer.destroy();
+        peer?.destroy();
       } catch {
         // ignore
       }
+      peer = null;
     },
   };
 }

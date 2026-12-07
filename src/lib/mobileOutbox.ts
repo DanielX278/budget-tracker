@@ -4,6 +4,16 @@
  * until the paired desktop Budget Tracker acknowledges receipt over WebRTC P2P.
  */
 
+import type { Currency, TransactionType } from './types';
+
+export interface CaptureManualValues {
+  amount: number;
+  currency: Currency;
+  description: string;
+  type: TransactionType;
+  accountHint?: string;
+}
+
 export interface PhoneCaptureItem {
   id: string;
   createdAt: string; // ISO timestamp
@@ -15,9 +25,21 @@ export interface PhoneCaptureItem {
   fileMimeType?: string; // e.g. 'application/pdf', 'audio/webm', 'audio/mp4'
   fileName?: string;
   accountHint?: string; // Optional 1-tap account chip name (e.g. 'Cash', 'Revolut')
-  status: 'pending' | 'synced';
+  status: 'pending' | 'synced' | 'failed' | 'pending_update';
   syncedAt?: string;
   previewSummary?: string;
+  // Structured confirmation returned by desktop after ingesting / updating
+  syncedTransactionId?: string;
+  loggedAmount?: number;
+  loggedCurrency?: Currency;
+  loggedDescription?: string;
+  loggedType?: TransactionType;
+  loggedAccountName?: string;
+  usedOcrFallback?: boolean;
+  failureReason?: string;
+  // Explicit user-edited values (used before sync, after failed OCR, or when editing a synced item)
+  manualOverride?: CaptureManualValues;
+  pendingPatch?: CaptureManualValues;
 }
 
 const OUTBOX_DB_NAME = 'budgetTrackerMobileOutbox';
@@ -123,23 +145,20 @@ export async function enqueueOutboxItem(
   return item;
 }
 
-export async function markOutboxItemSynced(id: string, summary?: string): Promise<void> {
-  const items = await listOutboxItems();
-  const target = items.find(i => i.id === id);
-  if (!target) return;
+export interface OutboxSyncAckDetails {
+  summary?: string;
+  transactionId?: string;
+  amount?: number;
+  currency?: Currency;
+  description?: string;
+  txType?: TransactionType;
+  accountName?: string;
+  usedOcrFallback?: boolean;
+}
 
-  const updated: PhoneCaptureItem = {
-    ...target,
-    status: 'synced',
-    syncedAt: new Date().toISOString(),
-    // Drop heavy binary bytes once desktop confirmed receipt to keep mobile storage tiny
-    imageBase64: undefined,
-    fileBase64: undefined,
-    previewSummary: summary || target.previewSummary,
-  };
-
+async function putOutboxItem(updated: PhoneCaptureItem, allItems: PhoneCaptureItem[]): Promise<void> {
   if (!hasIndexedDB()) {
-    writeFallback(items.map(i => (i.id === id ? updated : i)));
+    writeFallback(allItems.map(i => (i.id === updated.id ? updated : i)));
     return;
   }
 
@@ -152,8 +171,81 @@ export async function markOutboxItemSynced(id: string, summary?: string): Promis
       req.onerror = () => reject(req.error);
     });
   } catch {
-    writeFallback(items.map(i => (i.id === id ? updated : i)));
+    writeFallback(allItems.map(i => (i.id === updated.id ? updated : i)));
   }
+}
+
+export async function markOutboxItemSynced(
+  id: string,
+  summaryOrDetails?: string | OutboxSyncAckDetails,
+): Promise<void> {
+  const items = await listOutboxItems();
+  const target = items.find(i => i.id === id);
+  if (!target) return;
+
+  const details: OutboxSyncAckDetails =
+    typeof summaryOrDetails === 'string'
+      ? { summary: summaryOrDetails }
+      : (summaryOrDetails ?? {});
+
+  const updated: PhoneCaptureItem = {
+    ...target,
+    status: 'synced',
+    syncedAt: new Date().toISOString(),
+    // Drop heavy binary bytes once desktop confirmed receipt to keep mobile storage tiny
+    imageBase64: undefined,
+    fileBase64: undefined,
+    previewSummary: details.summary || target.previewSummary,
+    syncedTransactionId: details.transactionId ?? target.syncedTransactionId,
+    loggedAmount: details.amount ?? target.loggedAmount,
+    loggedCurrency: details.currency ?? target.loggedCurrency,
+    loggedDescription: details.description ?? target.loggedDescription,
+    loggedType: details.txType ?? target.loggedType,
+    loggedAccountName: details.accountName ?? target.loggedAccountName,
+    usedOcrFallback: details.usedOcrFallback ?? target.usedOcrFallback,
+    failureReason: undefined,
+    pendingPatch: undefined,
+    manualOverride: undefined,
+  };
+
+  await putOutboxItem(updated, items);
+}
+
+export async function markOutboxItemFailed(
+  id: string,
+  reason: string,
+  summary?: string,
+): Promise<void> {
+  const items = await listOutboxItems();
+  const target = items.find(i => i.id === id);
+  if (!target) return;
+
+  // Keep imageBase64 / text intact so the user can view the receipt photo and edit/enter the amount
+  const updated: PhoneCaptureItem = {
+    ...target,
+    status: 'failed',
+    failureReason: reason,
+    previewSummary: summary || target.previewSummary,
+  };
+
+  await putOutboxItem(updated, items);
+}
+
+export async function updateOutboxItem(
+  id: string,
+  patch: Partial<PhoneCaptureItem>,
+): Promise<PhoneCaptureItem | null> {
+  const items = await listOutboxItems();
+  const target = items.find(i => i.id === id);
+  if (!target) return null;
+
+  const updated: PhoneCaptureItem = {
+    ...target,
+    ...patch,
+    id: target.id,
+  };
+  await putOutboxItem(updated, items);
+  return updated;
 }
 
 export async function deleteOutboxItem(id: string): Promise<void> {

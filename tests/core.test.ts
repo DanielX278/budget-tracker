@@ -34,7 +34,7 @@ import {
 } from '../src/lib/quick-calc.ts';
 import { convertCurrency, getBaseCurrency, getReferenceCurrency, setBaseCurrency } from '../src/lib/currency-service.ts';
 import { parseTaskPayload, parseEmailReceipt } from '../src/lib/notificationParser.ts';
-import { autoImportLocalReceipt } from '../src/lib/receiptAutoImport.ts';
+import { autoImportLocalReceipt, autoImportPhoneCapture } from '../src/lib/receiptAutoImport.ts';
 import { fetchTodoistInbox } from '../src/lib/todoistInboxSync.ts';
 import { buildTransactionsCsv, createBackupBundleFromBytes, parseBackupBundle } from '../src/lib/backup-utils.ts';
 import {
@@ -2646,4 +2646,139 @@ test('computeCaptureContentHash distinguishes PDF and audio payloads determinist
 
   assert.equal(pdfA, pdfASame);
   assert.notEqual(pdfA, audioB);
+});
+
+test('parseTaskPayload does not strip letters from merchant names next to amounts', () => {
+  const accounts: Account[] = [
+    { id: 'acc-cash', name: 'Cash', currency: 'CHF', balance: 200 },
+  ];
+
+  const coffee = parseTaskPayload('12.50 coffee', { defaultCurrency: 'CHF', accounts });
+  assert.ok(coffee);
+  assert.equal(coffee.amount, 12.5);
+  assert.equal(coffee.description, 'coffee');
+
+  const coop = parseTaskPayload('45 coop', { defaultCurrency: 'CHF', accounts });
+  assert.ok(coop);
+  assert.equal(coop.amount, 45);
+  assert.equal(coop.description, 'coop');
+
+  const fries = parseTaskPayload('5 fries', { defaultCurrency: 'CHF', accounts });
+  assert.ok(fries);
+  assert.equal(fries.amount, 5);
+  assert.equal(fries.description, 'fries');
+
+  const migros = parseTaskPayload('25.00 Migros', { defaultCurrency: 'CHF', accounts });
+  assert.ok(migros);
+  assert.equal(migros.amount, 25);
+  assert.equal(migros.description, 'Migros');
+
+  const reversed = parseTaskPayload('coffee 12.50', { defaultCurrency: 'CHF', accounts });
+  assert.ok(reversed);
+  assert.equal(reversed.amount, 12.5);
+  assert.equal(reversed.description, 'coffee');
+
+  const withCurrency = parseTaskPayload('45 EUR dinner', { defaultCurrency: 'CHF', accounts });
+  assert.ok(withCurrency);
+  assert.equal(withCurrency.amount, 45);
+  assert.equal(withCurrency.currency, 'EUR');
+  assert.equal(withCurrency.description, 'dinner');
+});
+
+test('parseOcrReceiptText handles spaced decimals, next-line totals, and multilingual labels', () => {
+  const accounts: Account[] = [];
+
+  const nextLineTotal = parseOcrReceiptText(
+    'Coop Pronto\nSandwich 7.50\nWater 2.30\nTOTAL\n9 . 80',
+    { defaultCurrency: 'CHF', accounts },
+  );
+  assert.ok(nextLineTotal);
+  assert.equal(nextLineTotal.amount, 9.8);
+  assert.equal(nextLineTotal.description, 'Coop Pronto');
+
+  const germanLabel = parseOcrReceiptText(
+    'Migros Basel\nZU ZAHLEN 34.20',
+    { defaultCurrency: 'CHF', accounts },
+  );
+  assert.ok(germanLabel);
+  assert.equal(germanLabel.amount, 34.2);
+  assert.equal(germanLabel.description, 'Migros Basel');
+});
+
+test('autoImportPhoneCapture returns structured ack details, flags unparseable items, and honors manualOverride', async () => {
+  const accounts: Account[] = [
+    { id: 'acc-cash', name: 'Cash', currency: 'CHF', balance: 200 },
+  ];
+  const added: Array<Omit<Transaction, 'id'> & { id: string }> = [];
+  const dedupeStore = createInMemoryDedupeStore();
+  let seq = 1;
+
+  const opts = {
+    addTransaction: (tx: Omit<Transaction, 'id'>) => {
+      const id = `tx-${seq++}`;
+      added.push({ ...tx, id });
+      return id;
+    },
+    accounts,
+    updateAccount: () => {},
+    defaultCurrency: 'CHF' as const,
+    dedupeStore,
+  };
+
+  // 1. Successful text capture returns structured logged values
+  const ok = await autoImportPhoneCapture(
+    {
+      id: 'cap-ok-1',
+      createdAt: '2026-12-07T12:00:00Z',
+      kind: 'text',
+      text: '12.50 coffee',
+      accountHint: 'Cash',
+      status: 'pending',
+    },
+    opts,
+  );
+  assert.equal(ok.status, 'imported');
+  assert.equal(ok.transactionId, 'tx-1');
+  assert.equal(ok.amount, 12.5);
+  assert.equal(ok.currency, 'CHF');
+  assert.equal(ok.description, 'coffee');
+  assert.equal(ok.accountName, 'Cash');
+
+  // 2. Unparseable capture returns status='unparseable' (not imported)
+  const bad = await autoImportPhoneCapture(
+    {
+      id: 'cap-bad-1',
+      createdAt: '2026-12-07T12:01:00Z',
+      kind: 'text',
+      text: 'just a note with no price',
+      status: 'pending',
+    },
+    opts,
+  );
+  assert.equal(bad.status, 'unparseable');
+  assert.equal(added.length, 1);
+
+  // 3. Re-submitting with manualOverride registers the exact edited values
+  const fixed = await autoImportPhoneCapture(
+    {
+      id: 'cap-bad-1',
+      createdAt: '2026-12-07T12:01:00Z',
+      kind: 'image',
+      status: 'pending',
+      manualOverride: {
+        amount: 18.4,
+        currency: 'EUR',
+        description: 'Pharmacy',
+        type: 'expense',
+        accountHint: 'Cash',
+      },
+    },
+    opts,
+  );
+  assert.equal(fixed.status, 'imported');
+  assert.equal(fixed.transactionId, 'tx-2');
+  assert.equal(fixed.amount, 18.4);
+  assert.equal(fixed.currency, 'EUR');
+  assert.equal(fixed.description, 'Pharmacy');
+  assert.equal(added.length, 2);
 });

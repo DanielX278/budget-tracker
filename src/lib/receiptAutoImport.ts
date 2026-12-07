@@ -1,8 +1,67 @@
 import { toast } from 'sonner';
-import type { Account, Currency, Project, ProjectItem, RecurringTransaction, Transaction } from './types';
+import type { Account, Currency, Project, ProjectItem, RecurringTransaction, Transaction, TransactionType } from './types';
 import type { ParsedNotificationResult } from './notificationParser';
 import type { PhoneCaptureItem } from './mobileOutbox';
-import { ingestCapture, type CaptureDedupeStore } from './capturePipeline';
+import { ingestCapture, type CaptureDedupeStore, type IngestCaptureResult } from './capturePipeline';
+import { identifyAccountForTransaction } from './account-matcher';
+
+export interface PhoneCaptureImportResult {
+  status: 'imported' | 'duplicate' | 'unparseable';
+  summary?: string;
+  duplicate?: boolean;
+  transactionId?: string;
+  amount?: number;
+  currency?: Currency;
+  description?: string;
+  txType?: TransactionType;
+  accountName?: string;
+  usedOcrFallback?: boolean;
+  reason?: string;
+}
+
+function buildPhoneAckResult(
+  res: IngestCaptureResult,
+  accounts: Account[],
+  accountHint?: string,
+  fallbackSummary?: string,
+): PhoneCaptureImportResult {
+  if (res.status === 'duplicate') {
+    return {
+      status: 'duplicate',
+      summary: res.summary ?? 'Duplicate skipped',
+      duplicate: true,
+      transactionId: res.transactionId,
+      amount: res.parsed?.amount,
+      currency: res.parsed?.currency,
+      description: res.parsed?.description,
+      txType: res.parsed?.type,
+      usedOcrFallback: res.usedOcrFallback,
+    };
+  }
+  if (res.status !== 'imported' || !res.parsed) {
+    return {
+      status: 'unparseable',
+      summary: fallbackSummary,
+      reason: res.reason ?? 'Could not detect an amount',
+      usedOcrFallback: res.usedOcrFallback,
+    };
+  }
+  const explicitAccount = accountHint?.trim()
+    ? identifyAccountForTransaction({ description: accountHint }, accounts)
+    : undefined;
+  const resolvedAccount = explicitAccount ?? res.parsed.matchedAccount;
+  return {
+    status: 'imported',
+    summary: res.summary,
+    transactionId: res.transactionId,
+    amount: res.parsed.amount,
+    currency: res.parsed.currency,
+    description: res.parsed.description,
+    txType: res.parsed.type,
+    accountName: resolvedAccount?.name ?? accountHint,
+    usedOcrFallback: res.usedOcrFallback,
+  };
+}
 
 export interface AutoImportOptions {
   addTransaction: (tx: Omit<Transaction, 'id'>) => string | void;
@@ -109,7 +168,31 @@ export async function autoImportReceiptImage(
 export async function autoImportPhoneCapture(
   item: PhoneCaptureItem,
   options: AutoImportOptions,
-): Promise<{ summary?: string; duplicate?: boolean }> {
+): Promise<PhoneCaptureImportResult> {
+  // If the user explicitly edited/entered values on mobile (e.g. after a failed OCR or before sync),
+  // ingest those exact values directly without re-running OCR/AI guessing.
+  if (item.manualOverride && Number.isFinite(item.manualOverride.amount) && item.manualOverride.amount > 0) {
+    const ov = item.manualOverride;
+    const typePrefix = ov.type === 'revenue' ? 'rev' : ov.type === 'investment' ? 'inv' : 'exp';
+    const desc = ov.description.trim() || 'Phone expense';
+    const shorthand = `${typePrefix} ${ov.amount} ${ov.currency} ${desc}`;
+    const res = await ingestCapture(
+      {
+        id: `p2p:${item.id}`,
+        channel: 'p2p',
+        kind: 'text',
+        rawText: shorthand,
+        accountHint: ov.accountHint ?? item.accountHint,
+        createdAt: item.createdAt,
+        transactionSource: 'phone',
+        alwaysNeedsReview: true,
+        toastPrefix: 'Synced from phone',
+      },
+      options,
+    );
+    return buildPhoneAckResult(res, options.accounts, ov.accountHint ?? item.accountHint, `Unparsed: ${desc}`);
+  }
+
   if (item.kind === 'image' && item.imageBase64) {
     const res = await ingestCapture(
       {
@@ -126,10 +209,7 @@ export async function autoImportPhoneCapture(
       },
       options,
     );
-    if (res.status === 'duplicate') {
-      return { summary: res.summary ?? 'Duplicate receipt skipped', duplicate: true };
-    }
-    return { summary: res.summary ?? 'Receipt photo (unparsed)' };
+    return buildPhoneAckResult(res, options.accounts, item.accountHint, 'Receipt photo (unparsed)');
   }
 
   if ((item.kind === 'file' || item.kind === 'audio') && item.fileBase64) {
@@ -149,19 +229,17 @@ export async function autoImportPhoneCapture(
       },
       options,
     );
-    if (res.status === 'duplicate') {
-      return { summary: res.summary ?? 'Duplicate skipped', duplicate: true };
-    }
-    return {
-      summary:
-        res.summary ??
-        (item.kind === 'audio' ? 'Voice note (unparsed)' : `${item.fileName || 'Attachment'} (unparsed)`),
-    };
+    return buildPhoneAckResult(
+      res,
+      options.accounts,
+      item.accountHint,
+      item.kind === 'audio' ? 'Voice note (unparsed)' : `${item.fileName || 'Attachment'} (unparsed)`,
+    );
   }
 
   const rawText = (item.text || '').trim();
   if (!rawText) {
-    return { summary: 'Empty capture' };
+    return { status: 'unparseable', summary: 'Empty capture', reason: 'Empty capture' };
   }
 
   const res = await ingestCapture(
@@ -179,14 +257,9 @@ export async function autoImportPhoneCapture(
     options,
   );
 
-  if (res.status === 'duplicate') {
-    return { summary: res.summary ?? 'Duplicate skipped', duplicate: true };
-  }
-
-  if (res.status !== 'imported') {
+  if (res.status === 'unparseable') {
     toast.warning(`Phone capture "${rawText.slice(0, 40)}" could not be parsed (no amount detected).`);
-    return { summary: `Unparsed: ${rawText.slice(0, 32)}` };
   }
 
-  return { summary: res.summary };
+  return buildPhoneAckResult(res, options.accounts, item.accountHint, `Unparsed: ${rawText.slice(0, 32)}`);
 }

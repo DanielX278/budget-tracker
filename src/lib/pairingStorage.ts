@@ -151,6 +151,15 @@ export function isPrivateLanOrigin(hostname?: string): boolean {
   );
 }
 
+export function isIosDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return (
+    /iPad|iPhone|iPod/i.test(ua) ||
+    (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints ?? 0) > 1)
+  );
+}
+
 /**
  * Ensures the browser URL hash and PWA manifest preserve `#pair=...` when the user
  * taps "Add to Home Screen" on iOS Safari or Android Chrome.
@@ -175,13 +184,64 @@ export function syncCompanionInstallMetadata(config: PairingConfig): void {
     appleTitle.setAttribute('content', 'Quick Capture');
   }
 
-  // On local Wi-Fi dev server, point `<link rel="manifest">` to the dynamic companion manifest
-  // so both iOS Safari and Android Chrome bake `#pair=...` into `start_url`.
   const manifestLink = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
-  if (manifestLink && isPrivateLanOrigin()) {
+  if (!manifestLink) return;
+
+  // On local Wi-Fi dev server, point `<link rel="manifest">` to the dynamic companion manifest
+  // served by Vite so both iOS Safari and Android Chrome bake `#pair=...` into `start_url`.
+  if (isPrivateLanOrigin()) {
     const manifestUrl = `./__companion-manifest.webmanifest?pair=${encodeURIComponent(config.pairId)}&k=${encodeURIComponent(config.secret)}`;
     if (manifestLink.getAttribute('href') !== manifestUrl) {
       manifestLink.setAttribute('href', manifestUrl);
     }
+    return;
+  }
+
+  // On static hosts (e.g. GitHub Pages):
+  // - iOS Safari reads static `manifest.webmanifest` (`start_url: "./"`) and strips `#pair=...`
+  //   when adding to Home Screen, losing pairing because iOS PWAs have isolated localStorage.
+  //   Removing `<link rel="manifest">` on iOS makes Safari fall back to `apple-mobile-web-app-capable`
+  //   and save the exact current URL (including `#pair=...&k=...`) into the Home Screen app!
+  if (isIosDevice()) {
+    manifestLink.remove();
+    return;
+  }
+
+  // - On Android Chrome / other browsers on static hosts, embed a data-URI manifest with absolute
+  //   URLs so `start_url` preserves `#pair=...&k=...` while keeping icons and Web Share Target.
+  try {
+    const baseDir = new URL('./', window.location.href).href;
+    const captureUrl = new URL(`./capture.html${expectedHash}`, baseDir).href;
+    const dynamicManifest = {
+      name: 'Quick Capture',
+      short_name: 'Quick Capture',
+      description: 'Fast offline cash & receipt capture for Budget Tracker',
+      start_url: captureUrl,
+      scope: baseDir,
+      display: 'standalone',
+      background_color: '#ffffff',
+      theme_color: '#0f172a',
+      icons: [
+        { src: new URL('./icon-192.png', baseDir).href, sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: new URL('./icon-512.png', baseDir).href, sizes: '512x512', type: 'image/png', purpose: 'any' },
+      ],
+      share_target: {
+        action: new URL('./capture.html', baseDir).href,
+        method: 'POST',
+        enctype: 'multipart/form-data',
+        params: {
+          title: 'share_title',
+          text: 'share_text',
+          url: 'share_url',
+          files: [{ name: 'receipt_images', accept: ['image/*'] }],
+        },
+      },
+    };
+    const dataHref = `data:application/manifest+json;charset=utf-8,${encodeURIComponent(JSON.stringify(dynamicManifest))}`;
+    if (manifestLink.getAttribute('href') !== dataHref) {
+      manifestLink.setAttribute('href', dataHref);
+    }
+  } catch {
+    // ignore
   }
 }
