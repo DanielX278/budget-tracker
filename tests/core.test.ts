@@ -2924,3 +2924,70 @@ test('ingestCapture ignores orphaned dedupe rows whose transaction was deleted',
   assert.equal(added[0].amount, 9.1);
   assert.equal(added[0].currency, 'EUR');
 });
+
+test('autoImportPhoneCapture with forceLog bypasses duplicate detection', async () => {
+  const dedupeStore = createInMemoryDedupeStore();
+  const added: Transaction[] = [];
+
+  const opts = {
+    addTransaction: (tx: Omit<Transaction, 'id'>) => {
+      const id = `tx-${added.length + 1}`;
+      added.push({ ...tx, id });
+      return id;
+    },
+    accounts: [],
+    updateAccount: () => {},
+    defaultCurrency: 'CHF' as const,
+    transactions: added,
+    dedupeStore,
+  };
+
+  // First capture logs normally
+  const first = await autoImportPhoneCapture(
+    {
+      id: 'cap-dup-1',
+      createdAt: '2026-12-07T14:00:00.000Z',
+      kind: 'text',
+      text: '4.50 CHF Coffee',
+      status: 'pending',
+    },
+    opts,
+  );
+  assert.equal(first.status, 'imported');
+  assert.equal(added.length, 1);
+
+  // Second identical capture within 15 minutes is flagged as duplicate
+  const second = await autoImportPhoneCapture(
+    {
+      id: 'cap-dup-2',
+      createdAt: '2026-12-07T14:02:00.000Z',
+      kind: 'text',
+      text: '4.50 CHF Coffee',
+      status: 'pending',
+    },
+    opts,
+  );
+  assert.equal(second.status, 'duplicate');
+  assert.equal(added.length, 1);
+
+  // Retrying with forceLog: true ("Log anyway") bypasses duplicate check and imports it
+  const forced = await autoImportPhoneCapture(
+    {
+      id: 'cap-dup-2',
+      createdAt: '2026-12-07T14:02:00.000Z',
+      kind: 'text',
+      text: '4.50 CHF Coffee',
+      status: 'pending',
+      forceLog: true,
+      manualOverride: {
+        amount: 4.5,
+        currency: 'CHF',
+        description: 'Coffee',
+        type: 'expense',
+      },
+    },
+    opts,
+  );
+  assert.equal(forced.status, 'imported');
+  assert.equal(added.length, 2);
+});

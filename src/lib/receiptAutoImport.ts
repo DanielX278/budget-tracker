@@ -187,6 +187,7 @@ export async function autoImportPhoneCapture(
         transactionSource: 'phone',
         alwaysNeedsReview: true,
         toastPrefix: 'Synced from phone',
+        skipIdempotency: Boolean(item.forceLog),
       },
       options,
     );
@@ -206,6 +207,7 @@ export async function autoImportPhoneCapture(
         createdAt: item.createdAt,
         transactionSource: 'phone',
         alwaysNeedsReview: true,
+        skipIdempotency: Boolean(item.forceLog),
       },
       options,
     );
@@ -226,6 +228,7 @@ export async function autoImportPhoneCapture(
         createdAt: item.createdAt,
         transactionSource: 'phone',
         alwaysNeedsReview: true,
+        skipIdempotency: Boolean(item.forceLog),
       },
       options,
     );
@@ -253,6 +256,7 @@ export async function autoImportPhoneCapture(
       transactionSource: item.kind === 'share' ? 'email' : 'phone',
       alwaysNeedsReview: true,
       toastPrefix: 'Synced from phone',
+      skipIdempotency: Boolean(item.forceLog),
     },
     options,
   );

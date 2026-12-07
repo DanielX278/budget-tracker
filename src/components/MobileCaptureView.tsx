@@ -24,6 +24,8 @@ import {
   Loader2,
   Pencil,
   AlertCircle,
+  Info,
+  Plus,
 } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -955,7 +957,7 @@ export function MobileCaptureView({
       return;
     }
 
-    // Pending, failed OCR, or legacy synced item without transactionId -> re-queue with explicit values
+    // Pending, failed OCR, duplicate, or legacy synced item without transactionId -> re-queue with explicit values
     await updateOutboxItem(editingItem.id, {
       status: 'pending',
       manualOverride: values,
@@ -965,6 +967,8 @@ export function MobileCaptureView({
       loggedType: editType,
       loggedAccountName: editAccount || undefined,
       accountHint: editAccount || undefined,
+      wasDuplicate: false,
+      forceLog: editingItem.wasDuplicate ? true : undefined,
       failureReason: undefined,
       previewSummary: summary,
     });
@@ -978,6 +982,49 @@ export function MobileCaptureView({
       toast.success('Saved on phone — keep Quick Capture open while desktop is open to sync');
     }
   };
+
+  const handleForceLogDuplicate = useCallback(async (item: PhoneCaptureItem) => {
+    const amount = item.loggedAmount ?? item.manualOverride?.amount;
+    if (!amount || amount <= 0) {
+      openEditModal(item);
+      return;
+    }
+    const currency: Currency = item.loggedCurrency ?? item.manualOverride?.currency ?? baseCurrency;
+    const description =
+      item.loggedDescription?.trim() ||
+      item.manualOverride?.description?.trim() ||
+      item.previewSummary?.replace(/\s*\(duplicate skipped\)\s*$/i, '').trim() ||
+      item.text?.trim() ||
+      'Expense';
+    const type: TransactionType = item.loggedType ?? item.manualOverride?.type ?? 'expense';
+    const accountHint = item.loggedAccountName ?? item.manualOverride?.accountHint ?? item.accountHint;
+
+    const values: CaptureManualValues = {
+      amount: Math.round(amount * 100) / 100,
+      currency,
+      description,
+      type,
+      accountHint,
+    };
+
+    clearInFlight(item.id);
+    await updateOutboxItem(item.id, {
+      status: 'pending',
+      wasDuplicate: false,
+      forceLog: true,
+      syncedTransactionId: undefined,
+      manualOverride: values,
+      previewSummary: `${description} (${formatCurrency(values.amount, currency)})`,
+    });
+    await refreshItems();
+
+    if (connStateRef.current === 'connected') {
+      void flushPending();
+      toast.success('Logging anyway on desktop…');
+    } else {
+      toast.success('Queued to log anyway — open Quick Capture while desktop is open to sync');
+    }
+  }, [baseCurrency, clearInFlight, flushPending, openEditModal, refreshItems]);
   const hasBalanceData = typeof metadata?.visibleTotalInBase === 'number' || visibleAccounts.some(a => typeof a.balance === 'number');
   const visibleTotalInBase = useMemo(() => {
     if (typeof metadata?.visibleTotalInBase === 'number') {
@@ -1407,9 +1454,37 @@ export function MobileCaptureView({
         {/* Recent Captures */}
         <section className="space-y-2 pt-1">
           <div className="flex items-center justify-between px-0.5">
-            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Recent {items.length > 0 ? `(${items.length})` : ''}
-            </h2>
+            <div className="flex items-center gap-1.5">
+              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Recent {items.length > 0 ? `(${items.length})` : ''}
+              </h2>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    className="h-5 w-5 rounded-full inline-flex items-center justify-center text-muted-foreground/80 hover:text-foreground hover:bg-muted/70 transition-colors"
+                    aria-label="How duplicate detection works"
+                    title="How duplicate detection works"
+                  >
+                    <Info className="h-3.5 w-3.5" />
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent align="start" side="top" sideOffset={6} className="w-72 p-3 rounded-xl text-xs space-y-2">
+                  <p className="font-semibold text-foreground">How duplicates are detected</p>
+                  <p className="text-muted-foreground leading-relaxed">
+                    Desktop automatically skips a capture if it matches an existing logged transaction:
+                  </p>
+                  <ul className="list-disc pl-4 space-y-1 text-muted-foreground leading-snug">
+                    <li>Exact same photo, file, or capture sent twice.</li>
+                    <li>Same day, same amount &amp; currency, and matching merchant name.</li>
+                    <li>Same amount &amp; currency within 15 minutes across channels (e.g. Apple Pay + receipt photo).</li>
+                  </ul>
+                  <p className="text-muted-foreground leading-relaxed pt-0.5">
+                    If a real repeat purchase was skipped, tap <strong className="text-foreground font-medium">Log anyway</strong> next to the pencil icon.
+                  </p>
+                </PopoverContent>
+              </Popover>
+            </div>
             {syncedCount > 0 && (
               <button
                 type="button"
@@ -1453,7 +1528,9 @@ export function MobileCaptureView({
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                      {item.status === 'synced' ? (
+                      {item.status === 'synced' && item.wasDuplicate ? (
+                        <AlertCircle className="h-4 w-4 text-amber-500 shrink-0" />
+                      ) : item.status === 'synced' ? (
                         <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
                       ) : item.status === 'failed' ? (
                         <AlertCircle className="h-4 w-4 text-destructive shrink-0" />
@@ -1494,6 +1571,17 @@ export function MobileCaptureView({
                     </div>
 
                     <div className="flex items-center gap-0.5 shrink-0">
+                      {item.status === 'synced' && item.wasDuplicate && (
+                        <button
+                          type="button"
+                          onClick={() => void handleForceLogDuplicate(item)}
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium bg-amber-500/12 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 border border-amber-500/25 transition-colors mr-0.5"
+                          title="Bypass duplicate check and log this transaction on desktop"
+                        >
+                          <Plus className="h-3 w-3" />
+                          <span>Log anyway</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => openEditModal(item)}

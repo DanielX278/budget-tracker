@@ -293,7 +293,7 @@ export async function startDesktopPeerHost(options: DesktopPeerHostOptions): Pro
 
         if (msg.type === 'capture' && msg.item?.id) {
           void (async () => {
-            if (hasProcessedCapture(msg.item.id)) {
+            if (!msg.item.forceLog && hasProcessedCapture(msg.item.id)) {
               conn.send({ type: 'ack', id: msg.item.id, status: 'duplicate' } satisfies SyncWireMessage);
               return;
             }

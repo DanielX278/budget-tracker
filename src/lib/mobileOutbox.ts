@@ -37,6 +37,7 @@ export interface PhoneCaptureItem {
   loggedAccountName?: string;
   usedOcrFallback?: boolean;
   wasDuplicate?: boolean;
+  forceLog?: boolean;
   failureReason?: string;
   // Explicit user-edited values (used before sync, after failed OCR, or when editing a synced item)
   manualOverride?: CaptureManualValues;
@@ -198,7 +199,7 @@ export async function markOutboxItemSynced(
     imageBase64: undefined,
     fileBase64: undefined,
     previewSummary: details.summary || target.previewSummary,
-    syncedTransactionId: details.transactionId ?? target.syncedTransactionId,
+    syncedTransactionId: details.wasDuplicate ? undefined : (details.transactionId ?? target.syncedTransactionId),
     loggedAmount: details.amount ?? target.loggedAmount,
     loggedCurrency: details.currency ?? target.loggedCurrency,
     loggedDescription: details.description ?? target.loggedDescription,
@@ -206,6 +207,7 @@ export async function markOutboxItemSynced(
     loggedAccountName: details.accountName ?? target.loggedAccountName,
     usedOcrFallback: details.usedOcrFallback ?? target.usedOcrFallback,
     wasDuplicate: details.wasDuplicate ?? false,
+    forceLog: undefined,
     failureReason: undefined,
     pendingPatch: undefined,
     manualOverride: undefined,
