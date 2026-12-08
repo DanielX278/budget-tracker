@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, ChevronDown, RefreshCw } from 'lucide-react';
+import { ArrowRight, ChevronDown, ExternalLink, RefreshCw } from 'lucide-react';
 import { useData } from '@/contexts/DataContext';
 import { CATEGORIES } from '@/lib/categorizer';
 import { fetchTodoistInbox } from '@/lib/todoistInboxSync';
@@ -134,9 +134,20 @@ export function SyncSettingsTab({
         {todoistOpen && (
           <div className="rounded-2xl bg-muted/40 p-5 sm:p-6 space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="settings-todoist-token" className="text-sm font-medium">
-                Todoist API Token
-              </Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="settings-todoist-token" className="text-sm font-medium">
+                  Todoist API Token
+                </Label>
+                <a
+                  href="https://app.todoist.com/app/settings/integrations/developer"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 dark:text-sky-300 hover:underline underline-offset-4"
+                >
+                  Get token in Todoist
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
               <Input
                 id="settings-todoist-token"
                 type="password"
@@ -149,15 +160,26 @@ export function SyncSettingsTab({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="settings-todoist-inbox" className="text-sm font-medium">
-                  Sync Inbox Project ID
-                </Label>
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="settings-todoist-inbox" className="text-sm font-medium">
+                    Sync Inbox Project ID
+                  </Label>
+                  <a
+                    href="https://app.todoist.com/app/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 dark:text-sky-300 hover:underline underline-offset-4"
+                  >
+                    Open Todoist
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
                 <div className="flex gap-2">
                   <Input
                     id="settings-todoist-inbox"
                     value={form.todoistInboxId}
                     onChange={(e) => onUpdateField('todoistInboxId', e.target.value)}
-                    placeholder="e.g. 23000679"
+                    placeholder="e.g. 6CrfcRgwQ9HHVXj8"
                     className="h-10 bg-background flex-1"
                   />
                   <Button
@@ -170,6 +192,9 @@ export function SyncSettingsTab({
                     Sync
                   </Button>
                 </div>
+                <p className="text-xs text-muted-foreground">
+                  Open your project in Todoist Web and copy the ID at the end of its URL.
+                </p>
               </div>
 
               <div className="space-y-2">

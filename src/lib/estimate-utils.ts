@@ -1,6 +1,6 @@
 import type { Currency, Project, ProjectItem } from '@/lib/types';
 import { convertCurrency, formatCurrency, getBaseCurrency } from '@/lib/currency-service';
-import { sortProjectItemsDesc } from '@/lib/utils';
+import { sortProjectItemsAsc, sortProjectItemsDesc } from '@/lib/utils';
 
 export interface AbsorbedOverdraftEntry {
   estimateId: string;
@@ -248,4 +248,74 @@ export function getProjectEmergencyAmount(
 
   const projectTotal = totalExpenses - totalRevenues;
   return Math.max(0, projectTotal) * (pct / 100);
+}
+
+export interface ProjectUnpaidEntry {
+  item: ProjectItem;
+  amount: number;
+  amountInBase: number;
+  parentEstimateName?: string;
+}
+
+export interface ProjectUnpaidSummary {
+  totalActiveCount: number;
+  unpaidEntries: ProjectUnpaidEntry[];
+  /** Positive = net incoming revenue, negative = net outgoing expense/investment */
+  netUnpaidInBase: number;
+}
+
+/**
+ * Summarizes unpaid non-estimate items (standalone items and estimate sub-items)
+ * for a single project, excluding estimate budget envelopes, item-level ignored
+ * entries, and sub-items of ignored estimates.
+ */
+export function getProjectUnpaidSummary(
+  projectId: string,
+  allProjectItems: ProjectItem[],
+  baseCurrency: Currency = getBaseCurrency(),
+): ProjectUnpaidSummary {
+  const projectOnly = allProjectItems.filter(i => i.projectId === projectId);
+  const ignoredEstimateIds = new Set(
+    projectOnly.filter(i => i.isEstimate && i.ignored).map(i => i.id),
+  );
+  const estimateById = new Map(
+    projectOnly.filter(i => i.isEstimate).map(i => [i.id, i]),
+  );
+
+  const activeItems = projectOnly.filter(
+    i => !i.isEstimate && !i.ignored && !(i.parentEstimateId && ignoredEstimateIds.has(i.parentEstimateId)),
+  );
+
+  const rawEntries: ProjectUnpaidEntry[] = [];
+  for (const item of activeItems) {
+    if (!item.paid) {
+      rawEntries.push({
+        item,
+        amount: item.amount,
+        amountInBase: convertCurrency(item.amount, item.currency, baseCurrency),
+        parentEstimateName: item.parentEstimateId
+          ? estimateById.get(item.parentEstimateId)?.description
+          : undefined,
+      });
+    }
+  }
+
+  const sortedItems = sortProjectItemsAsc(rawEntries.map(e => e.item));
+  const entryById = new Map(rawEntries.map(e => [e.item.id, e]));
+  const unpaidEntries = sortedItems.map(i => entryById.get(i.id)!);
+
+  let netUnpaidInBase = 0;
+  for (const entry of unpaidEntries) {
+    if (entry.item.type === 'revenue') {
+      netUnpaidInBase += entry.amountInBase;
+    } else if (entry.item.type !== 'transfer') {
+      netUnpaidInBase -= entry.amountInBase;
+    }
+  }
+
+  return {
+    totalActiveCount: activeItems.length,
+    unpaidEntries,
+    netUnpaidInBase,
+  };
 }

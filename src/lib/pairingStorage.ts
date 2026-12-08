@@ -24,6 +24,9 @@ export interface DesktopSyncMetadata {
   baseCurrency: Currency;
   visibleTotalInBase?: number;
   updatedAt?: string;
+  /** Optional Todoist credentials synced over the paired P2P channel so phone downloads are pre-filled. */
+  todoistToken?: string;
+  todoistInboxId?: string;
 }
 
 const MOBILE_PAIRING_KEY = 'budgetTracker_mobilePairing';

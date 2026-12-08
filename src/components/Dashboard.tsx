@@ -7,7 +7,7 @@ import {
 import { useProjection } from '@/hooks/useProjection';
 import { useData } from '@/contexts/DataContext';
 import { formatCurrency, convertCurrency } from '@/lib/currency-service';
-import { getEstimateBudgetCalculations, getProjectEmergencyAmount } from '@/lib/estimate-utils';
+import { getEstimateBudgetCalculations, getProjectEmergencyAmount, getProjectUnpaidSummary } from '@/lib/estimate-utils';
 import {
   countUnfulfilledRecurringOccurrences,
   getEstimateDailyRate,
@@ -79,7 +79,7 @@ export function Dashboard() {
     projectCategoriesEnabled,
     transactions, updateTransaction, updateTransactionsBatch, deleteTransaction,
     recurringTransactions,
-    baseCurrency,
+    baseCurrency, ratesVersion,
     projectionMonths: selectedMonths, setProjectionMonths: handleMonthsChange,
     projectionDate: selectedDate, setProjectionDate,
   } = useData();
@@ -179,6 +179,26 @@ export function Dashboard() {
       return next;
     });
   }, []);
+
+  // Expanded preview state for Active Projects card
+  const [openProjects, setOpenProjects] = useState<Set<string>>(new Set());
+  const toggleProjectPreview = useCallback((projectId: string) => {
+    setOpenProjects(prev => {
+      const next = new Set(prev);
+      if (next.has(projectId)) next.delete(projectId); else next.add(projectId);
+      return next;
+    });
+  }, []);
+
+  const activeProjectsSummary = useMemo(() => {
+    void ratesVersion;
+    return projects
+      .filter(p => !p.archived && !p.name.toLowerCase().includes('wishlist'))
+      .map(project => ({
+        project,
+        summary: getProjectUnpaidSummary(project.id, projectItems, baseCurrency),
+      }));
+  }, [projects, projectItems, baseCurrency, ratesVersion]);
 
   const handleDateChange = useCallback((dateStr: string) => {
     setProjectionDate(dateStr || null);
@@ -1388,24 +1408,168 @@ export function Dashboard() {
             <CardTitle className="text-base flex items-center gap-2">
               <FolderOpen className="h-4 w-4" /> Active Projects
             </CardTitle>
+            {activeProjectsSummary.length > 0 && (
+              <CardDescription>
+                {activeProjectsSummary.length} active project{activeProjectsSummary.length !== 1 ? 's' : ''}
+              </CardDescription>
+            )}
           </CardHeader>
           <CardContent className="space-y-2">
-            {projects
-              .filter(p => !p.archived && !p.name.toLowerCase().includes('wishlist'))
-              .map(project => {
-              const items = projectItems.filter(i => i.projectId === project.id);
-              const unpaid = items.filter(i => !i.paid).length;
+            {activeProjectsSummary.map(({ project, summary }) => {
+              const { totalActiveCount, unpaidEntries, netUnpaidInBase } = summary;
+              const unpaidCount = unpaidEntries.length;
+              const isOpen = unpaidCount > 0 && openProjects.has(project.id);
+              const previewNames = unpaidEntries.slice(0, 3).map(e => e.item.description).join(', ');
+              const extraCount = Math.max(0, unpaidCount - 3);
+              const netToneClass =
+                netUnpaidInBase > 0.005
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : netUnpaidInBase < -0.005
+                    ? 'text-red-600 dark:text-red-400'
+                    : 'text-muted-foreground';
+              const netPrefix =
+                netUnpaidInBase > 0.005 ? '+' : netUnpaidInBase < -0.005 ? '-' : '';
+
+              if (unpaidCount === 0) {
+                return (
+                  <div
+                    key={project.id}
+                    className={cn(
+                      'rounded-lg border border-border/50 px-3 py-2 flex justify-between items-center gap-2',
+                      project.ignored && 'opacity-50',
+                    )}
+                  >
+                    <span className="text-sm font-medium inline-flex items-center gap-1.5 min-w-0">
+                      {project.ignored && <EyeOff className="h-3.5 w-3.5 text-muted-foreground shrink-0" />}
+                      <span className="truncate">{project.name}</span>
+                    </span>
+                    <Badge variant="outline" className="text-muted-foreground tabular-nums">
+                      0/{totalActiveCount} unpaid
+                    </Badge>
+                  </div>
+                );
+              }
+
               return (
-                <div key={project.id} className={`flex justify-between items-center py-1 ${project.ignored ? 'opacity-50' : ''}`}>
-                  <span className="text-sm inline-flex items-center gap-1.5">
-                    {project.ignored && <EyeOff className="h-3.5 w-3.5 text-muted-foreground shrink-0" />}
-                    {project.name}
-                  </span>
-                  <Badge variant="outline">{unpaid}/{items.length} unpaid</Badge>
+                <div
+                  key={project.id}
+                  className={cn(
+                    'rounded-lg border border-border/60 overflow-hidden',
+                    project.ignored && 'opacity-50',
+                  )}
+                >
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    className="w-full px-3 py-2 text-left hover:bg-muted/40 transition-colors cursor-pointer space-y-1"
+                    onClick={() => toggleProjectPreview(project.id)}
+                  >
+                    <div className="flex justify-between items-center gap-2">
+                      <span className="text-sm font-medium inline-flex items-center gap-1.5 min-w-0">
+                        {project.ignored && <EyeOff className="h-3.5 w-3.5 text-muted-foreground shrink-0" />}
+                        <span className="truncate">{project.name}</span>
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <Badge variant="outline" className="tabular-nums">
+                          {unpaidCount}/{totalActiveCount} unpaid
+                        </Badge>
+                        <ChevronDown
+                          className={cn(
+                            'h-4 w-4 text-muted-foreground transition-transform shrink-0',
+                            isOpen && 'rotate-180',
+                          )}
+                        />
+                      </div>
+                    </div>
+                    {!isOpen && (
+                      <div className="flex justify-between items-center gap-3 text-xs">
+                        <span className="text-muted-foreground truncate min-w-0">
+                          {previewNames}
+                          {extraCount > 0 && ` +${extraCount} more`}
+                        </span>
+                        <span className={cn('font-medium tabular-nums shrink-0', netToneClass)}>
+                          {netPrefix}{formatCurrency(Math.abs(netUnpaidInBase), baseCurrency)}
+                        </span>
+                      </div>
+                    )}
+                  </button>
+                  {isOpen && (
+                    <div className="border-t border-border/60 bg-muted/20 px-3 py-2 space-y-2">
+                      <div className="flex justify-between items-center text-[11px] text-muted-foreground pb-1 border-b border-border/40">
+                        <span>{unpaidCount} unpaid item{unpaidCount !== 1 ? 's' : ''}</span>
+                        <span className={cn('font-medium tabular-nums', netToneClass)}>
+                          {netPrefix}{formatCurrency(Math.abs(netUnpaidInBase), baseCurrency)}
+                        </span>
+                      </div>
+                      <div className="max-h-60 overflow-y-auto space-y-1.5 pr-0.5">
+                        {unpaidEntries.map(entry => {
+                          const { item, amount, parentEstimateName } = entry;
+                          const itemColor =
+                            item.type === 'revenue'
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : item.type === 'investment'
+                                ? 'text-amber-600 dark:text-amber-400'
+                                : 'text-red-600 dark:text-red-400';
+                          const itemPrefix = item.type === 'revenue' ? '+' : '-';
+
+                          return (
+                            <div
+                              key={item.id}
+                              className={cn(
+                                'flex items-center justify-between gap-2 rounded-md px-1.5 py-1 transition-colors',
+                                getExpenseRowStatusClasses({
+                                  paid: item.paid,
+                                  date: item.date,
+                                  ignored: item.ignored,
+                                  justSettled: settledIds.has(item.id),
+                                }),
+                              )}
+                            >
+                              <div className="flex items-center gap-2 min-w-0 flex-1">
+                                <PaidStatusToggle
+                                  paid={item.paid}
+                                  date={item.date}
+                                  ignored={item.ignored}
+                                  size="sm"
+                                  onToggle={() => {
+                                    triggerIfSettling(item.id, item.paid);
+                                    toggleProjectItemPaid(item.id);
+                                  }}
+                                />
+                                <div className="flex flex-col min-w-0 flex-1">
+                                  <div className="flex items-baseline gap-1 min-w-0 text-xs">
+                                    {parentEstimateName && (
+                                      <span className="text-muted-foreground truncate max-w-[40%] shrink-0">
+                                        {parentEstimateName} ·
+                                      </span>
+                                    )}
+                                    <ExpenseDescription
+                                      description={item.description}
+                                      originalDescription={item.originalDescription}
+                                      paid={item.paid}
+                                      ignored={item.ignored}
+                                    />
+                                  </div>
+                                  {item.date && (
+                                    <span className="text-[11px] text-muted-foreground truncate">
+                                      Expected: {formatDisplayDate(item.date)}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <span className={cn('text-xs font-medium tabular-nums whitespace-nowrap', itemColor)}>
+                                {itemPrefix}{formatCurrency(amount, item.currency)}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })}
-            {projects.filter(p => !p.archived && !p.name.toLowerCase().includes('wishlist')).length === 0 && (
+            {activeProjectsSummary.length === 0 && (
               <p className="text-sm text-muted-foreground">No active projects</p>
             )}
           </CardContent>

@@ -13,7 +13,7 @@ import {
   type InfoTopicId,
 } from './infoTypes';
 import { InfoHub } from './InfoHub';
-import { SetupRecipeDialog, type SetupRecipeId } from './SetupRecipeDialog';
+import { SetupRecipeDialog, type SetupRecipeRequest } from './SetupRecipeDialog';
 import { GettingStartedPage } from './pages/GettingStartedPage';
 import { PhoneSyncPage } from './pages/PhoneSyncPage';
 import { ReceiptsEmailPage } from './pages/ReceiptsEmailPage';
@@ -43,7 +43,7 @@ export function InfoArea(props: InfoAreaProps) {
   const [prevInitialPage, setPrevInitialPage] = useState<InfoPageId>(initialPage);
   const [activePage, setActivePage] = useState<InfoPageId>(initialPage);
   const [pendingAnchor, setPendingAnchor] = useState<string | null>(null);
-  const [activeRecipe, setActiveRecipe] = useState<SetupRecipeId | null>(null);
+  const [activeRecipe, setActiveRecipe] = useState<SetupRecipeRequest | null>(null);
   const [persisted, setPersisted] = useState<boolean | null>(null);
 
   if (initialPage !== prevInitialPage) {
@@ -251,6 +251,7 @@ export function InfoArea(props: InfoAreaProps) {
           <PhoneSyncPage
             onNavigate={navigate}
             onOpenRecipe={setActiveRecipe}
+            onOpenSettings={onOpenSettings}
             phoneSyncState={phoneSyncState}
             connectedPhones={connectedPhones}
             onPairingRegenerated={onPairingRegenerated}
@@ -260,7 +261,7 @@ export function InfoArea(props: InfoAreaProps) {
         {activePage === 'receipts-email' && (
           <ReceiptsEmailPage
             onNavigate={navigate}
-            onOpenRecipe={setActiveRecipe}
+            onOpenRecipe={(id) => setActiveRecipe({ id })}
           />
         )}
         {activePage === 'categorization-ai' && (
@@ -324,7 +325,7 @@ export function InfoArea(props: InfoAreaProps) {
 
       {/* On-Demand Technical Setup Dialog */}
       <SetupRecipeDialog
-        recipe={activeRecipe}
+        request={activeRecipe}
         onOpenChange={(open) => {
           if (!open) setActiveRecipe(null);
         }}

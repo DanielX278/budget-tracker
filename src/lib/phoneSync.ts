@@ -817,10 +817,21 @@ export function buildDesktopMetadata(
       ? Math.round(currentCashInBase * 100) / 100
       : accountsTotalInBase;
 
+  const todoistToken =
+    typeof localStorage !== 'undefined'
+      ? localStorage.getItem('budgetTracker_todoistToken')?.trim() || undefined
+      : undefined;
+  const todoistInboxId =
+    typeof localStorage !== 'undefined'
+      ? localStorage.getItem('budgetTracker_todoistInboxId')?.trim() || undefined
+      : undefined;
+
   return {
     accounts: summaries,
     baseCurrency,
     visibleTotalInBase,
     updatedAt: new Date().toISOString(),
+    ...(todoistToken ? { todoistToken } : {}),
+    ...(todoistInboxId ? { todoistInboxId } : {}),
   };
 }

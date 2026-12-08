@@ -121,6 +121,7 @@ import { computeProjectNettingFactors } from '../src/lib/analytics/projectNettin
 import {
   getEstimateBudgetCalculations,
   getProjectEmergencyAmount,
+  getProjectUnpaidSummary,
 } from '../src/lib/estimate-utils.ts';
 
 test('evaluateMathExpression evaluates arithmetic safely without eval', () => {
@@ -2990,4 +2991,45 @@ test('autoImportPhoneCapture with forceLog bypasses duplicate detection', async 
   );
   assert.equal(forced.status, 'imported');
   assert.equal(added.length, 2);
+});
+
+test('getProjectUnpaidSummary previews unpaid standalone items and sub-items while excluding estimate budgets and ignored entries', () => {
+  const items: ProjectItem[] = [
+    // Standalone paid (not unpaid, counts in totalActiveCount)
+    { id: 'i-paid', projectId: 'p1', description: 'Flight', amount: 600, currency: 'CHF', type: 'expense', paid: true, date: '2026-12-01' },
+    // Standalone unpaid expense (dated later)
+    { id: 'i-hotel', projectId: 'p1', description: 'Hotel', amount: 400, currency: 'CHF', type: 'expense', paid: false, date: '2026-12-15' },
+    // Standalone unpaid revenue (dated sooner)
+    { id: 'i-refund', projectId: 'p1', description: 'Friend Split', amount: 150, currency: 'CHF', type: 'revenue', paid: false, date: '2026-12-10' },
+    // Ignored unpaid standalone item (excluded completely)
+    { id: 'i-ignored', projectId: 'p1', description: 'Optional Tour', amount: 90, currency: 'CHF', type: 'expense', paid: false, ignored: true },
+    // Open estimate budget (not counted as an item) with 1 paid sub-item and 1 unpaid sub-item
+    { id: 'est-food', projectId: 'p1', description: 'Food', amount: 300, currency: 'CHF', type: 'expense', paid: false, isEstimate: true },
+    { id: 'sub-dinner', projectId: 'p1', parentEstimateId: 'est-food', description: 'Dinner', amount: 100, currency: 'CHF', type: 'expense', paid: true },
+    { id: 'sub-booking', projectId: 'p1', parentEstimateId: 'est-food', description: 'Sushi Reservation', amount: 50, currency: 'CHF', type: 'expense', paid: false, date: '2026-12-12' },
+    // Closed estimate budget (not counted)
+    { id: 'est-closed', projectId: 'p1', description: 'Activities', amount: 200, currency: 'CHF', type: 'expense', paid: false, isEstimate: true, closed: true },
+    // Ignored estimate and its unpaid sub-item (both excluded)
+    { id: 'est-ignored', projectId: 'p1', description: 'Backup', amount: 100, currency: 'CHF', type: 'expense', paid: false, isEstimate: true, ignored: true },
+    { id: 'sub-ignored-parent', projectId: 'p1', parentEstimateId: 'est-ignored', description: 'Backup item', amount: 40, currency: 'CHF', type: 'expense', paid: false },
+    // Different project item (excluded)
+    { id: 'other-proj', projectId: 'p2', description: 'Other', amount: 50, currency: 'CHF', type: 'expense', paid: false },
+  ];
+
+  const summary = getProjectUnpaidSummary('p1', items, 'CHF');
+
+  // Active non-estimate items: i-paid, i-hotel, i-refund, sub-dinner, sub-booking = 5
+  assert.equal(summary.totalActiveCount, 5);
+
+  // Unpaid entries sorted soonest-first (excluding est-food and est-closed):
+  assert.deepEqual(
+    summary.unpaidEntries.map(e => e.item.id),
+    ['i-refund', 'sub-booking', 'i-hotel'],
+  );
+
+  const subEntry = summary.unpaidEntries.find(e => e.item.id === 'sub-booking')!;
+  assert.equal(subEntry.parentEstimateName, 'Food');
+
+  // Net unpaid = +150 (refund) - 50 (sub-booking) - 400 (hotel) = -300
+  assert.equal(summary.netUnpaidInBase, -300);
 });

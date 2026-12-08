@@ -26,10 +26,12 @@ import {
   AlertCircle,
   Info,
   Plus,
+  Settings,
 } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { MobileSetupFilesModal } from '@/components/MobileSetupFilesModal';
 import {
   listOutboxItems,
   enqueueOutboxItem,
@@ -139,6 +141,7 @@ export function MobileCaptureView({
   // Balances are hidden/masked by default for privacy in public
   const [balancesVisible, setBalancesVisible] = useState(false);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const [setupFilesOpen, setSetupFilesOpen] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
 
   // Hybrid voice recording state
@@ -1065,35 +1068,47 @@ export function MobileCaptureView({
             <span className="text-sm font-semibold tracking-tight truncate">Quick Capture</span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => clientRef.current?.reconnectNow()}
-            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium border transition-colors ${
-              connState === 'connected'
-                ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25'
-                : connState === 'connecting'
-                  ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/25'
-                  : 'bg-muted/70 text-muted-foreground border-border'
-            }`}
-            title="Tap to reconnect"
-          >
-            {connState === 'connected' ? (
-              <>
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                <span>Live</span>
-              </>
-            ) : connState === 'connecting' ? (
-              <>
-                <RefreshCw className="h-3 w-3 animate-spin" />
-                <span>Connecting</span>
-              </>
-            ) : (
-              <>
-                <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground/60" />
-                <span>Offline</span>
-              </>
-            )}
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => clientRef.current?.reconnectNow()}
+              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium border transition-colors ${
+                connState === 'connected'
+                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25'
+                  : connState === 'connecting'
+                    ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/25'
+                    : 'bg-muted/70 text-muted-foreground border-border'
+              }`}
+              title="Tap to reconnect"
+            >
+              {connState === 'connected' ? (
+                <>
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  <span>Live</span>
+                </>
+              ) : connState === 'connecting' ? (
+                <>
+                  <RefreshCw className="h-3 w-3 animate-spin" />
+                  <span>Connecting</span>
+                </>
+              ) : (
+                <>
+                  <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground/60" />
+                  <span>Offline</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSetupFilesOpen(true)}
+              className="h-7 w-7 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors"
+              aria-label="Setup files and automation downloads"
+              title="Setup files & automation downloads"
+            >
+              <Settings className="h-4 w-4" />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -1772,6 +1787,12 @@ export function MobileCaptureView({
           </div>
         </div>
       )}
+
+      <MobileSetupFilesModal
+        open={setupFilesOpen}
+        onClose={() => setSetupFilesOpen(false)}
+        metadata={metadata}
+      />
 
       {/* Subtle Footer */}
       <footer className="border-t border-border/60 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] mt-auto">

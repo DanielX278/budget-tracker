@@ -287,6 +287,21 @@ export function buildIosFolderSiriTemplate(): string {
 }
 
 /**
+ * JSON payload for a Siri Shortcut ("Hey Siri, log expense") posting to Todoist.
+ */
+export function buildIosTodoistSiriPayloadTemplate(projectId: string): string {
+  const cleanId = projectId.trim() || 'YOUR_SYNC_INBOX_PROJECT_ID';
+  return JSON.stringify(
+    {
+      project_id: cleanId,
+      content: '{"source_os": "ios", "source": "siri", "text": "[Provided Input]", "date": "[Current Date ISO]"}',
+    },
+    null,
+    2,
+  );
+}
+
+/**
  * JSON payload for Apple Shortcuts iOS 17+ Email automation -> "Save File"
  * into `BudgetTracker/inbox/email-[Current Date].json`.
  */
