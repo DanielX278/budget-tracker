@@ -1,6 +1,17 @@
-import type { Currency, Project, ProjectItem } from '@/lib/types';
+import type { Currency, Project, ProjectItem, RecurringTransaction, Transaction } from '@/lib/types';
 import { convertCurrency, formatCurrency, getBaseCurrency } from '@/lib/currency-service';
 import { sortProjectItemsAsc, sortProjectItemsDesc } from '@/lib/utils';
+import {
+  getProjectRecurringSummary,
+  getRecurringGroupedProjectItemIds,
+  type ProjectRecurringSummary,
+} from '@/lib/project-recurring';
+
+export interface EstimateRecurringContext {
+  project?: Pick<Project, 'id' | 'endDate'>;
+  recurringTransactions: RecurringTransaction[];
+  transactions: Transaction[];
+}
 
 export interface AbsorbedOverdraftEntry {
   estimateId: string;
@@ -16,6 +27,8 @@ export interface EstimateBudgetCalculation {
   activeSubItems: ProjectItem[];
   subItemsCount: number;
   activeSubItemsCount: number;
+  nestedRecurringSummaries: ProjectRecurringSummary[];
+  activeNestedRecurringCount: number;
   originalAmount: number;
   originalAmountCHF: number;
   subItemsSum: number;
@@ -48,10 +61,46 @@ export function getEstimateBudgetCalculations(
   estimateItem: ProjectItem,
   allProjectItems: ProjectItem[],
   baseCurrency: Currency = getBaseCurrency(),
+  recurringContext?: EstimateRecurringContext,
 ): EstimateBudgetCalculation {
-  // All sub-items (including hidden) sorted newest-first so latest entries appear at the top
+  const nestedRecurringRules = recurringContext
+    ? recurringContext.recurringTransactions.filter(
+        rt =>
+          !rt.isEstimate &&
+          rt.projectId === estimateItem.projectId &&
+          rt.estimateBudgetId === estimateItem.id,
+      )
+    : [];
+
+  const groupedRecurringItemIds =
+    recurringContext && nestedRecurringRules.length > 0
+      ? getRecurringGroupedProjectItemIds(
+          estimateItem.projectId,
+          allProjectItems,
+          recurringContext.transactions,
+          nestedRecurringRules,
+        )
+      : new Set<string>();
+
+  const nestedRecurringSummaries: ProjectRecurringSummary[] = recurringContext
+    ? nestedRecurringRules.map(rt =>
+        getProjectRecurringSummary(
+          rt,
+          recurringContext.project,
+          allProjectItems,
+          recurringContext.transactions,
+          baseCurrency,
+        ),
+      )
+    : [];
+
+  const activeNestedRecurring = nestedRecurringSummaries.filter(s => !s.rt.ignored);
+
+  // All non-grouped sub-items (including hidden) sorted newest-first so latest entries appear at the top
   const subItems = sortProjectItemsDesc(
-    allProjectItems.filter(i => i.parentEstimateId === estimateItem.id),
+    allProjectItems.filter(
+      i => i.parentEstimateId === estimateItem.id && !groupedRecurringItemIds.has(i.id),
+    ),
   );
 
   // Hidden sub-items stop being counted in the budget
@@ -85,6 +134,25 @@ export function getEstimateBudgetCalculations(
     }
   }
 
+  // Roll up nested recurring rules (paid + bounded remaining) into the estimate budget
+  for (const summary of activeNestedRecurring) {
+    const paidInEstCur =
+      summary.rt.currency === estimateItem.currency
+        ? summary.paidAmountInRuleCur
+        : convertCurrency(summary.paidAmountBase, baseCurrency, estimateItem.currency);
+    const remainingInEstCur =
+      summary.rt.currency === estimateItem.currency
+        ? summary.remainingAmountInRuleCur
+        : convertCurrency(summary.remainingAmountBase, baseCurrency, estimateItem.currency);
+
+    paidSubItemsSum += paidInEstCur;
+    paidSubItemsSumCHF += summary.paidAmountBase;
+    unpaidSubItemsSum += remainingInEstCur;
+    unpaidSubItemsSumCHF += summary.remainingAmountBase;
+    subItemsSum += paidInEstCur + remainingInEstCur;
+    subItemsSumCHF += summary.paidAmountBase + summary.remainingAmountBase;
+  }
+
   // If this is an active Emergency buffer, absorb overdrafts from eligible sibling expense estimates
   const absorbedOverdrafts: AbsorbedOverdraftEntry[] = [];
   let absorbedOverdraftSum = 0;
@@ -104,7 +172,7 @@ export function getEstimateBudgetCalculations(
     );
 
     for (const sib of siblingEstimates) {
-      const sibCalc = getEstimateBudgetCalculations(sib, allProjectItems, baseCurrency);
+      const sibCalc = getEstimateBudgetCalculations(sib, allProjectItems, baseCurrency, recurringContext);
       if (sibCalc.overdraftAmountCHF > 0) {
         const overdraftInEmergencyCur =
           sib.currency === estimateItem.currency
@@ -161,7 +229,9 @@ export function getEstimateBudgetCalculations(
 
   // Breakdown formula text for active sub-items: e.g. "10 + 15 = EUR 25.00"
   let breakdownFormula = '';
-  if (activeSubItems.length === 1) {
+  if (activeNestedRecurring.length > 0) {
+    breakdownFormula = formatCurrency(subItemsSum, estimateItem.currency);
+  } else if (activeSubItems.length === 1) {
     breakdownFormula = formatCurrency(activeSubItems[0].amount, activeSubItems[0].currency);
   } else if (activeSubItems.length > 1) {
     const parts = activeSubItems.slice(0, 5).map(s => String(Math.round(s.amount * 100) / 100));
@@ -176,6 +246,8 @@ export function getEstimateBudgetCalculations(
     activeSubItems,
     subItemsCount: subItems.length,
     activeSubItemsCount: activeSubItems.length,
+    nestedRecurringSummaries,
+    activeNestedRecurringCount: activeNestedRecurring.length,
     originalAmount,
     originalAmountCHF,
     subItemsSum,

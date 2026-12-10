@@ -430,7 +430,7 @@ function LinkRecurringDialogInner({
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <Label htmlFor="lr-new-amount">Amount</Label>
                 <MathInput
                   id="lr-new-amount"
@@ -439,7 +439,7 @@ function LinkRecurringDialogInner({
                   placeholder="0.00"
                 />
               </div>
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <Label htmlFor="lr-new-currency">Currency</Label>
                 <Select value={newCurrency} onValueChange={(v) => setNewCurrency(v as Currency)}>
                   <SelectTrigger id="lr-new-currency"><SelectValue /></SelectTrigger>
@@ -453,7 +453,7 @@ function LinkRecurringDialogInner({
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <Label htmlFor="lr-new-freq">Frequency</Label>
                 <Select value={newFrequency} onValueChange={(v) => setNewFrequency(v as RecurrenceFrequency)}>
                   <SelectTrigger id="lr-new-freq"><SelectValue /></SelectTrigger>
@@ -465,7 +465,7 @@ function LinkRecurringDialogInner({
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <Label htmlFor="lr-new-type">Type</Label>
                 <Select value={newType} onValueChange={(v) => setNewType(v as TransactionType)}>
                   <SelectTrigger id="lr-new-type"><SelectValue /></SelectTrigger>

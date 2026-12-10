@@ -77,7 +77,7 @@ function MergeCurrencyConflictDialogInner({
             type="button"
             onClick={() => setChoice('incoming')}
             className={cn(
-              'text-left rounded-md border p-3 transition-colors space-y-1 cursor-pointer',
+              'min-w-0 text-left rounded-md border p-3 transition-colors space-y-1 cursor-pointer',
               choice === 'incoming'
                 ? 'border-primary bg-primary/10 ring-1 ring-primary'
                 : 'hover:bg-muted/50',
@@ -101,7 +101,7 @@ function MergeCurrencyConflictDialogInner({
             type="button"
             onClick={() => setChoice('matched')}
             className={cn(
-              'text-left rounded-md border p-3 transition-colors space-y-1 cursor-pointer',
+              'min-w-0 text-left rounded-md border p-3 transition-colors space-y-1 cursor-pointer',
               choice === 'matched'
                 ? 'border-primary bg-primary/10 ring-1 ring-primary'
                 : 'hover:bg-muted/50',

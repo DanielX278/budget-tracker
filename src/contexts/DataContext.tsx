@@ -836,13 +836,34 @@ export function DataProvider({ children }: { children: ReactNode }) {
       return t;
     });
 
+    const nextRecurring = recurringRef.current.map(rt => {
+      if (rt.projectId === id) {
+        updateRecurringTransactionRow({
+          id: rt.id, description: rt.description, amount: rt.amount,
+          currency: rt.currency, type: rt.type, frequency: rt.frequency,
+          startDate: rt.startDate, anchorDate: rt.anchorDate ?? null, endDate: rt.endDate ?? null,
+          category: rt.category ?? null, projectId: null, estimateBudgetId: null,
+          ignored: rt.ignored ? 1 : 0, accountId: rt.accountId ?? null,
+          toAccountId: rt.toAccountId ?? null,
+          matchAliases: serializeMatchAliases(rt.matchAliases),
+          variableAmount: rt.variableAmount ? 1 : 0,
+          isEstimate: rt.isEstimate ? 1 : 0,
+          ignoreDuringProjectDays: rt.ignoreDuringProjectDays ? 1 : 0,
+        });
+        return { ...rt, projectId: undefined, estimateBudgetId: undefined };
+      }
+      return rt;
+    });
+
     persistAndBroadcast();
     projectsRef.current = nextProjects;
     projectItemsRef.current = nextProjectItems;
     transactionsRef.current = nextTransactions;
+    recurringRef.current = nextRecurring;
     setProjects(nextProjects);
     setProjectItems(nextProjectItems);
     setTransactions(nextTransactions);
+    setRecurringTransactions(nextRecurring);
   }, [persistAndBroadcast]);
 
   // --- Project Items ---
@@ -951,6 +972,29 @@ export function DataProvider({ children }: { children: ReactNode }) {
         return t;
       });
       setTransactions(transactionsRef.current);
+
+      const hadEstimateRecurring = recurringRef.current.some(rt => rt.estimateBudgetId === id);
+      if (hadEstimateRecurring) {
+        recurringRef.current = recurringRef.current.map(rt => {
+          if (rt.estimateBudgetId === id) {
+            updateRecurringTransactionRow({
+              id: rt.id, description: rt.description, amount: rt.amount,
+              currency: rt.currency, type: rt.type, frequency: rt.frequency,
+              startDate: rt.startDate, anchorDate: rt.anchorDate ?? null, endDate: rt.endDate ?? null,
+              category: rt.category ?? null, projectId: rt.projectId ?? null, estimateBudgetId: null,
+              ignored: rt.ignored ? 1 : 0, accountId: rt.accountId ?? null,
+              toAccountId: rt.toAccountId ?? null,
+              matchAliases: serializeMatchAliases(rt.matchAliases),
+              variableAmount: rt.variableAmount ? 1 : 0,
+              isEstimate: rt.isEstimate ? 1 : 0,
+              ignoreDuringProjectDays: rt.ignoreDuringProjectDays ? 1 : 0,
+            });
+            return { ...rt, estimateBudgetId: undefined };
+          }
+          return rt;
+        });
+        setRecurringTransactions(recurringRef.current);
+      }
     }
 
     deleteProjectItemRow(id);

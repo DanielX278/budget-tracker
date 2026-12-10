@@ -3,11 +3,11 @@ import type { CSSProperties } from 'react';
 import {
   Plus, Pencil, Trash2, FolderOpen, Eye, EyeOff, Download, Loader2,
   Archive, ArchiveRestore, ChevronDown, Tag, Link2, Gift, Calendar, ShieldAlert,
-  ShieldOff, ArrowUpRight, Lock, CheckCircle2, RotateCcw, Calculator
+  ShieldOff, ArrowUpRight, Lock, CheckCircle2, RotateCcw, Calculator, Repeat, Unlink, Info
 } from 'lucide-react';
 import { useData } from '@/contexts/DataContext';
 import { formatCurrency, convertCurrency } from '@/lib/currency-service';
-import type { Project, ProjectItem, Currency, TransactionType } from '@/lib/types';
+import type { Project, ProjectItem, Currency, TransactionType, RecurrenceFrequency, RecurringTransaction, Transaction } from '@/lib/types';
 import { SUPPORTED_CURRENCIES, CURRENCY_NAMES } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -51,6 +51,19 @@ import {
 } from '@/lib/quick-calc';
 import type { QuickCalcState } from '@/lib/quick-calc';
 import { CategoryCell } from '@/components/transactions/CategoryCell';
+import { ProjectRecurringRow } from '@/components/projects/ProjectRecurringRow';
+import { getNextRecurringOccurrence } from '@/lib/recurring-matcher';
+import {
+  getProjectRecurringSummary,
+  getRecurringGroupedProjectItemIds,
+} from '@/lib/project-recurring';
+
+function formatYMD(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
 
 interface EstimateVisualState {
   progressPct: number;
@@ -178,6 +191,8 @@ export function ProjectsManager() {
   const {
     projects, addProject, updateProject, deleteProject,
     projectItems, addProjectItem, updateProjectItem, deleteProjectItem,
+    accounts, transactions, addTransaction,
+    recurringTransactions, addRecurringTransaction, updateRecurringTransaction, deleteRecurringTransaction,
     categories, projectCategoriesEnabled,
     baseCurrency, ratesVersion,
   } = useData();
@@ -196,9 +211,11 @@ export function ProjectsManager() {
   const [projectEndDate, setProjectEndDate] = useState('');
   const [projectDialogType, setProjectDialogType] = useState<'project' | 'wishlist'>('project');
 
-  // Item dialog
+  // Item dialog (supports both One-off and Recurring modes)
   const [itemDialogOpen, setItemDialogOpen] = useState(false);
+  const [itemDialogMode, setItemDialogMode] = useState<'one-off' | 'recurring'>('one-off');
   const [editingItem, setEditingItem] = useState<ProjectItem | null>(null);
+  const [editingRecurring, setEditingRecurring] = useState<RecurringTransaction | null>(null);
   const [itemForm, setItemForm] = useState({
     projectId: '',
     parentEstimateId: '' as string | undefined,
@@ -210,6 +227,20 @@ export function ProjectsManager() {
     paidDate: '',
     date: '',
     category: '',
+  });
+  const [recurringForm, setRecurringForm] = useState({
+    projectId: '',
+    estimateBudgetId: '' as string | undefined,
+    description: '',
+    amount: '',
+    currency: baseCurrency,
+    type: 'expense' as TransactionType,
+    frequency: 'monthly' as RecurrenceFrequency,
+    startDate: new Date().toISOString().split('T')[0],
+    endDate: '',
+    category: '',
+    accountId: '' as string | undefined,
+    variableAmount: true,
   });
 
   // Estimate Budget dialog
@@ -226,14 +257,16 @@ export function ProjectsManager() {
     category: '',
   });
 
-  // Expanded estimate items
+  // Expanded estimate items & recurring rows
   const [expandedEstimates, setExpandedEstimates] = useState<Set<string>>(new Set());
+  const [expandedRecurring, setExpandedRecurring] = useState<Set<string>>(new Set());
 
-  // Delete dialogs
+  // Delete / remove dialogs
   const [deleteProjectDialogOpen, setDeleteProjectDialogOpen] = useState(false);
   const [projectToDelete, setProjectToDelete] = useState<Project | null>(null);
   const [deleteItemDialogOpen, setDeleteItemDialogOpen] = useState(false);
   const [itemToDelete, setItemToDelete] = useState<ProjectItem | null>(null);
+  const [recurringToRemove, setRecurringToRemove] = useState<RecurringTransaction | null>(null);
 
   // Todoist Sync State
   const [isSyncingTodoist, setIsSyncingTodoist] = useState(false);
@@ -266,11 +299,33 @@ export function ProjectsManager() {
     });
   }, []);
 
+  const toggleExpandRecurring = useCallback((id: string) => {
+    setExpandedRecurring(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
   const getProjectStats = useCallback((projectId: string) => {
     void ratesVersion;
+    const project = projects.find(p => p.id === projectId);
+    const groupedRecurringItemIds = getRecurringGroupedProjectItemIds(
+      projectId,
+      projectItems,
+      transactions,
+      recurringTransactions,
+    );
     const items = projectItems.filter(i => i.projectId === projectId && !i.ignored);
-    const standaloneItems = items.filter(i => !i.isEstimate && !i.parentEstimateId);
+    const standaloneItems = items.filter(
+      i => !i.isEstimate && !i.parentEstimateId && !groupedRecurringItemIds.has(i.id),
+    );
     const estimateBudgets = items.filter(i => i.isEstimate);
+    const topLevelRecurring = recurringTransactions.filter(
+      rt => !rt.isEstimate && rt.projectId === projectId && !rt.estimateBudgetId && !rt.ignored,
+    );
+    const recurringContext = { project, recurringTransactions, transactions };
 
     let totalExpenses = 0;
     let totalRevenues = 0;
@@ -293,9 +348,30 @@ export function ProjectsManager() {
       }
     }
 
-    // 2. Estimate budgets (incorporate their sub-items and overdraft/remaining calculations)
+    // 2. Top-level recurring rules linked to this project
+    for (const rt of topLevelRecurring) {
+      if (rt.type === 'transfer') continue;
+      const summary = getProjectRecurringSummary(
+        rt,
+        project,
+        projectItems,
+        transactions,
+        baseCurrency,
+      );
+      if (rt.type === 'revenue') {
+        totalRevenues += summary.plannedTotalBase;
+        paidRevenues += summary.paidAmountBase;
+        unpaidRevenues += summary.remainingAmountBase;
+      } else {
+        totalExpenses += summary.plannedTotalBase;
+        paidExpenses += summary.paidAmountBase;
+        unpaidExpenses += summary.remainingAmountBase;
+      }
+    }
+
+    // 3. Estimate budgets (incorporate their sub-items, nested recurring rules, and overdraft/remaining calculations)
     for (const est of estimateBudgets) {
-      const calc = getEstimateBudgetCalculations(est, projectItems, baseCurrency);
+      const calc = getEstimateBudgetCalculations(est, projectItems, baseCurrency, recurringContext);
       if (est.type === 'revenue') {
         totalRevenues += calc.effectiveAmountCHF;
         paidRevenues += calc.effectivePaidCHF;
@@ -311,8 +387,15 @@ export function ProjectsManager() {
     const paid = paidExpenses - paidRevenues;
     const unpaid = unpaidExpenses - unpaidRevenues;
 
-    return { total, paid, unpaid, count: items.length, totalExpenses, totalRevenues };
-  }, [projectItems, baseCurrency, ratesVersion]);
+    return {
+      total,
+      paid,
+      unpaid,
+      count: items.length + topLevelRecurring.length,
+      totalExpenses,
+      totalRevenues,
+    };
+  }, [projects, projectItems, transactions, recurringTransactions, baseCurrency, ratesVersion]);
 
   const handleEmergencyButtonClick = useCallback((project: Project) => {
     const stats = getProjectStats(project.id);
@@ -550,9 +633,13 @@ export function ProjectsManager() {
     }
   }, [projectToDelete, deleteProject]);
 
-  // Item CRUD
+  // Item & Project-Recurring CRUD
   const openAddItem = useCallback((projectId: string) => {
+    const proj = projects.find(p => p.id === projectId);
+    const todayStr = new Date().toISOString().split('T')[0];
     setEditingItem(null);
+    setEditingRecurring(null);
+    setItemDialogMode('one-off');
     setItemForm({
       projectId,
       parentEstimateId: undefined,
@@ -565,12 +652,30 @@ export function ProjectsManager() {
       date: '',
       category: '',
     });
+    setRecurringForm({
+      projectId,
+      estimateBudgetId: undefined,
+      description: '',
+      amount: '',
+      currency: baseCurrency,
+      type: 'expense',
+      frequency: 'monthly',
+      startDate: proj?.startDate || todayStr,
+      endDate: '',
+      category: '',
+      accountId: undefined,
+      variableAmount: true,
+    });
     setItemDialogOpen(true);
-  }, [baseCurrency]);
+  }, [baseCurrency, projects]);
 
   const openAddSubItem = useCallback((projectId: string, parentEstimateId: string) => {
+    const proj = projects.find(p => p.id === projectId);
     const parentEst = projectItems.find(i => i.id === parentEstimateId);
+    const todayStr = new Date().toISOString().split('T')[0];
     setEditingItem(null);
+    setEditingRecurring(null);
+    setItemDialogMode('one-off');
     setItemForm({
       projectId,
       parentEstimateId,
@@ -583,12 +688,28 @@ export function ProjectsManager() {
       date: '',
       category: parentEst?.category || '',
     });
+    setRecurringForm({
+      projectId,
+      estimateBudgetId: parentEstimateId,
+      description: '',
+      amount: '',
+      currency: parentEst?.currency || baseCurrency,
+      type: parentEst?.type || 'expense',
+      frequency: 'monthly',
+      startDate: proj?.startDate || todayStr,
+      endDate: '',
+      category: parentEst?.category || '',
+      accountId: undefined,
+      variableAmount: true,
+    });
     setExpandedEstimates(prev => new Set(prev).add(parentEstimateId));
     setItemDialogOpen(true);
-  }, [baseCurrency, projectItems]);
+  }, [baseCurrency, projectItems, projects]);
 
   const openEditItem = useCallback((item: ProjectItem) => {
     setEditingItem(item);
+    setEditingRecurring(null);
+    setItemDialogMode('one-off');
     setItemForm({
       projectId: item.projectId,
       parentEstimateId: item.parentEstimateId,
@@ -603,6 +724,189 @@ export function ProjectsManager() {
     });
     setItemDialogOpen(true);
   }, []);
+
+  const openEditRecurring = useCallback((rt: RecurringTransaction) => {
+    setEditingItem(null);
+    setEditingRecurring(rt);
+    setItemDialogMode('recurring');
+    setRecurringForm({
+      projectId: rt.projectId || '',
+      estimateBudgetId: rt.estimateBudgetId,
+      description: rt.description,
+      amount: rt.amount.toString(),
+      currency: rt.currency,
+      type: rt.type,
+      frequency: rt.frequency,
+      startDate: rt.startDate,
+      endDate: rt.endDate || '',
+      category: rt.category || '',
+      accountId: rt.accountId,
+      variableAmount: Boolean(rt.variableAmount),
+    });
+    setItemDialogOpen(true);
+  }, []);
+
+  const handleSwitchItemDialogMode = useCallback((nextMode: 'one-off' | 'recurring') => {
+    if (nextMode === itemDialogMode) return;
+    if (nextMode === 'recurring') {
+      const proj = projects.find(p => p.id === itemForm.projectId);
+      setRecurringForm(prev => ({
+        ...prev,
+        projectId: itemForm.projectId,
+        estimateBudgetId: itemForm.parentEstimateId,
+        description: itemForm.description,
+        amount: itemForm.amount,
+        currency: itemForm.currency,
+        type: itemForm.type,
+        category: itemForm.category,
+        startDate: itemForm.date || prev.startDate || proj?.startDate || new Date().toISOString().split('T')[0],
+      }));
+    } else {
+      setItemForm(prev => ({
+        ...prev,
+        projectId: recurringForm.projectId,
+        parentEstimateId: recurringForm.estimateBudgetId,
+        description: recurringForm.description,
+        amount: recurringForm.amount,
+        currency: recurringForm.currency,
+        type: recurringForm.type,
+        category: recurringForm.category,
+      }));
+    }
+    setItemDialogMode(nextMode);
+  }, [itemDialogMode, itemForm, recurringForm, projects]);
+
+  const handleRecurringSubmit = useCallback(() => {
+    const amount = evaluateMathExpression(recurringForm.amount);
+    if (!recurringForm.description.trim() || isNaN(amount) || !recurringForm.projectId) {
+      toast.error('Please enter a valid description and amount (e.g. 100 or 50+50)');
+      return;
+    }
+    if (!recurringForm.startDate) {
+      toast.error('Please select a start date');
+      return;
+    }
+    if (recurringForm.endDate && recurringForm.endDate < recurringForm.startDate) {
+      toast.error('End date cannot be earlier than start date');
+      return;
+    }
+
+    const cleanCategory = recurringForm.category.trim() || undefined;
+    if (editingRecurring) {
+      updateRecurringTransaction({
+        ...editingRecurring,
+        description: recurringForm.description.trim(),
+        amount,
+        currency: recurringForm.currency,
+        type: recurringForm.type,
+        frequency: recurringForm.frequency,
+        startDate: recurringForm.startDate,
+        endDate: recurringForm.endDate || undefined,
+        category: cleanCategory,
+        projectId: recurringForm.projectId || undefined,
+        estimateBudgetId: recurringForm.projectId ? recurringForm.estimateBudgetId || undefined : undefined,
+        accountId: recurringForm.accountId || undefined,
+        variableAmount: recurringForm.variableAmount,
+      });
+      toast.success('Recurring expense updated');
+    } else {
+      addRecurringTransaction({
+        description: recurringForm.description.trim(),
+        amount,
+        currency: recurringForm.currency,
+        type: recurringForm.type,
+        frequency: recurringForm.frequency,
+        startDate: recurringForm.startDate,
+        endDate: recurringForm.endDate || undefined,
+        category: cleanCategory,
+        projectId: recurringForm.projectId,
+        estimateBudgetId: recurringForm.estimateBudgetId || undefined,
+        accountId: recurringForm.accountId || undefined,
+        variableAmount: recurringForm.variableAmount,
+        isEstimate: false,
+      });
+      toast.success(
+        recurringForm.estimateBudgetId
+          ? 'Recurring expense added under estimate'
+          : 'Recurring expense added to project',
+      );
+    }
+
+    setItemDialogOpen(false);
+    setEditingRecurring(null);
+    setItemDialogMode('one-off');
+  }, [recurringForm, editingRecurring, addRecurringTransaction, updateRecurringTransaction]);
+
+  const handlePayRecurringToday = useCallback((rt: RecurringTransaction) => {
+    const todayDate = new Date();
+    todayDate.setHours(0, 0, 0, 0);
+    const todayStr = formatYMD(todayDate);
+
+    const newTx: Omit<Transaction, 'id'> = {
+      description: rt.description,
+      amount: rt.amount,
+      currency: rt.currency,
+      type: rt.type,
+      date: todayStr,
+      paid: true,
+      category: rt.category,
+      projectId: rt.projectId,
+      estimateBudgetId: rt.estimateBudgetId,
+      accountId: rt.accountId,
+      toAccountId: rt.toAccountId,
+      source: 'manual',
+      recurringId: rt.id,
+    };
+
+    addTransaction(newTx);
+
+    const updatedRt: RecurringTransaction = {
+      ...rt,
+      anchorDate: todayStr,
+    };
+    updateRecurringTransaction(updatedRt);
+
+    const nextOccurrence = getNextRecurringOccurrence(
+      updatedRt,
+      [...transactions, { ...newTx, id: '__pending__' }],
+      todayDate,
+    );
+    const actionVerb = rt.type === 'revenue' ? 'Received' : rt.type === 'transfer' ? 'Recorded' : 'Paid';
+    if (nextOccurrence) {
+      toast.success(
+        `${actionVerb} "${rt.description}" today — next payment: ${formatDisplayDate(formatYMD(nextOccurrence))}`,
+      );
+    } else {
+      toast.success(`${actionVerb} "${rt.description}" today`);
+    }
+  }, [addTransaction, updateRecurringTransaction, transactions]);
+
+  const handleToggleRecurringIgnored = useCallback((rt: RecurringTransaction) => {
+    updateRecurringTransaction({ ...rt, ignored: !rt.ignored });
+    toast.success(
+      rt.ignored
+        ? 'Recurring expense included in calculations again'
+        : 'Recurring expense hidden from calculations',
+    );
+  }, [updateRecurringTransaction]);
+
+  const handleUnlinkRecurring = useCallback(() => {
+    if (!recurringToRemove) return;
+    updateRecurringTransaction({
+      ...recurringToRemove,
+      projectId: undefined,
+      estimateBudgetId: undefined,
+    });
+    toast.success(`Unlinked "${recurringToRemove.description}" from project`);
+    setRecurringToRemove(null);
+  }, [recurringToRemove, updateRecurringTransaction]);
+
+  const handleDeleteRecurringCompletely = useCallback(() => {
+    if (!recurringToRemove) return;
+    deleteRecurringTransaction(recurringToRemove.id);
+    toast.success(`Deleted recurring rule "${recurringToRemove.description}"`);
+    setRecurringToRemove(null);
+  }, [recurringToRemove, deleteRecurringTransaction]);
 
   const handleItemSubmit = useCallback(() => {
     const amount = evaluateMathExpression(itemForm.amount);
@@ -877,12 +1181,25 @@ export function ProjectsManager() {
     const isLocked = project.budgetBaseline != null;
 
     const allProjectItems = projectItems.filter(i => i.projectId === project.id);
+    const groupedRecurringItemIds = getRecurringGroupedProjectItemIds(
+      project.id,
+      projectItems,
+      transactions,
+      recurringTransactions,
+    );
+    const recurringContext = { project, recurringTransactions, transactions };
+    const topLevelRecurringSummaries = recurringTransactions
+      .filter(rt => !rt.isEstimate && rt.projectId === project.id && !rt.estimateBudgetId)
+      .map(rt =>
+        getProjectRecurringSummary(rt, project, projectItems, transactions, baseCurrency),
+      );
+
     const activeEmergencyEstimate = allProjectItems.find(
       i => i.isEstimate && i.isEmergency && !i.ignored,
     );
     const hasEmergencyEstimate = Boolean(activeEmergencyEstimate);
     const activeEmergencyCalc = activeEmergencyEstimate
-      ? getEstimateBudgetCalculations(activeEmergencyEstimate, projectItems, baseCurrency)
+      ? getEstimateBudgetCalculations(activeEmergencyEstimate, projectItems, baseCurrency, recurringContext)
       : undefined;
     const emergencyPct = !isLocked && !hasEmergencyEstimate && project.emergencyPercent && project.emergencyPercent > 0
       ? project.emergencyPercent
@@ -901,10 +1218,13 @@ export function ProjectsManager() {
       : 0;
     const hasMeaningfulDelta = baselineInBase != null && Math.abs(baselineDelta) >= 0.01;
 
-    // Top-level items sorted newest-first, with Emergency estimate pinned to the bottom.
+    // Top-level items sorted newest-first, excluding items grouped into recurring rows, with Emergency pinned to the bottom.
     const topLevelItems = sortProjectItemsDesc(
-      allProjectItems.filter(i => !i.parentEstimateId),
+      allProjectItems.filter(i => !i.parentEstimateId && !groupedRecurringItemIds.has(i.id)),
     ).sort((a, b) => Number(Boolean(a.isEmergency)) - Number(Boolean(b.isEmergency)));
+    const nonEmergencyTopLevelItems = topLevelItems.filter(i => !i.isEmergency);
+    const emergencyTopLevelItems = topLevelItems.filter(i => i.isEmergency);
+    const hasAnyRows = topLevelItems.length > 0 || topLevelRecurringSummaries.length > 0;
 
     return (
       <AccordionItem
@@ -1144,7 +1464,7 @@ export function ProjectsManager() {
               </div>
             </div>
 
-            {topLevelItems.length > 0 ? (
+            {hasAnyRows ? (
               <div className="pr-2">
               <Table>
                 <TableHeader>
@@ -1157,14 +1477,40 @@ export function ProjectsManager() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {topLevelItems.map((item, idx) => {
+                  {[...nonEmergencyTopLevelItems, ...emergencyTopLevelItems].map((item, idx) => {
+                    const isFirstEmergency = Boolean(item.isEmergency) && idx === nonEmergencyTopLevelItems.length;
+                    const renderRecurringBeforeEmergency =
+                      isFirstEmergency && topLevelRecurringSummaries.length > 0;
+                    const recurringRowsBlock = renderRecurringBeforeEmergency ? (
+                      <>
+                        {topLevelRecurringSummaries.map(summary => (
+                          <ProjectRecurringRow
+                            key={`rt-${summary.rt.id}`}
+                            summary={summary}
+                            isExpanded={expandedRecurring.has(summary.rt.id)}
+                            onToggleExpand={() => toggleExpandRecurring(summary.rt.id)}
+                            projectCategoriesEnabled={projectCategoriesEnabled}
+                            existingCategories={existingCategories}
+                            onUpdateCategory={(rt, cat) => updateRecurringTransaction({ ...rt, category: cat })}
+                            onPayToday={handlePayRecurringToday}
+                            onToggleIgnored={handleToggleRecurringIgnored}
+                            onEdit={openEditRecurring}
+                            onRemove={(rt) => setRecurringToRemove(rt)}
+                            onTogglePaidItemIgnored={toggleItemIgnored}
+                            onEditPaidItem={openEditItem}
+                            onDeletePaidItem={(pi) => { setItemToDelete(pi); setDeleteItemDialogOpen(true); }}
+                          />
+                        ))}
+                      </>
+                    ) : null;
+
                     if (item.isEstimate) {
-                      const calc = getEstimateBudgetCalculations(item, projectItems, baseCurrency);
+                      const calc = getEstimateBudgetCalculations(item, projectItems, baseCurrency, recurringContext);
                       const isExpanded = expandedEstimates.has(item.id);
                       const isEmergencyEst = Boolean(item.isEmergency);
                       const visual = getEstimateVisualState(item, calc, isExpanded);
                       const showEmergencyDivider =
-                        isEmergencyEst && idx > 0 && !topLevelItems[idx - 1].isEmergency;
+                        isEmergencyEst && (idx > 0 || topLevelRecurringSummaries.length > 0) && !topLevelItems[idx - 1]?.isEmergency;
 
                       // For non-emergency overbudget expense estimates when an active emergency buffer exists
                       const canToggleEmergencyAbsorption =
@@ -1185,6 +1531,7 @@ export function ProjectsManager() {
 
                       return (
                         <Fragment key={item.id}>
+                          {recurringRowsBlock}
                           {showEmergencyDivider && (
                             <TableRow className="h-2.5 border-0 hover:bg-transparent pointer-events-none">
                               <TableCell colSpan={projectCategoriesEnabled ? 5 : 4} className="p-0" />
@@ -1280,9 +1627,15 @@ export function ProjectsManager() {
                                     )
                                   ) : (
                                     <span>
-                                      {calc.activeSubItemsCount !== calc.subItemsCount
-                                        ? `${calc.activeSubItemsCount} of ${calc.subItemsCount} sub-items active`
-                                        : `${calc.subItemsCount} sub-item${calc.subItemsCount !== 1 ? 's' : ''}`}
+                                      {calc.subItemsCount > 0 || calc.nestedRecurringSummaries.length === 0
+                                        ? calc.activeSubItemsCount !== calc.subItemsCount
+                                          ? `${calc.activeSubItemsCount} of ${calc.subItemsCount} sub-items active`
+                                          : `${calc.subItemsCount} sub-item${calc.subItemsCount !== 1 ? 's' : ''}`
+                                        : null}
+                                      {calc.subItemsCount > 0 && calc.nestedRecurringSummaries.length > 0 && ' · '}
+                                      {calc.nestedRecurringSummaries.length > 0 && (
+                                        `${calc.nestedRecurringSummaries.length} recurring`
+                                      )}
                                     </span>
                                   )}
                                   {item.date && (
@@ -1349,10 +1702,10 @@ export function ProjectsManager() {
                                         {isEmergencyEst
                                           ? calc.absorbedOverdraftSum > 0
                                             ? formatCurrency(calc.totalUsedAmount, item.currency)
-                                            : calc.activeSubItemsCount > 0 && calc.breakdownFormula
+                                            : (calc.activeSubItemsCount > 0 || calc.activeNestedRecurringCount > 0) && calc.breakdownFormula
                                               ? `${calc.breakdownFormula}`
                                               : formatCurrency(0, item.currency)
-                                          : calc.activeSubItemsCount > 0 && calc.breakdownFormula
+                                          : (calc.activeSubItemsCount > 0 || calc.activeNestedRecurringCount > 0) && calc.breakdownFormula
                                             ? `${calc.breakdownFormula}`
                                             : formatCurrency(0, item.currency)}
                                       </span>
@@ -1527,6 +1880,29 @@ export function ProjectsManager() {
                                 );
                               })}
 
+                              {/* Nested recurring rules under this estimate */}
+                              {calc.nestedRecurringSummaries.map(summary => (
+                                <ProjectRecurringRow
+                                  key={`est-${item.id}-rt-${summary.rt.id}`}
+                                  summary={summary}
+                                  isExpanded={expandedRecurring.has(summary.rt.id)}
+                                  onToggleExpand={() => toggleExpandRecurring(summary.rt.id)}
+                                  nested
+                                  parentRailClass={visual.railClass}
+                                  projectCategoriesEnabled={projectCategoriesEnabled}
+                                  existingCategories={existingCategories}
+                                  onUpdateCategory={(rt, cat) => updateRecurringTransaction({ ...rt, category: cat })}
+                                  onPayToday={handlePayRecurringToday}
+                                  onToggleIgnored={handleToggleRecurringIgnored}
+                                  onEdit={openEditRecurring}
+                                  onRemove={(rt) => setRecurringToRemove(rt)}
+                                  onTogglePaidItemIgnored={toggleItemIgnored}
+                                  onEditPaidItem={openEditItem}
+                                  onDeletePaidItem={(pi) => { setItemToDelete(pi); setDeleteItemDialogOpen(true); }}
+                                />
+                              ))}
+
+                              {/* Regular sub-item rows */}
                               {calc.subItems.map(sub => (
                                 <TableRow
                                   key={sub.id}
@@ -1651,7 +2027,7 @@ export function ProjectsManager() {
                                       <Plus className="h-3.5 w-3.5" />
                                       {isEmergencyEst ? 'Add emergency expense' : 'Add sub-item'}
                                     </Button>
-                                    {calc.subItems.length === 0 && (!isEmergencyEst || calc.absorbedOverdrafts.length === 0) && (
+                                    {calc.subItems.length === 0 && calc.nestedRecurringSummaries.length === 0 && (!isEmergencyEst || calc.absorbedOverdrafts.length === 0) && (
                                       <span className="text-xs text-muted-foreground">
                                         {isEmergencyEst
                                           ? 'No expenses or overbudgets yet — add one or overbudgets will appear here automatically'
@@ -1758,6 +2134,24 @@ export function ProjectsManager() {
                       </TableRow>
                     );
                   })}
+                  {emergencyTopLevelItems.length === 0 && topLevelRecurringSummaries.map(summary => (
+                    <ProjectRecurringRow
+                      key={`rt-${summary.rt.id}`}
+                      summary={summary}
+                      isExpanded={expandedRecurring.has(summary.rt.id)}
+                      onToggleExpand={() => toggleExpandRecurring(summary.rt.id)}
+                      projectCategoriesEnabled={projectCategoriesEnabled}
+                      existingCategories={existingCategories}
+                      onUpdateCategory={(rt, cat) => updateRecurringTransaction({ ...rt, category: cat })}
+                      onPayToday={handlePayRecurringToday}
+                      onToggleIgnored={handleToggleRecurringIgnored}
+                      onEdit={openEditRecurring}
+                      onRemove={(rt) => setRecurringToRemove(rt)}
+                      onTogglePaidItemIgnored={toggleItemIgnored}
+                      onEditPaidItem={openEditItem}
+                      onDeletePaidItem={(pi) => { setItemToDelete(pi); setDeleteItemDialogOpen(true); }}
+                    />
+                  ))}
                 </TableBody>
               </Table>
               </div>
@@ -1986,7 +2380,7 @@ export function ProjectsManager() {
               <Input id="estimate-desc" value={estimateForm.description} onChange={e => setEstimateForm(f => ({ ...f, description: e.target.value }))} placeholder="e.g. Food, Flights, Entertainment" />
             </div>
             <div className="grid grid-cols-2 gap-4">
-              <div>
+              <div className="min-w-0 space-y-1.5">
                 <Label htmlFor="estimate-amount">Estimated Budget Amount</Label>
                 <MathInput
                   id="estimate-amount"
@@ -2004,38 +2398,38 @@ export function ProjectsManager() {
                   </p>
                 )}
               </div>
-              <div className="flex gap-3">
-                <div className="flex-1">
-                  <Label htmlFor="estimate-currency">Currency</Label>
-                  <Select value={estimateForm.currency} onValueChange={(v) => setEstimateForm(f => ({ ...f, currency: v as Currency }))}>
-                    <SelectTrigger id="estimate-currency"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {SUPPORTED_CURRENCIES.map(c => <SelectItem key={c} value={c}>{c} — {CURRENCY_NAMES[c]}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="flex-1">
-                  <Label htmlFor="estimate-type">Type</Label>
-                  <Select value={estimateForm.type} onValueChange={(v) => setEstimateForm(f => ({ ...f, type: v as TransactionType }))}>
-                    <SelectTrigger id="estimate-type"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="expense">Expense</SelectItem>
-                      <SelectItem value="revenue">Revenue</SelectItem>
-                      <SelectItem value="investment">Investment</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
+              <div className="min-w-0 space-y-1.5">
+                <Label htmlFor="estimate-currency">Currency</Label>
+                <Select value={estimateForm.currency} onValueChange={(v) => setEstimateForm(f => ({ ...f, currency: v as Currency }))}>
+                  <SelectTrigger id="estimate-currency"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {SUPPORTED_CURRENCIES.map(c => <SelectItem key={c} value={c}>{c} — {CURRENCY_NAMES[c]}</SelectItem>)}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
-            <div>
-              <Label htmlFor="estimate-date">Expected Date (Optional)</Label>
-              <Input
-                id="estimate-date"
-                type="date"
-                value={estimateForm.date}
-                onChange={e => setEstimateForm(f => ({ ...f, date: e.target.value }))}
-                className="w-full"
-              />
+            <div className="grid grid-cols-2 gap-4">
+              <div className="min-w-0 space-y-1.5">
+                <Label htmlFor="estimate-type">Type</Label>
+                <Select value={estimateForm.type} onValueChange={(v) => setEstimateForm(f => ({ ...f, type: v as TransactionType }))}>
+                  <SelectTrigger id="estimate-type"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="expense">Expense</SelectItem>
+                    <SelectItem value="revenue">Revenue</SelectItem>
+                    <SelectItem value="investment">Investment</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="min-w-0 space-y-1.5">
+                <Label htmlFor="estimate-date">Expected Date (Optional)</Label>
+                <Input
+                  id="estimate-date"
+                  type="date"
+                  value={estimateForm.date}
+                  onChange={e => setEstimateForm(f => ({ ...f, date: e.target.value }))}
+                  className="w-full"
+                />
+              </div>
             </div>
             {projectCategoriesEnabled && (
               <div className="space-y-1.5">
@@ -2061,7 +2455,7 @@ export function ProjectsManager() {
         </DialogContent>
       </Dialog>
 
-      {/* Item Dialog (for standard items or sub-items) */}
+      {/* Item / Recurring Dialog (for standard items, sub-items, or project-linked recurring rules) */}
       <Dialog open={itemDialogOpen} onOpenChange={(open) => {
         setItemDialogOpen(open);
         if (!open) {
@@ -2078,118 +2472,310 @@ export function ProjectsManager() {
             category: '',
           });
           setEditingItem(null);
+          setEditingRecurring(null);
+          setItemDialogMode('one-off');
         }
       }}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>
-              {editingItem
-                ? (editingItem.parentEstimateId ? 'Edit Sub-item' : 'Edit Item')
-                : (itemForm.parentEstimateId ? 'Add Sub-item' : 'Add Item')
-              }
+            <DialogTitle className="flex items-center gap-2">
+              {itemDialogMode === 'recurring' && <Repeat className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />}
+              <span>
+                {editingRecurring
+                  ? 'Edit Recurring Expense'
+                  : editingItem
+                    ? (editingItem.parentEstimateId ? 'Edit Sub-item' : 'Edit Item')
+                    : itemDialogMode === 'recurring'
+                      ? (recurringForm.estimateBudgetId ? 'Add Recurring Sub-item' : 'Add Recurring Expense')
+                      : (itemForm.parentEstimateId ? 'Add Sub-item' : 'Add Item')
+                }
+              </span>
+              {itemDialogMode === 'recurring' && (
+                <span
+                  className="inline-flex items-center text-muted-foreground hover:text-foreground cursor-help"
+                  title="Synced with Transactions → Recurring (variable amount matching enabled by default). Leave End Date blank for an ongoing expense, or set one to include remaining payments in this project's Unpaid total."
+                >
+                  <Info className="h-3.5 w-3.5" />
+                </span>
+              )}
             </DialogTitle>
           </DialogHeader>
+
           <div className="space-y-4">
-            {!editingItem && !itemForm.parentEstimateId && (
-              <div className="space-y-1.5">
-                <Label htmlFor="item-project">Project</Label>
-                <Select value={itemForm.projectId} onValueChange={(v) => setItemForm(f => ({ ...f, projectId: v }))}>
-                  <SelectTrigger id="item-project"><SelectValue placeholder="Select project" /></SelectTrigger>
-                  <SelectContent>
-                    {projects.filter(p => !p.archived || p.id === itemForm.projectId).map(p => (
-                      <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-
-            {itemForm.parentEstimateId && (
-              <div className="p-2 rounded bg-primary/10 text-xs font-medium text-primary flex items-center gap-1.5">
-                <Tag className="h-3.5 w-3.5" />
-                <span>
-                  Adding under estimate: <strong>{projectItems.find(i => i.id === itemForm.parentEstimateId)?.description}</strong>
-                </span>
-              </div>
-            )}
-
-            <div>
-              <Label htmlFor="item-desc">Description</Label>
-              <Input id="item-desc" value={itemForm.description} onChange={e => setItemForm(f => ({ ...f, description: e.target.value }))} placeholder={itemForm.parentEstimateId ? "e.g. Lunch, Dinner" : "e.g. Kitchen Remodel"} />
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label htmlFor="item-amount">Amount</Label>
-                <MathInput id="item-amount" value={itemForm.amount} onValueChange={val => setItemForm(f => ({ ...f, amount: val }))} placeholder="0.00 or e.g. 10+5" />
-              </div>
-              <div className="flex gap-3">
-                <div className="flex-1">
-                  <Label htmlFor="item-currency">Currency</Label>
-                  <Select value={itemForm.currency} onValueChange={(v) => setItemForm(f => ({ ...f, currency: v as Currency }))}>
-                    <SelectTrigger id="item-currency"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {SUPPORTED_CURRENCIES.map(c => <SelectItem key={c} value={c}>{c} — {CURRENCY_NAMES[c]}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="flex-1">
-                  <Label htmlFor="item-type">Type</Label>
-                  <Select value={itemForm.type} onValueChange={(v) => setItemForm(f => ({ ...f, type: v as TransactionType }))}>
-                    <SelectTrigger id="item-type"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="expense">Expense</SelectItem>
-                      <SelectItem value="revenue">Revenue</SelectItem>
-                      <SelectItem value="investment">Investment</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-            </div>
-            <div>
-              <Label htmlFor="item-date">Date / Expected Date (Optional)</Label>
-              <Input
-                id="item-date"
-                type="date"
-                value={itemForm.date}
-                onChange={e => setItemForm(f => ({ ...f, date: e.target.value }))}
-                className="w-full"
-              />
-            </div>
-            {projectCategoriesEnabled && (
-              <div className="space-y-1.5">
-                <Label>Category (Optional)</Label>
-                <CategoryCell
-                  triggerVariant="field"
-                  allowProjectLink={false}
-                  category={itemForm.category || undefined}
-                  onSelect={(cat) => setItemForm(f => ({ ...f, category: cat || '' }))}
-                  existingCategories={existingCategories}
-                  suppressToast
+            {!editingItem && !editingRecurring && (
+              <div className="flex items-center justify-between gap-2">
+                <Label className="text-xs text-muted-foreground">Mode</Label>
+                <SegmentedControl
+                  ariaLabel="Item frequency mode"
+                  value={itemDialogMode}
+                  onValueChange={handleSwitchItemDialogMode}
+                  options={[
+                    { value: 'one-off', label: 'One-off' },
+                    { value: 'recurring', label: 'Recurring' },
+                  ]}
                 />
               </div>
             )}
-            <div className="flex items-center gap-4">
-              <div className="flex items-center gap-2">
-                <Checkbox id="item-paid" checked={itemForm.paid} onCheckedChange={(c) => setItemForm(f => ({ ...f, paid: !!c }))} />
-                <Label htmlFor="item-paid">Already paid</Label>
-              </div>
-              {itemForm.paid && (
-                <div className="flex items-center gap-2 flex-1">
-                  <Label htmlFor="item-paid-date" className="whitespace-nowrap text-muted-foreground text-sm">Paid Date</Label>
+
+            {itemDialogMode === 'one-off' ? (
+              <>
+                {!editingItem && !itemForm.parentEstimateId && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="item-project">Project</Label>
+                    <Select value={itemForm.projectId} onValueChange={(v) => setItemForm(f => ({ ...f, projectId: v }))}>
+                      <SelectTrigger id="item-project"><SelectValue placeholder="Select project" /></SelectTrigger>
+                      <SelectContent>
+                        {projects.filter(p => !p.archived || p.id === itemForm.projectId).map(p => (
+                          <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+
+                {itemForm.parentEstimateId && (
+                  <div className="p-2 rounded bg-primary/10 text-xs font-medium text-primary flex items-center gap-1.5">
+                    <Tag className="h-3.5 w-3.5" />
+                    <span>
+                      Adding under estimate: <strong>{projectItems.find(i => i.id === itemForm.parentEstimateId)?.description}</strong>
+                    </span>
+                  </div>
+                )}
+
+                <div>
+                  <Label htmlFor="item-desc">Description</Label>
+                  <Input id="item-desc" value={itemForm.description} onChange={e => setItemForm(f => ({ ...f, description: e.target.value }))} placeholder={itemForm.parentEstimateId ? "e.g. Lunch, Dinner" : "e.g. Kitchen Remodel"} />
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="min-w-0 space-y-1.5">
+                    <Label htmlFor="item-amount">Amount</Label>
+                    <MathInput id="item-amount" value={itemForm.amount} onValueChange={val => setItemForm(f => ({ ...f, amount: val }))} placeholder="0.00 or e.g. 10+5" />
+                  </div>
+                  <div className="min-w-0 space-y-1.5">
+                    <Label htmlFor="item-currency">Currency</Label>
+                    <Select value={itemForm.currency} onValueChange={(v) => setItemForm(f => ({ ...f, currency: v as Currency }))}>
+                      <SelectTrigger id="item-currency"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {SUPPORTED_CURRENCIES.map(c => <SelectItem key={c} value={c}>{c} — {CURRENCY_NAMES[c]}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="min-w-0 space-y-1.5">
+                    <Label htmlFor="item-type">Type</Label>
+                    <Select value={itemForm.type} onValueChange={(v) => setItemForm(f => ({ ...f, type: v as TransactionType }))}>
+                      <SelectTrigger id="item-type"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="expense">Expense</SelectItem>
+                        <SelectItem value="revenue">Revenue</SelectItem>
+                        <SelectItem value="investment">Investment</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="min-w-0 space-y-1.5">
+                    <Label htmlFor="item-date">Date / Expected Date (Optional)</Label>
+                    <Input
+                      id="item-date"
+                      type="date"
+                      value={itemForm.date}
+                      onChange={e => setItemForm(f => ({ ...f, date: e.target.value }))}
+                      className="w-full"
+                    />
+                  </div>
+                </div>
+                {projectCategoriesEnabled && (
+                  <div className="space-y-1.5">
+                    <Label>Category (Optional)</Label>
+                    <CategoryCell
+                      triggerVariant="field"
+                      allowProjectLink={false}
+                      category={itemForm.category || undefined}
+                      onSelect={(cat) => setItemForm(f => ({ ...f, category: cat || '' }))}
+                      existingCategories={existingCategories}
+                      suppressToast
+                    />
+                  </div>
+                )}
+                <div className="flex items-center gap-4">
+                  <div className="flex items-center gap-2">
+                    <Checkbox id="item-paid" checked={itemForm.paid} onCheckedChange={(c) => setItemForm(f => ({ ...f, paid: !!c }))} />
+                    <Label htmlFor="item-paid">Already paid</Label>
+                  </div>
+                  {itemForm.paid && (
+                    <div className="flex items-center gap-2 flex-1">
+                      <Label htmlFor="item-paid-date" className="whitespace-nowrap text-muted-foreground text-sm">Paid Date</Label>
+                      <Input
+                        id="item-paid-date"
+                        type="date"
+                        value={itemForm.paidDate}
+                        onChange={e => setItemForm(f => ({ ...f, paidDate: e.target.value }))}
+                        className="h-8"
+                      />
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                {!editingRecurring && !recurringForm.estimateBudgetId && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="rec-project">Project</Label>
+                    <Select
+                      value={recurringForm.projectId}
+                      onValueChange={(v) => {
+                        const proj = projects.find(p => p.id === v);
+                        setRecurringForm(f => ({
+                          ...f,
+                          projectId: v,
+                          startDate: proj?.startDate || f.startDate,
+                        }));
+                      }}
+                    >
+                      <SelectTrigger id="rec-project"><SelectValue placeholder="Select project" /></SelectTrigger>
+                      <SelectContent>
+                        {projects.filter(p => !p.archived || p.id === recurringForm.projectId).map(p => (
+                          <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+
+                {recurringForm.estimateBudgetId && (
+                  <div className="p-2 rounded bg-primary/10 text-xs font-medium text-primary flex items-center gap-1.5">
+                    <Tag className="h-3.5 w-3.5" />
+                    <span>
+                      Linked under estimate: <strong>{projectItems.find(i => i.id === recurringForm.estimateBudgetId)?.description}</strong>
+                    </span>
+                  </div>
+                )}
+
+                <div>
+                  <Label htmlFor="rec-desc">Description</Label>
                   <Input
-                    id="item-paid-date"
-                    type="date"
-                    value={itemForm.paidDate}
-                    onChange={e => setItemForm(f => ({ ...f, paidDate: e.target.value }))}
-                    className="h-8"
+                    id="rec-desc"
+                    value={recurringForm.description}
+                    onChange={e => setRecurringForm(f => ({ ...f, description: e.target.value }))}
+                    placeholder="e.g. Car Insurance, Installment, Hosting"
                   />
                 </div>
-              )}
-            </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="min-w-0 space-y-1.5">
+                    <Label htmlFor="rec-amount">Amount per period</Label>
+                    <MathInput
+                      id="rec-amount"
+                      value={recurringForm.amount}
+                      onValueChange={val => setRecurringForm(f => ({ ...f, amount: val }))}
+                      placeholder="0.00 or e.g. 50*2"
+                    />
+                  </div>
+                  <div className="min-w-0 space-y-1.5">
+                    <Label htmlFor="rec-currency">Currency</Label>
+                    <Select value={recurringForm.currency} onValueChange={(v) => setRecurringForm(f => ({ ...f, currency: v as Currency }))}>
+                      <SelectTrigger id="rec-currency"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {SUPPORTED_CURRENCIES.map(c => <SelectItem key={c} value={c}>{c} — {CURRENCY_NAMES[c]}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="min-w-0 space-y-1.5">
+                    <Label htmlFor="rec-type">Type</Label>
+                    <Select value={recurringForm.type} onValueChange={(v) => setRecurringForm(f => ({ ...f, type: v as TransactionType }))}>
+                      <SelectTrigger id="rec-type"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="expense">Expense</SelectItem>
+                        <SelectItem value="revenue">Revenue</SelectItem>
+                        <SelectItem value="investment">Investment</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="min-w-0 space-y-1.5">
+                    <Label htmlFor="rec-frequency">Frequency</Label>
+                    <Select value={recurringForm.frequency} onValueChange={(v) => setRecurringForm(f => ({ ...f, frequency: v as RecurrenceFrequency }))}>
+                      <SelectTrigger id="rec-frequency"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="daily">Daily</SelectItem>
+                        <SelectItem value="weekly">Weekly</SelectItem>
+                        <SelectItem value="fortnightly">Fortnightly</SelectItem>
+                        <SelectItem value="monthly">Monthly</SelectItem>
+                        <SelectItem value="yearly">Yearly</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="min-w-0 space-y-1.5">
+                    <Label htmlFor="rec-start-date">Start Date</Label>
+                    <Input
+                      id="rec-start-date"
+                      type="date"
+                      value={recurringForm.startDate}
+                      onChange={e => setRecurringForm(f => ({ ...f, startDate: e.target.value }))}
+                    />
+                  </div>
+                  <div className="min-w-0 space-y-1.5">
+                    <Label htmlFor="rec-end-date">End Date (Optional)</Label>
+                    <Input
+                      id="rec-end-date"
+                      type="date"
+                      value={recurringForm.endDate}
+                      min={recurringForm.startDate || undefined}
+                      onChange={e => setRecurringForm(f => ({ ...f, endDate: e.target.value }))}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="min-w-0 space-y-1.5">
+                    <Label htmlFor="rec-account">Account (Optional)</Label>
+                    <Select
+                      value={recurringForm.accountId || 'none'}
+                      onValueChange={(v) => setRecurringForm(f => ({ ...f, accountId: v === 'none' ? undefined : v }))}
+                    >
+                      <SelectTrigger id="rec-account"><SelectValue placeholder="None" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">None</SelectItem>
+                        {accounts.map(a => (
+                          <SelectItem key={a.id} value={a.id}>
+                            {a.name} ({a.currency})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  {projectCategoriesEnabled && (
+                    <div className="min-w-0 space-y-1.5">
+                      <Label>Category (Optional)</Label>
+                      <CategoryCell
+                        triggerVariant="field"
+                        allowProjectLink={false}
+                        category={recurringForm.category || undefined}
+                        onSelect={(cat) => setRecurringForm(f => ({ ...f, category: cat || '' }))}
+                        existingCategories={existingCategories}
+                        suppressToast
+                      />
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
           </div>
+
           <DialogFooter>
             <Button variant="outline" onClick={() => setItemDialogOpen(false)}>Cancel</Button>
-            <Button onClick={handleItemSubmit}>{editingItem ? 'Save Changes' : 'Add Item'}</Button>
+            {itemDialogMode === 'one-off' ? (
+              <Button onClick={handleItemSubmit}>{editingItem ? 'Save Changes' : 'Add Item'}</Button>
+            ) : (
+              <Button onClick={handleRecurringSubmit}>
+                {editingRecurring ? 'Save Changes' : 'Add Recurring'}
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -2306,6 +2892,39 @@ export function ProjectsManager() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeleteProjectDialogOpen(false)}>Cancel</Button>
             <Button variant="destructive" onClick={confirmDeleteProject}>Delete</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Remove Recurring Expense Dialog (Unlink vs. Delete) */}
+      <Dialog
+        open={Boolean(recurringToRemove)}
+        onOpenChange={(open) => {
+          if (!open) setRecurringToRemove(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Unlink className="h-4 w-4 text-muted-foreground" />
+              Remove Recurring Expense
+            </DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            What would you like to do with <strong>{recurringToRemove?.description}</strong>?
+          </p>
+          <p className="text-xs text-muted-foreground">
+            <strong>Unlink from project</strong> keeps the recurring rule active in Transactions → Recurring and leaves past payments intact.{' '}
+            <strong>Delete rule completely</strong> removes the recurring schedule everywhere.
+          </p>
+          <DialogFooter className="flex flex-col-reverse sm:flex-row sm:justify-between gap-2">
+            <Button variant="destructive" onClick={handleDeleteRecurringCompletely}>
+              Delete Rule Completely
+            </Button>
+            <div className="flex items-center justify-end gap-2">
+              <Button variant="outline" onClick={() => setRecurringToRemove(null)}>Cancel</Button>
+              <Button onClick={handleUnlinkRecurring}>Unlink from Project</Button>
+            </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>

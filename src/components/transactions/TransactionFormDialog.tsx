@@ -192,7 +192,7 @@ function TransactionFormDialogInner({
           </div>
 
           <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-1.5">
+            <div className="min-w-0 space-y-1.5">
               <Label htmlFor="tx-form-type">Type</Label>
               <Select
                 value={form.type}
@@ -215,7 +215,7 @@ function TransactionFormDialogInner({
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1.5">
+            <div className="min-w-0 space-y-1.5">
               <Label>Category (optional)</Label>
               <CategoryCell
                 triggerVariant="field"
@@ -237,7 +237,7 @@ function TransactionFormDialogInner({
           </div>
 
           <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-1.5">
+            <div className="min-w-0 space-y-1.5">
               <Label htmlFor="tx-form-amount">Amount</Label>
               <MathInput
                 id="tx-form-amount"
@@ -246,7 +246,7 @@ function TransactionFormDialogInner({
                 placeholder="0.00 or e.g. 10+5"
               />
             </div>
-            <div className="space-y-1.5">
+            <div className="min-w-0 space-y-1.5">
               <Label htmlFor="tx-form-currency">Currency</Label>
               <Select
                 value={form.currency}
@@ -309,7 +309,7 @@ function TransactionFormDialogInner({
           {form.type === 'transfer' || form.type === 'investment' ? (
             <div className="space-y-1.5">
               <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1.5">
+                <div className="min-w-0 space-y-1.5">
                   <Label htmlFor="tx-form-from-account">
                     {form.type === 'investment' ? 'From Account (optional)' : 'From Account'}
                   </Label>
@@ -334,7 +334,7 @@ function TransactionFormDialogInner({
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="space-y-1.5">
+                <div className="min-w-0 space-y-1.5">
                   <Label htmlFor="tx-form-to-account">
                     {form.type === 'investment' ? 'To Account (optional)' : 'To Account'}
                   </Label>

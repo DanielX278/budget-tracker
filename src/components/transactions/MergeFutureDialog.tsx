@@ -335,7 +335,7 @@ function MergeFutureDialogInner({
                         type="button"
                         onClick={() => setCurrencyChoice('incoming')}
                         className={cn(
-                          'text-left rounded-md border p-2 transition-colors bg-background cursor-pointer',
+                          'min-w-0 text-left rounded-md border p-2 transition-colors bg-background cursor-pointer',
                           currencyChoice === 'incoming'
                             ? 'border-primary ring-1 ring-primary bg-primary/5'
                             : 'hover:bg-muted/50',
@@ -358,7 +358,7 @@ function MergeFutureDialogInner({
                         type="button"
                         onClick={() => setCurrencyChoice('matched')}
                         className={cn(
-                          'text-left rounded-md border p-2 transition-colors bg-background cursor-pointer',
+                          'min-w-0 text-left rounded-md border p-2 transition-colors bg-background cursor-pointer',
                           currencyChoice === 'matched'
                             ? 'border-primary ring-1 ring-primary bg-primary/5'
                             : 'hover:bg-muted/50',

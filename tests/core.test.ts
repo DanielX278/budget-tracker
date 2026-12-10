@@ -33,6 +33,10 @@ import {
   deleteSavedQuickCalcFlow,
 } from '../src/lib/quick-calc.ts';
 import { convertCurrency, getBaseCurrency, getReferenceCurrency, setBaseCurrency } from '../src/lib/currency-service.ts';
+import {
+  getProjectRecurringSummary,
+  getRecurringGroupedProjectItemIds,
+} from '../src/lib/project-recurring.ts';
 import { parseTaskPayload, parseEmailReceipt } from '../src/lib/notificationParser.ts';
 import { autoImportLocalReceipt, autoImportPhoneCapture } from '../src/lib/receiptAutoImport.ts';
 import {
@@ -3385,4 +3389,223 @@ test('getNextRecurringOccurrence and anchorDate cycle reset ("Pay today")', () =
     endDate: '2026-12-31',
   };
   assert.equal(getNextRecurringOccurrence(endedRule, [paidTodayTx], dec10), null);
+});
+
+test('project-recurring computes open-ended, bounded, project-inherited bounds, grouping, and estimate rollup', () => {
+  const refNow = new Date(2026, 11, 10); // 2026-12-10
+  const project = {
+    id: 'proj-car',
+    name: 'Car',
+    startDate: '2026-10-01',
+  };
+  const boundedProject = {
+    id: 'proj-trip',
+    name: '6-Month Pass',
+    startDate: '2026-10-01',
+    endDate: '2027-02-28',
+  };
+
+  const openEndedRule: RecurringTransaction = {
+    id: 'rt-ins',
+    description: 'Car Insurance',
+    amount: 100,
+    currency: 'CHF',
+    type: 'expense',
+    frequency: 'monthly',
+    startDate: '2026-10-15',
+    projectId: 'proj-car',
+  };
+
+  const boundedRule: RecurringTransaction = {
+    id: 'rt-installment',
+    description: 'Phone Installment',
+    amount: 50,
+    currency: 'CHF',
+    type: 'expense',
+    frequency: 'monthly',
+    startDate: '2026-10-15',
+    endDate: '2027-02-20',
+    projectId: 'proj-car',
+    estimateBudgetId: 'est-tech',
+  };
+
+  const projectBoundedRule: RecurringTransaction = {
+    id: 'rt-pass',
+    description: 'Transit Pass',
+    amount: 80,
+    currency: 'CHF',
+    type: 'expense',
+    frequency: 'monthly',
+    startDate: '2026-11-15',
+    projectId: 'proj-trip',
+  };
+
+  const txs: Transaction[] = [
+    {
+      id: 'tx-ins-1',
+      description: 'Car Insurance',
+      amount: 100,
+      currency: 'CHF',
+      type: 'expense',
+      date: '2026-10-15',
+      paid: true,
+      projectId: 'proj-car',
+      recurringId: 'rt-ins',
+    },
+    {
+      id: 'tx-ins-2',
+      description: 'Car Insurance',
+      amount: 100,
+      currency: 'CHF',
+      type: 'expense',
+      date: '2026-11-15',
+      paid: true,
+      projectId: 'proj-car',
+      recurringId: 'rt-ins',
+    },
+    {
+      id: 'tx-inst-1',
+      description: 'Phone Installment',
+      amount: 50,
+      currency: 'CHF',
+      type: 'expense',
+      date: '2026-10-15',
+      paid: true,
+      projectId: 'proj-car',
+      estimateBudgetId: 'est-tech',
+      recurringId: 'rt-installment',
+    },
+    {
+      id: 'tx-inst-2',
+      description: 'Phone Installment',
+      amount: 50,
+      currency: 'CHF',
+      type: 'expense',
+      date: '2026-11-15',
+      paid: true,
+      projectId: 'proj-car',
+      estimateBudgetId: 'est-tech',
+      recurringId: 'rt-installment',
+    },
+  ];
+
+  const items: ProjectItem[] = [
+    {
+      id: 'pi-ins-1',
+      projectId: 'proj-car',
+      description: 'Car Insurance',
+      amount: 100,
+      currency: 'CHF',
+      type: 'expense',
+      paid: true,
+      paidDate: '2026-10-15',
+      date: '2026-10-15',
+      linkedTransactionId: 'tx-ins-1',
+    },
+    {
+      id: 'pi-ins-2',
+      projectId: 'proj-car',
+      description: 'Car Insurance',
+      amount: 100,
+      currency: 'CHF',
+      type: 'expense',
+      paid: true,
+      paidDate: '2026-11-15',
+      date: '2026-11-15',
+      linkedTransactionId: 'tx-ins-2',
+    },
+    {
+      id: 'pi-oneoff',
+      projectId: 'proj-car',
+      description: 'Winter Tires',
+      amount: 400,
+      currency: 'CHF',
+      type: 'expense',
+      paid: false,
+    },
+    {
+      id: 'est-tech',
+      projectId: 'proj-car',
+      description: 'Tech Budget',
+      amount: 300,
+      currency: 'CHF',
+      type: 'expense',
+      paid: false,
+      isEstimate: true,
+    },
+    {
+      id: 'pi-inst-1',
+      projectId: 'proj-car',
+      parentEstimateId: 'est-tech',
+      description: 'Phone Installment',
+      amount: 50,
+      currency: 'CHF',
+      type: 'expense',
+      paid: true,
+      paidDate: '2026-10-15',
+      date: '2026-10-15',
+      linkedTransactionId: 'tx-inst-1',
+    },
+    {
+      id: 'pi-inst-2',
+      projectId: 'proj-car',
+      parentEstimateId: 'est-tech',
+      description: 'Phone Installment',
+      amount: 50,
+      currency: 'CHF',
+      type: 'expense',
+      paid: true,
+      paidDate: '2026-11-15',
+      date: '2026-11-15',
+      linkedTransactionId: 'tx-inst-2',
+    },
+  ];
+
+  // 1. Open-ended rule: counts paid-so-far only, no unpaid remainder
+  const openSummary = getProjectRecurringSummary(openEndedRule, project, items, txs, 'CHF', refNow);
+  assert.equal(openSummary.isBounded, false);
+  assert.equal(openSummary.paidCount, 2);
+  assert.equal(openSummary.paidAmountBase, 200);
+  assert.equal(openSummary.remainingCount, 0);
+  assert.equal(openSummary.remainingAmountBase, 0);
+  assert.equal(openSummary.plannedTotalCount, null);
+  assert.equal(openSummary.plannedTotalBase, 200);
+
+  // 2. Bounded rule (via rt.endDate): 2 paid (Oct, Nov) + 3 remaining (Dec 15, Jan 15, Feb 15) = 5 total
+  const boundedSummary = getProjectRecurringSummary(boundedRule, project, items, txs, 'CHF', refNow);
+  assert.equal(boundedSummary.isBounded, true);
+  assert.equal(boundedSummary.endDateSource, 'rule');
+  assert.equal(boundedSummary.paidCount, 2);
+  assert.equal(boundedSummary.remainingCount, 3);
+  assert.equal(boundedSummary.plannedTotalCount, 5);
+  assert.equal(boundedSummary.paidAmountBase, 100);
+  assert.equal(boundedSummary.remainingAmountBase, 150);
+  assert.equal(boundedSummary.plannedTotalBase, 250);
+
+  // 3. Rule inheriting project.endDate: Dec 15, Jan 15, Feb 15 -> 3 remaining
+  const inheritedSummary = getProjectRecurringSummary(projectBoundedRule, boundedProject, [], [], 'CHF', refNow);
+  assert.equal(inheritedSummary.isBounded, true);
+  assert.equal(inheritedSummary.endDateSource, 'project');
+  assert.equal(inheritedSummary.paidCount, 0);
+  assert.equal(inheritedSummary.remainingCount, 3);
+  assert.equal(inheritedSummary.plannedTotalBase, 240);
+
+  // 4. Grouping deduplication returns only recurring-linked ProjectItems, leaving one-offs untouched
+  const grouped = getRecurringGroupedProjectItemIds('proj-car', items, txs, [openEndedRule, boundedRule]);
+  assert.deepEqual(Array.from(grouped).sort(), ['pi-ins-1', 'pi-ins-2', 'pi-inst-1', 'pi-inst-2']);
+  assert.equal(grouped.has('pi-oneoff'), false);
+
+  // 5. Estimate rollup with recurringContext folds nested recurring paid + bounded remaining into estimate progress
+  const estItem = items.find(i => i.id === 'est-tech')!;
+  const estCalc = getEstimateBudgetCalculations(estItem, items, 'CHF', {
+    project,
+    recurringTransactions: [openEndedRule, boundedRule],
+    transactions: txs,
+  });
+  assert.equal(estCalc.subItems.length, 0); // recurring payments grouped, not duplicated
+  assert.equal(estCalc.nestedRecurringSummaries.length, 1);
+  assert.equal(estCalc.paidSubItemsSum, 100);
+  assert.equal(estCalc.unpaidSubItemsSum, 150);
+  assert.equal(estCalc.subItemsSum, 250);
+  assert.equal(estCalc.remainingAmount, 50); // 300 - 250
 });

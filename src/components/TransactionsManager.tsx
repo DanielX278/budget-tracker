@@ -2196,7 +2196,7 @@ export function TransactionsManager() {
             </div>
             {!rtForm.isEstimate ? (
               <div className="grid grid-cols-2 gap-4">
-                <div>
+                <div className="min-w-0 space-y-1.5">
                   <Label htmlFor="rt-type">Type</Label>
                   <Select
                     value={rtForm.type}
@@ -2215,7 +2215,7 @@ export function TransactionsManager() {
                     </SelectContent>
                   </Select>
                 </div>
-                <div>
+                <div className="min-w-0 space-y-1.5">
                   <Label>Category (optional)</Label>
                   <CategoryCell
                     triggerVariant="field"
@@ -2237,7 +2237,7 @@ export function TransactionsManager() {
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-4">
-                <div>
+                <div className="min-w-0 space-y-1.5">
                   <Label htmlFor="rt-estimate-type">Type</Label>
                   <Select value={rtForm.type === 'revenue' ? 'revenue' : 'expense'} onValueChange={(v) => setRtForm(f => ({ ...f, type: v as TransactionType }))}>
                     <SelectTrigger id="rt-estimate-type"><SelectValue /></SelectTrigger>
@@ -2247,7 +2247,7 @@ export function TransactionsManager() {
                     </SelectContent>
                   </Select>
                 </div>
-                <div>
+                <div className="min-w-0 space-y-1.5">
                   <Label>Category (optional)</Label>
                   <CategoryCell
                     triggerVariant="field"
@@ -2261,11 +2261,11 @@ export function TransactionsManager() {
               </div>
             )}
             <div className="grid grid-cols-2 gap-4">
-              <div>
+              <div className="min-w-0 space-y-1.5">
                 <Label htmlFor="rt-amount">Amount</Label>
                 <MathInput id="rt-amount" value={rtForm.amount} onValueChange={val => setRtForm(f => ({ ...f, amount: val }))} placeholder="0.00 or e.g. 10+5" />
               </div>
-              <div>
+              <div className="min-w-0 space-y-1.5">
                 <Label htmlFor="rt-currency">Currency</Label>
                 <Select value={rtForm.currency} onValueChange={(v) => setRtForm(f => ({ ...f, currency: v as Currency }))}>
                   <SelectTrigger id="rt-currency"><SelectValue /></SelectTrigger>
@@ -2360,7 +2360,7 @@ export function TransactionsManager() {
                 {rtForm.type === 'transfer' || rtForm.type === 'investment' ? (
                   <div className="space-y-1.5">
                     <div className="grid grid-cols-2 gap-4">
-                      <div>
+                      <div className="min-w-0 space-y-1.5">
                         <Label htmlFor="rt-from-account">
                           {rtForm.type === 'investment' ? 'From Account (optional)' : 'From Account'}
                         </Label>
@@ -2383,7 +2383,7 @@ export function TransactionsManager() {
                           </SelectContent>
                         </Select>
                       </div>
-                      <div>
+                      <div className="min-w-0 space-y-1.5">
                         <Label htmlFor="rt-to-account">
                           {rtForm.type === 'investment' ? 'To Account (optional)' : 'To Account'}
                         </Label>
