@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useMemo } from 'react';
-import { Plus, Pencil, Trash2, Repeat, Eye, EyeOff, FolderOpen, CalendarClock, X, Mail, Check, Tag, GitMerge, Calculator, List, Layers, ArrowLeftRight } from 'lucide-react';
+import { Plus, Pencil, Trash2, Repeat, Eye, EyeOff, FolderOpen, CalendarClock, CalendarCheck2, X, Mail, Check, Tag, GitMerge, Calculator, List, Layers, ArrowLeftRight } from 'lucide-react';
 import { useData } from '@/contexts/DataContext';
 import { formatCurrency } from '@/lib/currency-service';
 import type { Transaction, RecurringTransaction, ProjectItem, Currency, TransactionType, RecurrenceFrequency } from '@/lib/types';
@@ -42,6 +42,7 @@ import { ReceiptImportDialog } from '@/components/ReceiptImportDialog';
 import { Badge } from '@/components/ui/badge';
 import {
   getUnfulfilledRecurringOccurrences,
+  getNextRecurringOccurrence,
   getEstimateDailyRate,
   getEstimateMonthlyEquivalent,
   parseLocalDate,
@@ -66,6 +67,17 @@ function formatYMD(d: Date): string {
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
+}
+
+function formatRelativeNextDay(nextDate: Date, todayDate: Date): string {
+  const diffDays = Math.round(
+    (Date.UTC(nextDate.getFullYear(), nextDate.getMonth(), nextDate.getDate()) -
+      Date.UTC(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate())) /
+      86_400_000,
+  );
+  if (diffDays <= 0) return 'Today';
+  if (diffDays === 1) return 'Tomorrow';
+  return `In ${diffDays}d`;
 }
 
 function getPresetRange(preset: PastDateFilterPreset): { from?: string; to?: string } {
@@ -102,7 +114,7 @@ export function TransactionsManager() {
   const {
     accounts, baseCurrency,
     categories, addCategory,
-    transactions, updateTransaction, updateTransactionsBatch, deleteTransaction, deleteTransactionsBatch,
+    transactions, addTransaction, updateTransaction, updateTransactionsBatch, deleteTransaction, deleteTransactionsBatch,
     recurringTransactions, addRecurringTransaction, updateRecurringTransaction, deleteRecurringTransaction,
     projectItems, projects, addProject, updateProjectItem, mergeTransactionWithProjectItem,
     projectCategoriesEnabled,
@@ -494,7 +506,12 @@ export function TransactionsManager() {
           ignoreDuringProjectDays: false,
         };
     if (editingRt) {
-      updateRecurringTransaction({ ...editingRt, ...data });
+      const startDateChanged = !rtForm.isEstimate && editingRt.startDate !== rtForm.startDate;
+      updateRecurringTransaction({
+        ...editingRt,
+        ...data,
+        anchorDate: rtForm.isEstimate || startDateChanged ? undefined : editingRt.anchorDate,
+      });
       toast.success(rtForm.isEstimate ? 'Estimate updated' : 'Recurring transaction updated');
     } else {
       addRecurringTransaction(data);
@@ -517,6 +534,50 @@ export function TransactionsManager() {
         : `"${rt.description}" moved back to Recurring Transactions`,
     );
   }, [updateRecurringTransaction]);
+
+  const handlePayRecurringToday = useCallback((rt: RecurringTransaction) => {
+    const todayDate = new Date();
+    todayDate.setHours(0, 0, 0, 0);
+    const todayStr = formatYMD(todayDate);
+
+    const newTx: Omit<Transaction, 'id'> = {
+      description: rt.description,
+      amount: rt.amount,
+      currency: rt.currency,
+      type: rt.type,
+      date: todayStr,
+      paid: true,
+      category: rt.category,
+      projectId: rt.projectId,
+      estimateBudgetId: rt.estimateBudgetId,
+      accountId: rt.accountId,
+      toAccountId: rt.toAccountId,
+      source: 'manual',
+      recurringId: rt.id,
+    };
+
+    addTransaction(newTx);
+
+    const updatedRt: RecurringTransaction = {
+      ...rt,
+      anchorDate: todayStr,
+    };
+    updateRecurringTransaction(updatedRt);
+
+    const nextOccurrence = getNextRecurringOccurrence(
+      updatedRt,
+      [...transactions, { ...newTx, id: '__pending__' }],
+      todayDate,
+    );
+    const actionVerb = rt.type === 'revenue' ? 'Received' : rt.type === 'transfer' ? 'Recorded' : 'Paid';
+    if (nextOccurrence) {
+      toast.success(
+        `${actionVerb} "${rt.description}" today — next payment: ${formatDisplayDate(formatYMD(nextOccurrence))}`,
+      );
+    } else {
+      toast.success(`${actionVerb} "${rt.description}" today`);
+    }
+  }, [addTransaction, updateRecurringTransaction, transactions]);
 
   const confirmDeleteRt = useCallback(() => {
     if (rtToDelete) {
@@ -1234,7 +1295,7 @@ export function TransactionsManager() {
                   onCadenceChange={setRecurringCadence}
                   onUpdateCategory={(rt, cat) => updateRecurringTransaction({ ...rt, category: cat })}
                   onLinkToProject={(rt, projId, catName, estId) => handleLinkToProjectForRt(rt, projId, catName, estId)}
-                  onConvertToEstimate={(rt) => convertRtEstimateMode(rt, true)}
+                  onPayToday={handlePayRecurringToday}
                   onToggleIgnored={toggleRtIgnored}
                   onEdit={openEditRt}
                   onDelete={(rt) => { setRtToDelete(rt); setDeleteRtDialogOpen(true); }}
@@ -1249,12 +1310,21 @@ export function TransactionsManager() {
                     <TableHead>Type</TableHead>
                     <TableHead>Frequency</TableHead>
                     <TableHead className="text-right">Amount</TableHead>
-                    <TableHead>Start Date</TableHead>
+                    <TableHead>Next Payment</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {recurringTransactions.filter(rt => !rt.isEstimate).map(rt => (
+                  {recurringTransactions.filter(rt => !rt.isEstimate).map(rt => {
+                    const todayLocal = new Date();
+                    todayLocal.setHours(0, 0, 0, 0);
+                    const nextPaymentDate = getNextRecurringOccurrence(rt, transactions, todayLocal);
+                    const nextPaymentTooltip = [
+                      `Start date: ${formatDisplayDate(rt.startDate)}`,
+                      rt.anchorDate ? `Cycle reset: ${formatDisplayDate(rt.anchorDate)}` : null,
+                      rt.endDate ? `Ends: ${formatDisplayDate(rt.endDate)}` : null,
+                    ].filter(Boolean).join(' · ');
+                    return (
                     <TableRow key={rt.id} className={rt.ignored ? 'opacity-40 grayscale-[0.8] transition-all bg-muted/20' : 'transition-all'}>
                       <TableCell className="font-medium">
                         <div className="flex flex-col gap-0.5">
@@ -1322,18 +1392,37 @@ export function TransactionsManager() {
                           </TableCell>
                         );
                       })()}
-                      <TableCell className="text-muted-foreground whitespace-nowrap">{formatDisplayDate(rt.startDate)}</TableCell>
-                      <TableCell className="text-right whitespace-nowrap">
-                        {(rt.type === 'expense' || rt.type === 'revenue') && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => convertRtEstimateMode(rt, true)}
-                            title="Convert to estimate (daily projection reference)"
-                          >
-                            <Calculator className="h-4 w-4 text-muted-foreground" />
-                          </Button>
+                      <TableCell className="whitespace-nowrap" title={nextPaymentTooltip}>
+                        {nextPaymentDate ? (
+                          <div className="flex items-baseline gap-1.5 tabular-nums">
+                            <span className="text-foreground/90">{formatDisplayDate(formatYMD(nextPaymentDate))}</span>
+                            <span className="text-xs text-muted-foreground">
+                              {formatRelativeNextDay(nextPaymentDate, todayLocal)}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">{rt.endDate ? 'Ended' : '—'}</span>
                         )}
+                      </TableCell>
+                      <TableCell className="text-right whitespace-nowrap">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          disabled={rt.ignored || !nextPaymentDate}
+                          onClick={() => handlePayRecurringToday(rt)}
+                          title={
+                            rt.ignored
+                              ? 'Unhide to pay today'
+                              : !nextPaymentDate
+                                ? 'No upcoming payment'
+                                : rt.type === 'revenue'
+                                  ? 'Receive today (record as paid now & reset next date)'
+                                  : 'Pay today (record as paid now & reset next date)'
+                          }
+                          className="hover:text-emerald-600 dark:hover:text-emerald-400"
+                        >
+                          <CalendarCheck2 className="h-4 w-4 text-muted-foreground" />
+                        </Button>
                         <Button variant="ghost" size="icon" onClick={() => toggleRtIgnored(rt.id)} title={rt.ignored ? "Unhide" : "Hide from calculations"}>
                           {rt.ignored ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
                         </Button>
@@ -1345,7 +1434,8 @@ export function TransactionsManager() {
                         </Button>
                       </TableCell>
                     </TableRow>
-                  ))}
+                    );
+                  })}
                   {recurringTransactions.filter(rt => !rt.isEstimate).length === 0 && (
                     <TableRow>
                       <TableCell colSpan={8} className="text-center text-muted-foreground py-8">
@@ -2416,11 +2506,29 @@ export function TransactionsManager() {
               </>
             )}
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setRtDialogOpen(false)}>Cancel</Button>
-            <Button onClick={handleRtSubmit}>
-              {editingRt ? 'Save Changes' : (rtForm.isEstimate ? 'Add Estimate' : 'Add Recurring')}
-            </Button>
+          <DialogFooter className="flex-col-reverse sm:flex-row sm:justify-between gap-2">
+            {editingRt && !rtForm.isEstimate && (rtForm.type === 'expense' || rtForm.type === 'revenue') ? (
+              <Button
+                type="button"
+                variant="ghost"
+                className="text-muted-foreground hover:text-foreground sm:mr-auto"
+                onClick={() => {
+                  convertRtEstimateMode(editingRt, true);
+                  setRtDialogOpen(false);
+                  setEditingRt(null);
+                  setRtAliasInput('');
+                }}
+              >
+                <Calculator className="h-4 w-4 mr-1.5" />
+                Convert to estimate
+              </Button>
+            ) : <span />}
+            <div className="flex items-center justify-end gap-2">
+              <Button variant="outline" onClick={() => setRtDialogOpen(false)}>Cancel</Button>
+              <Button onClick={handleRtSubmit}>
+                {editingRt ? 'Save Changes' : (rtForm.isEstimate ? 'Add Estimate' : 'Add Recurring')}
+              </Button>
+            </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>

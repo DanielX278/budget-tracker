@@ -215,6 +215,7 @@ function rowToRecurringTransaction(row: ReturnType<typeof getAllRecurringTransac
     id: row.id, description: row.description, amount: row.amount,
     currency: row.currency as Currency, type: row.type as TransactionType,
     frequency: row.frequency as RecurrenceFrequency, startDate: row.startDate,
+    anchorDate: row.anchorDate ?? undefined,
     endDate: row.endDate ?? undefined, category: row.category ?? undefined,
     projectId: row.projectId ?? undefined,
     estimateBudgetId: row.estimateBudgetId ?? undefined,
@@ -739,7 +740,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         updateRecurringTransactionRow({
           id: rt.id, description: rt.description, amount: rt.amount,
           currency: rt.currency, type: rt.type, frequency: rt.frequency,
-          startDate: rt.startDate, endDate: rt.endDate ?? null,
+          startDate: rt.startDate, anchorDate: rt.anchorDate ?? null, endDate: rt.endDate ?? null,
           category: rt.category ?? null, projectId: rt.projectId ?? null,
           estimateBudgetId: rt.estimateBudgetId ?? null,
           ignored: rt.ignored ? 1 : 0,
@@ -1433,7 +1434,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     insertRecurringTransaction({
       id, description: nextRt.description, amount: nextRt.amount,
       currency: nextRt.currency, type: nextRt.type, frequency: nextRt.frequency,
-      startDate: nextRt.startDate, endDate: nextRt.endDate ?? null,
+      startDate: nextRt.startDate, anchorDate: nextRt.anchorDate ?? null, endDate: nextRt.endDate ?? null,
       category: nextRt.category ?? null, projectId: nextRt.projectId ?? null,
       estimateBudgetId: nextRt.estimateBudgetId ?? null,
       ignored: nextRt.ignored ? 1 : 0,
@@ -1464,7 +1465,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     updateRecurringTransactionRow({
       id: normalized.id, description: normalized.description, amount: normalized.amount,
       currency: normalized.currency, type: normalized.type, frequency: normalized.frequency,
-      startDate: normalized.startDate, endDate: normalized.endDate ?? null,
+      startDate: normalized.startDate, anchorDate: normalized.anchorDate ?? null, endDate: normalized.endDate ?? null,
       category: normalized.category ?? null, projectId: normalized.projectId ?? null,
       estimateBudgetId: normalized.estimateBudgetId ?? null,
       ignored: normalized.ignored ? 1 : 0,

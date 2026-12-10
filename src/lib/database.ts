@@ -165,6 +165,7 @@ CREATE TABLE IF NOT EXISTS recurring_transactions (
   type TEXT NOT NULL,
   frequency TEXT NOT NULL,
   startDate TEXT NOT NULL,
+  anchorDate TEXT,
   endDate TEXT,
   category TEXT,
   projectId TEXT,
@@ -351,6 +352,9 @@ function runMigrationsAndDefaults(database: Database): void {
     }
     if (!rColNames.includes('ignoreDuringProjectDays')) {
       database.run("ALTER TABLE recurring_transactions ADD COLUMN ignoreDuringProjectDays INTEGER NOT NULL DEFAULT 0");
+    }
+    if (!rColNames.includes('anchorDate')) {
+      database.run("ALTER TABLE recurring_transactions ADD COLUMN anchorDate TEXT");
     }
 
     // Backfill projectId on transactions from linked project_items if any
@@ -763,6 +767,7 @@ interface RecurringTransactionRow {
   type: string;
   frequency: string;
   startDate: string;
+  anchorDate?: string | null;
   endDate: string | null;
   category: string | null;
   projectId: string | null;
@@ -782,15 +787,15 @@ export function getAllRecurringTransactions(): RecurringTransactionRow[] {
 
 export function insertRecurringTransaction(rt: RecurringTransactionRow): void {
   runSQL(
-    'INSERT INTO recurring_transactions (id, description, amount, currency, type, frequency, startDate, endDate, category, projectId, estimateBudgetId, ignored, accountId, toAccountId, matchAliases, variableAmount, isEstimate, ignoreDuringProjectDays) VALUES (:id, :description, :amount, :currency, :type, :frequency, :startDate, :endDate, :category, :projectId, :estimateBudgetId, :ignored, :accountId, :toAccountId, :matchAliases, :variableAmount, :isEstimate, :ignoreDuringProjectDays)',
-    { ':id': rt.id, ':description': rt.description, ':amount': rt.amount, ':currency': rt.currency, ':type': rt.type, ':frequency': rt.frequency, ':startDate': rt.startDate, ':endDate': rt.endDate, ':category': rt.category, ':projectId': rt.projectId, ':estimateBudgetId': rt.estimateBudgetId ?? null, ':ignored': rt.ignored, ':accountId': rt.accountId, ':toAccountId': rt.toAccountId ?? null, ':matchAliases': rt.matchAliases ?? null, ':variableAmount': rt.variableAmount ?? 0, ':isEstimate': rt.isEstimate ?? 0, ':ignoreDuringProjectDays': rt.ignoreDuringProjectDays ?? 0 },
+    'INSERT INTO recurring_transactions (id, description, amount, currency, type, frequency, startDate, anchorDate, endDate, category, projectId, estimateBudgetId, ignored, accountId, toAccountId, matchAliases, variableAmount, isEstimate, ignoreDuringProjectDays) VALUES (:id, :description, :amount, :currency, :type, :frequency, :startDate, :anchorDate, :endDate, :category, :projectId, :estimateBudgetId, :ignored, :accountId, :toAccountId, :matchAliases, :variableAmount, :isEstimate, :ignoreDuringProjectDays)',
+    { ':id': rt.id, ':description': rt.description, ':amount': rt.amount, ':currency': rt.currency, ':type': rt.type, ':frequency': rt.frequency, ':startDate': rt.startDate, ':anchorDate': rt.anchorDate ?? null, ':endDate': rt.endDate, ':category': rt.category, ':projectId': rt.projectId, ':estimateBudgetId': rt.estimateBudgetId ?? null, ':ignored': rt.ignored, ':accountId': rt.accountId, ':toAccountId': rt.toAccountId ?? null, ':matchAliases': rt.matchAliases ?? null, ':variableAmount': rt.variableAmount ?? 0, ':isEstimate': rt.isEstimate ?? 0, ':ignoreDuringProjectDays': rt.ignoreDuringProjectDays ?? 0 },
   );
 }
 
 export function updateRecurringTransactionRow(rt: RecurringTransactionRow): void {
   runSQL(
-    'UPDATE recurring_transactions SET description = :description, amount = :amount, currency = :currency, type = :type, frequency = :frequency, startDate = :startDate, endDate = :endDate, category = :category, projectId = :projectId, estimateBudgetId = :estimateBudgetId, ignored = :ignored, accountId = :accountId, toAccountId = :toAccountId, matchAliases = :matchAliases, variableAmount = :variableAmount, isEstimate = :isEstimate, ignoreDuringProjectDays = :ignoreDuringProjectDays WHERE id = :id',
-    { ':id': rt.id, ':description': rt.description, ':amount': rt.amount, ':currency': rt.currency, ':type': rt.type, ':frequency': rt.frequency, ':startDate': rt.startDate, ':endDate': rt.endDate, ':category': rt.category, ':projectId': rt.projectId, ':estimateBudgetId': rt.estimateBudgetId ?? null, ':ignored': rt.ignored, ':accountId': rt.accountId, ':toAccountId': rt.toAccountId ?? null, ':matchAliases': rt.matchAliases ?? null, ':variableAmount': rt.variableAmount ?? 0, ':isEstimate': rt.isEstimate ?? 0, ':ignoreDuringProjectDays': rt.ignoreDuringProjectDays ?? 0 },
+    'UPDATE recurring_transactions SET description = :description, amount = :amount, currency = :currency, type = :type, frequency = :frequency, startDate = :startDate, anchorDate = :anchorDate, endDate = :endDate, category = :category, projectId = :projectId, estimateBudgetId = :estimateBudgetId, ignored = :ignored, accountId = :accountId, toAccountId = :toAccountId, matchAliases = :matchAliases, variableAmount = :variableAmount, isEstimate = :isEstimate, ignoreDuringProjectDays = :ignoreDuringProjectDays WHERE id = :id',
+    { ':id': rt.id, ':description': rt.description, ':amount': rt.amount, ':currency': rt.currency, ':type': rt.type, ':frequency': rt.frequency, ':startDate': rt.startDate, ':anchorDate': rt.anchorDate ?? null, ':endDate': rt.endDate, ':category': rt.category, ':projectId': rt.projectId, ':estimateBudgetId': rt.estimateBudgetId ?? null, ':ignored': rt.ignored, ':accountId': rt.accountId, ':toAccountId': rt.toAccountId ?? null, ':matchAliases': rt.matchAliases ?? null, ':variableAmount': rt.variableAmount ?? 0, ':isEstimate': rt.isEstimate ?? 0, ':ignoreDuringProjectDays': rt.ignoreDuringProjectDays ?? 0 },
   );
 }
 

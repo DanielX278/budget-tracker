@@ -102,6 +102,7 @@ import {
   findRetroactiveMatches,
   countUnfulfilledRecurringOccurrences,
   getUnfulfilledRecurringOccurrences,
+  getNextRecurringOccurrence,
   getEstimateDailyRate,
   getEstimateMonthlyEquivalent,
   getProjectionDays,
@@ -3307,4 +3308,81 @@ test('autoImportPhoneCapture marks transactions reconciled when importAsReconcil
   assert.equal(postRes.status, 'imported');
   assert.equal(postRes.reconciled, undefined);
   assert.equal(added[2].reconciled, undefined);
+});
+
+test('getNextRecurringOccurrence and anchorDate cycle reset ("Pay today")', () => {
+  const ymd = (d: Date | null) =>
+    d
+      ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      : null;
+
+  const baseRule: RecurringTransaction = {
+    id: 'rt-gym',
+    description: 'Gym',
+    amount: 60,
+    currency: 'CHF',
+    type: 'expense',
+    frequency: 'monthly',
+    startDate: '2026-10-25',
+  };
+
+  const dec10 = new Date(2026, 11, 10);
+
+  // Before paying early, next expected payment is Dec 25
+  assert.equal(ymd(getNextRecurringOccurrence(baseRule, [], dec10)), '2026-12-25');
+
+  // Simulate "Pay today" on Dec 10 (15 days before Dec 25 deadline, outside ±7d window):
+  // creates paid tx on Dec 10 and sets anchorDate = '2026-12-10'
+  const paidTodayTx: Transaction = {
+    id: 'tx-gym-dec10',
+    description: 'Gym',
+    amount: 60,
+    currency: 'CHF',
+    type: 'expense',
+    date: '2026-12-10',
+    paid: true,
+    recurringId: 'rt-gym',
+  };
+  const resetRule: RecurringTransaction = {
+    ...baseRule,
+    anchorDate: '2026-12-10',
+  };
+
+  // Next expected payment resets from today -> Jan 10, 2027 (Dec 25 is skipped)
+  assert.equal(ymd(getNextRecurringOccurrence(resetRule, [paidTodayTx], dec10)), '2027-01-10');
+
+  // Historical occurrences before anchorDate (Oct 25, Nov 25) are preserved
+  const pastUnfulfilled = getUnfulfilledRecurringOccurrences(
+    resetRule,
+    [paidTodayTx],
+    new Date(2026, 9, 25),
+    new Date(2026, 11, 9),
+  ).map(ymd);
+  assert.deepEqual(pastUnfulfilled, ['2026-10-25', '2026-11-25']);
+
+  // The next day (Dec 11), Dec 10 is already fulfilled by paidTodayTx and does not duplicate
+  const pastAsOfDec11 = getUnfulfilledRecurringOccurrences(
+    resetRule,
+    [paidTodayTx],
+    new Date(2026, 9, 25),
+    new Date(2026, 11, 10),
+  ).map(ymd);
+  assert.deepEqual(pastAsOfDec11, ['2026-10-25', '2026-11-25']);
+
+  // Future-starting rule paid early on Dec 10 resets cleanly to Jan 10
+  const futureRule: RecurringTransaction = {
+    ...baseRule,
+    id: 'rt-future',
+    startDate: '2026-12-25',
+    anchorDate: '2026-12-10',
+  };
+  const futurePaidTx: Transaction = { ...paidTodayTx, id: 'tx-future', recurringId: 'rt-future' };
+  assert.equal(ymd(getNextRecurringOccurrence(futureRule, [futurePaidTx], dec10)), '2027-01-10');
+
+  // Ended rule returns null once past endDate
+  const endedRule: RecurringTransaction = {
+    ...resetRule,
+    endDate: '2026-12-31',
+  };
+  assert.equal(getNextRecurringOccurrence(endedRule, [paidTodayTx], dec10), null);
 });

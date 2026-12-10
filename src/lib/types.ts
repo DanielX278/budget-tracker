@@ -115,6 +115,7 @@ export interface RecurringTransaction {
   type: TransactionType;
   frequency: RecurrenceFrequency;
   startDate: string; // ISO date string
+  anchorDate?: string; // Optional ISO date string resetting future cycle schedule from a manual early payment
   endDate?: string; // Optional end date
   category?: string;
   projectId?: string;

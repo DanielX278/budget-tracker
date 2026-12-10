@@ -1,10 +1,11 @@
 import { Fragment, useMemo, useState } from 'react';
-import { ChevronDown, ChevronsDownUp, ChevronsUpDown, EyeOff, Pencil, Repeat, Calculator, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronsDownUp, ChevronsUpDown, EyeOff, Pencil, Repeat, CalendarCheck2, Trash2 } from 'lucide-react';
 import { useData } from '@/contexts/DataContext';
 import { convertCurrency, formatCurrency } from '@/lib/currency-service';
 import { getCategoryMeta } from '@/lib/categories';
+import { getNextRecurringOccurrence } from '@/lib/recurring-matcher';
 import type { RecurrenceFrequency, RecurringTransaction } from '@/lib/types';
-import { cn } from '@/lib/utils';
+import { cn, formatDisplayDate } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { SegmentedControl } from '@/components/ui/segmented-control';
@@ -71,6 +72,14 @@ function convertRecurringAmountToCadence(
 interface NormalizedExpenseItem {
   rt: RecurringTransaction;
   normalizedBaseAmount: number;
+  nextPaymentDate: Date | null;
+}
+
+function formatYMD(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
 interface CategoryExpenseGroup {
@@ -92,7 +101,7 @@ interface RecurringCategoryViewProps {
   onCadenceChange: (cadence: RecurringPreviewCadence) => void;
   onUpdateCategory: (rt: RecurringTransaction, category: string | undefined) => void;
   onLinkToProject: (rt: RecurringTransaction, projectId: string, categoryName: string, estimateBudgetId?: string) => void;
-  onConvertToEstimate: (rt: RecurringTransaction) => void;
+  onPayToday: (rt: RecurringTransaction) => void;
   onToggleIgnored: (id: string) => void;
   onEdit: (rt: RecurringTransaction) => void;
   onDelete: (rt: RecurringTransaction) => void;
@@ -105,12 +114,12 @@ export function RecurringCategoryView({
   onCadenceChange,
   onUpdateCategory,
   onLinkToProject,
-  onConvertToEstimate,
+  onPayToday,
   onToggleIgnored,
   onEdit,
   onDelete,
 }: RecurringCategoryViewProps) {
-  const { categories, projects, baseCurrency, ratesVersion } = useData();
+  const { categories, projects, transactions, baseCurrency, ratesVersion } = useData();
   const [expandedCategories, setExpandedCategories] = useState<Set<string>>(() => new Set());
 
   const cadenceMeta = CADENCE_OPTIONS.find((c) => c.id === cadence) ?? CADENCE_OPTIONS[0];
@@ -134,18 +143,19 @@ export function RecurringCategoryView({
 
       const amountInBase = convertCurrency(rt.amount, rt.currency, baseCurrency);
       const normalizedBaseAmount = convertRecurringAmountToCadence(amountInBase, rt.frequency, cadence);
+      const nextPaymentDate = getNextRecurringOccurrence(rt, transactions);
 
       grandTotalAcc += normalizedBaseAmount;
 
       const existing = byCategory.get(key);
       if (existing) {
-        existing.items.push({ rt, normalizedBaseAmount });
+        existing.items.push({ rt, normalizedBaseAmount, nextPaymentDate });
         existing.total += normalizedBaseAmount;
       } else {
         byCategory.set(key, {
           label,
           isUncategorised,
-          items: [{ rt, normalizedBaseAmount }],
+          items: [{ rt, normalizedBaseAmount, nextPaymentDate }],
           total: normalizedBaseAmount,
         });
       }
@@ -183,7 +193,7 @@ export function RecurringCategoryView({
       grandTotal: grandTotalAcc,
       totalItemsCount: expenses.length,
     };
-  }, [recurringTransactions, baseCurrency, cadence, categories, projects, ratesVersion]);
+  }, [recurringTransactions, transactions, baseCurrency, cadence, categories, projects, ratesVersion]);
 
   const toggleCategory = (key: string) => {
     setExpandedCategories((prev) => {
@@ -371,9 +381,10 @@ export function RecurringCategoryView({
                 </TableRow>
 
                 {isExpanded &&
-                  group.items.map(({ rt, normalizedBaseAmount }, idx) => {
+                  group.items.map(({ rt, normalizedBaseAmount, nextPaymentDate }, idx) => {
                     const isLast = idx === group.items.length - 1;
                     const needsOriginalNote = rt.frequency !== cadence || rt.currency !== baseCurrency;
+                    const nextPaymentStr = nextPaymentDate ? formatDisplayDate(formatYMD(nextPaymentDate)) : null;
                     return (
                       <TableRow
                         key={rt.id}
@@ -428,17 +439,22 @@ export function RecurringCategoryView({
                         <TableCell
                           className="text-xs text-muted-foreground truncate"
                           title={
-                            needsOriginalNote
-                              ? `${rt.frequency} (${formatCurrency(rt.amount, rt.currency)}/${FREQUENCY_SHORT_LABELS[rt.frequency]})`
-                              : rt.frequency
+                            `${rt.frequency}${needsOriginalNote ? ` (${formatCurrency(rt.amount, rt.currency)}/${FREQUENCY_SHORT_LABELS[rt.frequency]})` : ''}${nextPaymentStr ? ` · Next payment: ${nextPaymentStr}` : ' · Ended'}`
                           }
                         >
-                          <span className="capitalize">{rt.frequency}</span>
-                          {needsOriginalNote && (
-                            <span className="ml-1.5 opacity-80 tabular-nums">
-                              ({formatCurrency(rt.amount, rt.currency)}/{FREQUENCY_SHORT_LABELS[rt.frequency]})
+                          <div className="flex flex-col">
+                            <div className="truncate">
+                              <span className="capitalize">{rt.frequency}</span>
+                              {needsOriginalNote && (
+                                <span className="ml-1.5 opacity-80 tabular-nums">
+                                  ({formatCurrency(rt.amount, rt.currency)}/{FREQUENCY_SHORT_LABELS[rt.frequency]})
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[11px] opacity-80 tabular-nums">
+                              {nextPaymentStr ? `Next ${nextPaymentStr}` : 'Ended'}
                             </span>
-                          )}
+                          </div>
                         </TableCell>
 
                         <TableCell className="text-right font-medium text-red-600 dark:text-red-400 tabular-nums whitespace-nowrap">
@@ -452,10 +468,12 @@ export function RecurringCategoryView({
                           <Button
                             variant="ghost"
                             size="icon"
-                            onClick={() => onConvertToEstimate(rt)}
-                            title="Convert to estimate (daily projection reference)"
+                            disabled={!nextPaymentDate}
+                            onClick={() => onPayToday(rt)}
+                            title={nextPaymentDate ? 'Pay today (record as paid now & reset next date)' : 'Recurring expense has ended'}
+                            className="hover:text-emerald-600 dark:hover:text-emerald-400"
                           >
-                            <Calculator className="h-4 w-4 text-muted-foreground" />
+                            <CalendarCheck2 className="h-4 w-4 text-muted-foreground" />
                           </Button>
                           <Button
                             variant="ghost"

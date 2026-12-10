@@ -254,39 +254,69 @@ function advanceOccurrence(anchorDay: number, current: Date, frequency: Recurren
 
 /**
  * Generates all scheduled occurrence dates for a recurring rule within [rangeStart, rangeEnd] (inclusive).
+ * When `rt.anchorDate` is set, dates strictly before `anchorDate` follow `startDate` while dates on or
+ * after `anchorDate` reset their cycle anchor to `anchorDate`.
  */
 export function generateOccurrencesInRange(
-  rt: Pick<RecurringTransaction, 'startDate' | 'endDate' | 'frequency'>,
+  rt: Pick<RecurringTransaction, 'startDate' | 'anchorDate' | 'endDate' | 'frequency'>,
   rangeStart: Date,
   rangeEnd: Date,
 ): Date[] {
   const start = parseLocalDate(rt.startDate);
   if (Number.isNaN(start.getTime())) return [];
   const end = rt.endDate ? parseLocalDate(rt.endDate) : null;
+  const anchor = rt.anchorDate ? parseLocalDate(rt.anchorDate) : null;
+  const validAnchor = anchor && !Number.isNaN(anchor.getTime()) ? anchor : null;
 
   const from = new Date(rangeStart.getFullYear(), rangeStart.getMonth(), rangeStart.getDate());
   const to = new Date(rangeEnd.getFullYear(), rangeEnd.getMonth(), rangeEnd.getDate());
 
-  if (start > to) return [];
   if (end && end < from) return [];
 
-  const anchorDay = start.getDate();
-  let cursor = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+  const collectSegment = (segStart: Date, segFrom: Date, segTo: Date): Date[] => {
+    if (segStart > segTo || segFrom > segTo) return [];
+    const anchorDay = segStart.getDate();
+    let cursor = new Date(segStart.getFullYear(), segStart.getMonth(), segStart.getDate());
 
-  // Fast-forward to first occurrence >= from
-  let guard = 0;
-  while (cursor < from && guard < 10_000) {
-    cursor = advanceOccurrence(anchorDay, cursor, rt.frequency);
-    guard++;
+    let guard = 0;
+    while (cursor < segFrom && guard < 10_000) {
+      cursor = advanceOccurrence(anchorDay, cursor, rt.frequency);
+      guard++;
+    }
+
+    const out: Date[] = [];
+    while (cursor <= segTo && guard < 20_000) {
+      if (end && cursor > end) break;
+      out.push(new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate()));
+      cursor = advanceOccurrence(anchorDay, cursor, rt.frequency);
+      guard++;
+    }
+    return out;
+  };
+
+  if (!validAnchor) {
+    return collectSegment(start, from, to);
   }
 
   const out: Date[] = [];
-  while (cursor <= to && guard < 20_000) {
-    if (end && cursor > end) break;
-    out.push(new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate()));
-    cursor = advanceOccurrence(anchorDay, cursor, rt.frequency);
-    guard++;
+
+  // Historical segment strictly before anchorDate (preserves past schedule)
+  if (start < validAnchor && from < validAnchor) {
+    const dayBeforeAnchor = new Date(
+      validAnchor.getFullYear(),
+      validAnchor.getMonth(),
+      validAnchor.getDate() - 1,
+    );
+    const preTo = to < dayBeforeAnchor ? to : dayBeforeAnchor;
+    out.push(...collectSegment(start, from, preTo));
   }
+
+  // Re-anchored segment starting from anchorDate onward
+  if (to >= validAnchor && (!end || validAnchor <= end)) {
+    const postFrom = from > validAnchor ? from : validAnchor;
+    out.push(...collectSegment(validAnchor, postFrom, to));
+  }
+
   return out;
 }
 
@@ -298,7 +328,7 @@ export function generateOccurrencesInRange(
  * Each linked paid transaction fulfills at most one occurrence (closest match).
  */
 export function getUnfulfilledRecurringOccurrences(
-  rt: Pick<RecurringTransaction, 'id' | 'startDate' | 'endDate' | 'frequency' | 'isEstimate'>,
+  rt: Pick<RecurringTransaction, 'id' | 'startDate' | 'anchorDate' | 'endDate' | 'frequency' | 'isEstimate'>,
   allTransactions: Array<Pick<Transaction, 'recurringId' | 'paid' | 'ignored' | 'date'>>,
   rangeStart: Date,
   rangeEnd: Date,
@@ -365,7 +395,7 @@ export function getUnfulfilledRecurringOccurrences(
  * and `targetDateValue` (or `now + monthsAhead`).
  */
 export function countUnfulfilledRecurringOccurrences(
-  rt: Pick<RecurringTransaction, 'id' | 'startDate' | 'endDate' | 'frequency' | 'isEstimate'>,
+  rt: Pick<RecurringTransaction, 'id' | 'startDate' | 'anchorDate' | 'endDate' | 'frequency' | 'isEstimate'>,
   allTransactions: Array<Pick<Transaction, 'recurringId' | 'paid' | 'ignored' | 'date'>>,
   targetDateValue?: string | null,
   monthsAhead: number = 6,
@@ -386,6 +416,44 @@ export function countUnfulfilledRecurringOccurrences(
 
   if (futureDate < now) return 0;
   return getUnfulfilledRecurringOccurrences(rt, allTransactions, now, futureDate).length;
+}
+
+/**
+ * Returns the earliest unfulfilled occurrence of `rt` on or after `referenceNow` (default today),
+ * or `null` if the recurring rule is an estimate or has ended with no remaining occurrences.
+ */
+export function getNextRecurringOccurrence(
+  rt: Pick<RecurringTransaction, 'id' | 'startDate' | 'anchorDate' | 'endDate' | 'frequency' | 'isEstimate'>,
+  allTransactions: Array<Pick<Transaction, 'recurringId' | 'paid' | 'ignored' | 'date'>>,
+  referenceNow?: Date,
+): Date | null {
+  if (rt.isEstimate) return null;
+  const now = referenceNow
+    ? new Date(referenceNow.getFullYear(), referenceNow.getMonth(), referenceNow.getDate())
+    : (() => {
+        const d = new Date();
+        d.setHours(0, 0, 0, 0);
+        return d;
+      })();
+
+  const end = rt.endDate ? parseLocalDate(rt.endDate) : null;
+  if (end && !Number.isNaN(end.getTime()) && end < now) return null;
+
+  const baseDate = rt.anchorDate ? parseLocalDate(rt.anchorDate) : parseLocalDate(rt.startDate);
+  if (Number.isNaN(baseDate.getTime())) return null;
+
+  const searchAnchor = baseDate > now ? baseDate : now;
+  const yearsAhead = rt.frequency === 'yearly' ? 5 : 2;
+  const searchEnd = new Date(
+    searchAnchor.getFullYear() + yearsAhead,
+    searchAnchor.getMonth(),
+    searchAnchor.getDate(),
+  );
+  const effectiveEnd = end && !Number.isNaN(end.getTime()) && end < searchEnd ? end : searchEnd;
+  if (effectiveEnd < now) return null;
+
+  const upcoming = getUnfulfilledRecurringOccurrences(rt, allTransactions, now, effectiveEnd);
+  return upcoming.length > 0 ? upcoming[0] : null;
 }
 
 // ─── Alias + Amount Matching ─────────────────────────────────────────
