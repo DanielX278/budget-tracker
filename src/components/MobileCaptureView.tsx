@@ -27,6 +27,8 @@ import {
   Info,
   Plus,
   Settings,
+  History,
+  Upload,
 } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -49,8 +51,10 @@ import {
 } from '@/lib/mobileOutbox';
 import {
   getCachedMobileMetadata,
+  saveCachedMobileMetadata,
   clearMobilePairing,
   setMobileCompanionMode,
+  isCaptureBeforeReconciliation,
   type PairingConfig,
   type DesktopSyncMetadata,
 } from '@/lib/pairingStorage';
@@ -124,6 +128,22 @@ function formatDuration(seconds: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
+function formatReconciliationTime(iso?: string): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  try {
+    return date.toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return iso.slice(0, 16).replace('T', ' ');
+  }
+}
+
 const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024; // 8 MB guard for WebRTC P2P transfer
 
 export function MobileCaptureView({
@@ -172,6 +192,7 @@ export function MobileCaptureView({
   const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const selectedAccountRef = useRef(selectedAccount);
   const connStateRef = useRef(connState);
+  const metadataRef = useRef<DesktopSyncMetadata | null>(metadata);
 
   useEffect(() => {
     selectedAccountRef.current = selectedAccount;
@@ -180,6 +201,10 @@ export function MobileCaptureView({
   useEffect(() => {
     connStateRef.current = connState;
   }, [connState]);
+
+  useEffect(() => {
+    metadataRef.current = metadata;
+  }, [metadata]);
 
   // Refresh relative sync timestamp once per minute
   useEffect(() => {
@@ -219,10 +244,19 @@ export function MobileCaptureView({
   const flushPending = useCallback(async () => {
     const client = clientRef.current;
     if (!client) return;
+    const lastReconciliationAt = metadataRef.current?.lastReconciliationAt;
     const all = await listOutboxItems();
-    const queue = all.filter(
-      i => (i.status === 'pending' || i.status === 'pending_update') && !inFlightRef.current.has(i.id),
-    );
+    const queue = all.filter((i) => {
+      if (inFlightRef.current.has(i.id)) return false;
+      if (i.status === 'pending_update') return true;
+      if (i.status !== 'pending') return false;
+      // Hold back captures made before the last desktop balance reconciliation
+      // until the user explicitly chooses to upload them as reconciled history or discard them.
+      if (!i.importAsReconciled && isCaptureBeforeReconciliation(i.createdAt, lastReconciliationAt)) {
+        return false;
+      }
+      return true;
+    });
     for (const item of queue) {
       let sent = false;
       if (item.status === 'pending_update' && item.syncedTransactionId && item.pendingPatch) {
@@ -263,11 +297,34 @@ export function MobileCaptureView({
           },
           onMetadata: (meta) => {
             if (!active) return;
+            // Update ref synchronously so `onStateChange('connected') -> flushPending()` sees fresh `lastReconciliationAt`
+            metadataRef.current = meta;
             setMetadata(meta);
             setNowTick(Date.now());
           },
           onAck: (ack: SyncAckPayload) => {
             clearInFlight(ack.id);
+            if (ack.status === 'needs_reconciliation_decision') {
+              if (ack.lastReconciliationAt) {
+                const nextMeta: DesktopSyncMetadata = {
+                  ...(metadataRef.current ?? { accounts: [], baseCurrency: 'CHF' }),
+                  lastReconciliationAt: ack.lastReconciliationAt,
+                };
+                metadataRef.current = nextMeta;
+                saveCachedMobileMetadata(nextMeta);
+                if (active) setMetadata(nextMeta);
+              }
+              void updateOutboxItem(ack.id, {
+                status: 'pending',
+                importAsReconciled: undefined,
+                failureReason: undefined,
+              }).then(() => {
+                if (!active) return;
+                void refreshItems();
+                toast.info('Capture paused — recorded before your last balance reconciliation. Choose Upload (past) or Discard.');
+              });
+              return;
+            }
             if (ack.status === 'unparseable') {
               const reason = ack.reason || 'Could not detect an amount';
               void markOutboxItemFailed(ack.id, reason, ack.summary).then(() => {
@@ -287,6 +344,7 @@ export function MobileCaptureView({
               accountName: ack.accountName,
               usedOcrFallback: ack.usedOcrFallback,
               wasDuplicate: ack.status === 'duplicate',
+              reconciled: ack.reconciled,
             }).then(() => {
               if (!active) return;
               void refreshItems();
@@ -294,6 +352,8 @@ export function MobileCaptureView({
                 toast.success('Updated on desktop');
               } else if (ack.status === 'duplicate') {
                 toast.info('Already logged on desktop (duplicate skipped)');
+              } else if (ack.reconciled) {
+                toast.success('Uploaded as past (reconciled · no cash impact)');
               }
             });
           },
@@ -868,9 +928,78 @@ export function MobileCaptureView({
     onExitCompanionMode();
   };
 
-  const pendingCount = items.filter(i => i.status === 'pending' || i.status === 'pending_update').length;
+  const lastReconciliationAt = metadata?.lastReconciliationAt;
+  const isItemHeldPreReconciliation = useCallback(
+    (item: PhoneCaptureItem) =>
+      item.status === 'pending' &&
+      !item.importAsReconciled &&
+      isCaptureBeforeReconciliation(item.createdAt, lastReconciliationAt),
+    [lastReconciliationAt],
+  );
+  const preReconciliationItems = useMemo(
+    () => items.filter(isItemHeldPreReconciliation),
+    [items, isItemHeldPreReconciliation],
+  );
+  const preReconciliationLabel = useMemo(
+    () => formatReconciliationTime(lastReconciliationAt),
+    [lastReconciliationAt],
+  );
+
+  const pendingCount = items.filter(
+    i => (i.status === 'pending' || i.status === 'pending_update') && !isItemHeldPreReconciliation(i),
+  ).length;
   const failedCount = items.filter(i => i.status === 'failed').length;
   const syncedCount = items.filter(i => i.status === 'synced').length;
+
+  const handleUploadPreReconciliationItem = useCallback(async (item: PhoneCaptureItem) => {
+    clearInFlight(item.id);
+    await updateOutboxItem(item.id, {
+      status: 'pending',
+      importAsReconciled: true,
+      failureReason: undefined,
+    });
+    await refreshItems();
+    if (connStateRef.current === 'connected') {
+      void flushPending();
+      toast.success('Uploading as past (reconciled · no cash impact)…');
+    } else {
+      toast.info('Marked to upload as past once desktop connects');
+    }
+  }, [clearInFlight, flushPending, refreshItems]);
+
+  const handleUploadAllPreReconciliation = useCallback(async () => {
+    if (preReconciliationItems.length === 0) return;
+    for (const item of preReconciliationItems) {
+      clearInFlight(item.id);
+      await updateOutboxItem(item.id, {
+        status: 'pending',
+        importAsReconciled: true,
+        failureReason: undefined,
+      });
+    }
+    await refreshItems();
+    if (connStateRef.current === 'connected') {
+      void flushPending();
+      toast.success(
+        `Uploading ${preReconciliationItems.length} past capture${preReconciliationItems.length === 1 ? '' : 's'} (reconciled · no cash impact)…`,
+      );
+    } else {
+      toast.info(
+        `Marked ${preReconciliationItems.length} capture${preReconciliationItems.length === 1 ? '' : 's'} to upload as past once desktop connects`,
+      );
+    }
+  }, [preReconciliationItems, clearInFlight, flushPending, refreshItems]);
+
+  const handleDiscardAllPreReconciliation = useCallback(async () => {
+    if (preReconciliationItems.length === 0) return;
+    const count = preReconciliationItems.length;
+    for (const item of preReconciliationItems) {
+      clearInFlight(item.id);
+      await deleteOutboxItem(item.id);
+    }
+    await refreshItems();
+    toast.info(`Discarded ${count} pre-reconciliation capture${count === 1 ? '' : 's'}`);
+  }, [preReconciliationItems, clearInFlight, refreshItems]);
 
   const visibleAccounts = useMemo(() => {
     const all = metadata?.accounts ?? [];
@@ -961,6 +1090,15 @@ export function MobileCaptureView({
     }
 
     // Pending, failed OCR, duplicate, or legacy synced item without transactionId -> re-queue with explicit values
+    const isPreReconciliation = isCaptureBeforeReconciliation(
+      editingItem.createdAt,
+      metadataRef.current?.lastReconciliationAt,
+    );
+    const keepPaused =
+      editingItem.status === 'pending' && isPreReconciliation && !editingItem.importAsReconciled;
+    const preserveReconciled =
+      !keepPaused && Boolean(editingItem.importAsReconciled || editingItem.loggedReconciled || isPreReconciliation);
+
     await updateOutboxItem(editingItem.id, {
       status: 'pending',
       manualOverride: values,
@@ -972,15 +1110,22 @@ export function MobileCaptureView({
       accountHint: editAccount || undefined,
       wasDuplicate: false,
       forceLog: editingItem.wasDuplicate ? true : undefined,
+      importAsReconciled: preserveReconciled ? true : undefined,
       failureReason: undefined,
       previewSummary: summary,
     });
     await refreshItems();
     setEditingItem(null);
 
-    if (connStateRef.current === 'connected') {
+    if (keepPaused) {
+      toast.success('Saved on phone — tap Upload (past) when ready to send without changing current cash');
+    } else if (connStateRef.current === 'connected') {
       void flushPending();
-      toast.success('Sending updated expense to desktop…');
+      toast.success(
+        preserveReconciled
+          ? 'Sending past expense (reconciled · no cash impact)…'
+          : 'Sending updated expense to desktop…',
+      );
     } else {
       toast.success('Saved on phone — keep Quick Capture open while desktop is open to sync');
     }
@@ -1010,11 +1155,18 @@ export function MobileCaptureView({
       accountHint,
     };
 
+    const shouldUploadReconciled = Boolean(
+      item.importAsReconciled ||
+        item.loggedReconciled ||
+        isCaptureBeforeReconciliation(item.createdAt, metadataRef.current?.lastReconciliationAt),
+    );
+
     clearInFlight(item.id);
     await updateOutboxItem(item.id, {
       status: 'pending',
       wasDuplicate: false,
       forceLog: true,
+      importAsReconciled: shouldUploadReconciled ? true : undefined,
       syncedTransactionId: undefined,
       manualOverride: values,
       previewSummary: `${description} (${formatCurrency(values.amount, currency)})`,
@@ -1023,7 +1175,11 @@ export function MobileCaptureView({
 
     if (connStateRef.current === 'connected') {
       void flushPending();
-      toast.success('Logging anyway on desktop…');
+      toast.success(
+        shouldUploadReconciled
+          ? 'Logging past expense on desktop (reconciled · no cash impact)…'
+          : 'Logging anyway on desktop…',
+      );
     } else {
       toast.success('Queued to log anyway — open Quick Capture while desktop is open to sync');
     }
@@ -1435,6 +1591,57 @@ export function MobileCaptureView({
           />
         </form>
 
+        {/* Pre-Reconciliation Review Banner */}
+        {preReconciliationItems.length > 0 && (
+          <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 space-y-2.5 text-xs text-amber-900 dark:text-amber-200">
+            <div className="flex items-start gap-2">
+              <History className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+              <div className="space-y-0.5 leading-snug">
+                <p className="font-semibold text-foreground">
+                  {preReconciliationItems.length}{' '}
+                  {preReconciliationItems.length === 1 ? 'capture is' : 'captures are'} from before your last balance reconciliation
+                  {preReconciliationLabel ? ` (${preReconciliationLabel})` : ''}
+                </p>
+                <p className="text-muted-foreground">
+                  Paused so they won&apos;t change your current cash. Discard them or upload as past (reconciled) history whenever you&apos;re ready.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <Button
+                type="button"
+                size="sm"
+                variant="default"
+                className="h-7 px-2.5 text-xs gap-1.5"
+                disabled={connState !== 'connected'}
+                onClick={() => void handleUploadAllPreReconciliation()}
+                title={
+                  connState === 'connected'
+                    ? 'Upload all paused captures as reconciled history (no change to current cash)'
+                    : 'Connect to desktop to upload'
+                }
+              >
+                <Upload className="h-3 w-3" />
+                <span>
+                  {connState === 'connected'
+                    ? `Upload ${preReconciliationItems.length > 1 ? 'all ' : ''}as past (no cash impact)`
+                    : 'Connect desktop to upload'}
+                </span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 px-2.5 text-xs gap-1 text-destructive hover:text-destructive border-destructive/30 hover:bg-destructive/10"
+                onClick={() => void handleDiscardAllPreReconciliation()}
+              >
+                <Trash2 className="h-3 w-3" />
+                <span>Discard {preReconciliationItems.length > 1 ? 'all' : ''}</span>
+              </Button>
+            </div>
+          </div>
+        )}
+
         {/* Offline Queue Banner */}
         {pendingCount > 0 && connState !== 'connected' && (
           <div className="rounded-xl border border-amber-500/25 bg-amber-500/8 px-3 py-2 flex items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-300">
@@ -1535,11 +1742,17 @@ export function MobileCaptureView({
                   item.loggedAccountName ??
                   item.accountHint;
 
+                const isHeldPreReconciliation = isItemHeldPreReconciliation(item);
+
                 return (
                   <div
                     key={item.id}
                     className={`px-3 py-2.5 flex items-center justify-between gap-2.5 ${
-                      item.status === 'failed' ? 'bg-destructive/[0.04]' : ''
+                      item.status === 'failed'
+                        ? 'bg-destructive/[0.04]'
+                        : isHeldPreReconciliation
+                          ? 'bg-amber-500/[0.06]'
+                          : ''
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -1549,6 +1762,8 @@ export function MobileCaptureView({
                         <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
                       ) : item.status === 'failed' ? (
                         <AlertCircle className="h-4 w-4 text-destructive shrink-0" />
+                      ) : isHeldPreReconciliation ? (
+                        <History className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
                       ) : (
                         <Clock className="h-4 w-4 text-amber-500 shrink-0" />
                       )}
@@ -1564,7 +1779,11 @@ export function MobileCaptureView({
                         </div>
                         <p
                           className={`text-[11px] flex items-center gap-1.5 mt-0.5 truncate ${
-                            item.status === 'failed' ? 'text-destructive font-medium' : 'text-muted-foreground'
+                            item.status === 'failed'
+                              ? 'text-destructive font-medium'
+                              : isHeldPreReconciliation
+                                ? 'text-amber-700 dark:text-amber-400 font-medium'
+                                : 'text-muted-foreground'
                           }`}
                         >
                           <span className="truncate">
@@ -1575,10 +1794,16 @@ export function MobileCaptureView({
                                 : item.status === 'synced'
                                   ? item.wasDuplicate
                                     ? 'Duplicate skipped'
-                                    : item.usedOcrFallback
-                                      ? 'Logged via OCR'
-                                      : 'Logged'
-                                  : 'Pending sync'}
+                                    : item.loggedReconciled
+                                      ? 'Logged (past · reconciled)'
+                                      : item.usedOcrFallback
+                                        ? 'Logged via OCR'
+                                        : 'Logged'
+                                  : isHeldPreReconciliation
+                                    ? 'Before reconciliation · Paused'
+                                    : item.importAsReconciled
+                                      ? 'Pending upload (past · reconciled)'
+                                      : 'Pending sync'}
                           </span>
                           {effectiveAccount && <span className="shrink-0">· {effectiveAccount}</span>}
                         </p>
@@ -1586,6 +1811,22 @@ export function MobileCaptureView({
                     </div>
 
                     <div className="flex items-center gap-0.5 shrink-0">
+                      {isHeldPreReconciliation && (
+                        <button
+                          type="button"
+                          disabled={connState !== 'connected'}
+                          onClick={() => void handleUploadPreReconciliationItem(item)}
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium bg-amber-500/15 text-amber-800 dark:text-amber-300 hover:bg-amber-500/25 disabled:opacity-45 border border-amber-500/30 transition-colors mr-0.5"
+                          title={
+                            connState === 'connected'
+                              ? 'Upload as past (reconciled) without changing current cash'
+                              : 'Connect to desktop to upload'
+                          }
+                        >
+                          <Upload className="h-3 w-3" />
+                          <span>Upload (past)</span>
+                        </button>
+                      )}
                       {item.status === 'synced' && item.wasDuplicate && (
                         <button
                           type="button"
@@ -1610,7 +1851,7 @@ export function MobileCaptureView({
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
-                      {item.status === 'pending' && (
+                      {item.status === 'pending' && !isHeldPreReconciliation && !item.importAsReconciled && (
                         <button
                           type="button"
                           onClick={() => void handleShareItemToFolder(item)}

@@ -79,6 +79,8 @@ export interface CaptureEnvelope {
   skipIdempotency?: boolean;
   /** Window in minutes for cross-source fuzzy dedupe (default 15) */
   fuzzyWindowMinutes?: number;
+  /** When true, insert transaction as already reconciled so account balances and currentCash are untouched. */
+  reconciled?: boolean;
 }
 
 export interface CaptureDedupeStore {
@@ -392,7 +394,13 @@ export async function ingestCapture(
           body?: string;
           date?: string;
         };
-        if (obj.source === 'email' || obj.subject !== undefined || obj.from !== undefined) {
+        if (
+          obj.source === 'email' ||
+          obj.source === 'screen' ||
+          obj.subject !== undefined ||
+          obj.from !== undefined ||
+          obj.body !== undefined
+        ) {
           parsed = parseEmailReceipt(
             {
               from: obj.from,
@@ -708,6 +716,7 @@ export async function ingestCapture(
     currency: parsed.currency,
     type: parsed.type,
     paid: true,
+    reconciled: envelope.reconciled ? true : undefined,
     source: resolvedSource,
     needsReview,
     createdAt: txTimestamp,

@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useContext, useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import type {
   Account, Project, ProjectItem, Transaction, RecurringTransaction,
   Currency, CurrencyMode, TransactionType, RecurrenceFrequency, Category,
@@ -21,8 +21,10 @@ import {
 } from '@/lib/currency-service';
 import { applyBackupBundle, wipeAllLocalData } from '@/lib/backup';
 import { findOverdueUnpaidTransactionIds } from '@/lib/future-matcher';
+import { resolveLatestReconciliationAt } from '@/lib/pairingStorage';
 
 const SYNC_CHANNEL_NAME = 'budgetTracker_db_sync';
+const LAST_RECONCILIATION_AT_KEY = 'budgetTracker_lastReconciliationAt';
 
 // ─── Context type ────────────────────────────────────────────────────
 
@@ -89,6 +91,7 @@ interface DataContextType {
   deleteCategory: (id: string) => void;
 
   reconcileAllPaid: () => void;
+  lastReconciliationAt: string | null;
 }
 
 const DataContext = createContext<DataContextType | null>(null);
@@ -249,6 +252,14 @@ function readStoredProjectCategoriesEnabled(): boolean {
   return true;
 }
 
+function readStoredLastReconciliationAt(): string | null {
+  try {
+    const stored = localStorage.getItem(LAST_RECONCILIATION_AT_KEY);
+    if (stored && Number.isFinite(Date.parse(stored))) return stored;
+  } catch { /* ignore */ }
+  return null;
+}
+
 // ─── Provider ────────────────────────────────────────────────────────
 
 export function DataProvider({ children }: { children: ReactNode }) {
@@ -266,7 +277,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [projectionMonths, setProjectionMonthsState] = useState<number>(readStoredProjectionMonths);
   const [projectionDate, setProjectionDateState] = useState<string | null>(readStoredProjectionDate);
   const [projectCategoriesEnabled, setProjectCategoriesEnabledState] = useState<boolean>(readStoredProjectCategoriesEnabled);
+  const [storedLastReconciliationAt, setStoredLastReconciliationAt] = useState<string | null>(readStoredLastReconciliationAt);
   const [showOnboarding, setShowOnboarding] = useState(false);
+
+  const lastReconciliationAt = useMemo(
+    () => resolveLatestReconciliationAt(storedLastReconciliationAt, transactions),
+    [storedLastReconciliationAt, transactions],
+  );
 
   // Refs keep synchronous access to latest arrays so SQL writes never run inside React state updaters
   const accountsRef = useRef<Account[]>(accounts);
@@ -620,6 +637,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setProjectionMonthsState(readStoredProjectionMonths());
     setProjectionDateState(readStoredProjectionDate());
     setProjectCategoriesEnabledState(readStoredProjectCategoriesEnabled());
+    try {
+      localStorage.removeItem(LAST_RECONCILIATION_AT_KEY);
+    } catch { /* ignore */ }
+    setStoredLastReconciliationAt(null);
     setRatesVersion(v => v + 1);
     setShowOnboarding(false);
     try {
@@ -646,6 +667,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setProjectionMonthsState(readStoredProjectionMonths());
     setProjectionDateState(readStoredProjectionDate());
     setProjectCategoriesEnabledState(readStoredProjectCategoriesEnabled());
+    try {
+      localStorage.removeItem(LAST_RECONCILIATION_AT_KEY);
+    } catch { /* ignore */ }
+    setStoredLastReconciliationAt(null);
     setRatesVersion(v => v + 1);
     setShowOnboarding(true);
     try {
@@ -1549,6 +1574,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }, [persistAndBroadcast]);
 
   const reconcileAllPaid = useCallback(() => {
+    const reconciledAt = new Date().toISOString();
+    try {
+      localStorage.setItem(LAST_RECONCILIATION_AT_KEY, reconciledAt);
+    } catch { /* ignore */ }
+    setStoredLastReconciliationAt(reconciledAt);
+
     let changed = false;
 
     const newProjectItems = projectItemsRef.current.map(item => {
@@ -1608,6 +1639,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     recurringTransactions, addRecurringTransaction, updateRecurringTransaction, deleteRecurringTransaction,
     categories, addCategory, updateCategory, deleteCategory,
     reconcileAllPaid,
+    lastReconciliationAt,
   };
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;

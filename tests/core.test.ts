@@ -35,6 +35,10 @@ import {
 import { convertCurrency, getBaseCurrency, getReferenceCurrency, setBaseCurrency } from '../src/lib/currency-service.ts';
 import { parseTaskPayload, parseEmailReceipt } from '../src/lib/notificationParser.ts';
 import { autoImportLocalReceipt, autoImportPhoneCapture } from '../src/lib/receiptAutoImport.ts';
+import {
+  isCaptureBeforeReconciliation,
+  resolveLatestReconciliationAt,
+} from '../src/lib/pairingStorage.ts';
 import { fetchTodoistInbox } from '../src/lib/todoistInboxSync.ts';
 import { buildTransactionsCsv, createBackupBundleFromBytes, parseBackupBundle } from '../src/lib/backup-utils.ts';
 import {
@@ -43,7 +47,9 @@ import {
   buildAndroidEmailMacroDroidTemplateJson,
   buildIosEmailShortcutPayloadTemplate,
   buildIosFolderApplePayTemplate,
+  buildIosFolderScreenTemplate,
   buildIosFolderSiriTemplate,
+  buildIosScreenTodoistPayloadTemplate,
   buildAndroidFolderMacroDroidTemplateJson,
   buildAndroidFolderEmailMacroDroidTemplateJson,
 } from '../src/lib/mobileSyncSetup.ts';
@@ -55,7 +61,11 @@ import {
 } from '../src/lib/capturePipeline.ts';
 import {
   classifyInboxFilename,
+  parseArchivedTimestampMs,
+  pruneExpiredProcessedFiles,
   splitInboxTextEntries,
+  type FsDirectoryHandle,
+  type FsFileHandle,
 } from '../src/lib/vaultFolderSync.ts';
 import { hasBuiltInAiToken } from '../src/lib/categorizer.ts';
 import {
@@ -329,6 +339,69 @@ test('mobileSyncSetup generates valid MacroDroid JSON templates', () => {
   const iosEmail = JSON.parse(buildIosEmailShortcutPayloadTemplate('proj'));
   assert.equal(iosEmail.project_id, 'proj');
   assert.ok(iosEmail.content.includes('"source": "email"'));
+
+  const iosScreenFolder = JSON.parse(buildIosFolderScreenTemplate());
+  assert.equal(iosScreenFolder.source, 'screen');
+  assert.equal(iosScreenFolder.source_os, 'ios');
+  assert.equal(iosScreenFolder.body, '[Text from Image]');
+
+  const iosScreenTodoist = JSON.parse(buildIosScreenTodoistPayloadTemplate('proj'));
+  assert.equal(iosScreenTodoist.project_id, 'proj');
+  assert.equal(iosScreenTodoist.content, '[Text from Image]');
+});
+
+test('ingestCapture parses iOS screen-scraped JSON and raw OCR text from inbox/', async () => {
+  const accounts: Account[] = [{ id: 'acc-1', name: 'Revolut', currency: 'EUR', balance: 500 }];
+  const added: Array<Omit<Transaction, 'id'>> = [];
+
+  const jsonRes = await ingestCapture(
+    {
+      id: 'folder:screen-1.json#0',
+      channel: 'folder',
+      kind: 'json',
+      rawText: JSON.stringify({
+        source: 'screen',
+        source_os: 'ios',
+        body: 'Lufthansa Booking Confirmation\nFlight LH1185 ZRH -> FRA\nTotal paid: EUR 189.40\nPaid with Revolut',
+        date: '2026-12-08',
+      }),
+      silentToast: true,
+    },
+    {
+      addTransaction: (tx) => {
+        added.push(tx);
+        return `tx-${added.length}`;
+      },
+      accounts,
+      defaultCurrency: 'EUR',
+      dedupeStore: createInMemoryDedupeStore(),
+    },
+  );
+  assert.equal(jsonRes.status, 'imported');
+  assert.equal(added[0]?.amount, 189.4);
+  assert.equal(added[0]?.currency, 'EUR');
+
+  const txtRes = await ingestCapture(
+    {
+      id: 'folder:Text.txt#0',
+      channel: 'folder',
+      kind: 'text',
+      rawText: 'EasyJet\nBooking reference K8L2M9\nTotal paid: CHF 94.50',
+      silentToast: true,
+    },
+    {
+      addTransaction: (tx) => {
+        added.push(tx);
+        return `tx-${added.length}`;
+      },
+      accounts,
+      defaultCurrency: 'CHF',
+      dedupeStore: createInMemoryDedupeStore(),
+    },
+  );
+  assert.equal(txtRes.status, 'imported');
+  assert.equal(added[1]?.amount, 94.5);
+  assert.equal(added[1]?.currency, 'CHF');
 });
 
 test('parseEmailReceipt extracts total (not subtotal/order id), merchant, date, and filters promos', () => {
@@ -2344,6 +2417,8 @@ test('vaultFolderSync classifies inbox filenames safely and splits JSONL / JSON 
   assert.equal(classifyInboxFilename('capture.json'), 'json');
   assert.equal(classifyInboxFilename('receipt.eml'), 'email');
   assert.equal(classifyInboxFilename('photo.JPG'), 'image');
+  assert.equal(classifyInboxFilename('invoice.pdf'), 'pdf');
+  assert.equal(classifyInboxFilename('RECEIPT.PDF'), 'pdf');
   assert.equal(classifyInboxFilename('note.txt'), 'text');
   assert.equal(classifyInboxFilename('.DS_Store'), 'ignore');
   assert.equal(classifyInboxFilename('.apple-pay.jsonl.icloud'), 'ignore');
@@ -2366,6 +2441,75 @@ test('vaultFolderSync classifies inbox filenames safely and splits JSONL / JSON 
 
   const shorthandLines = splitInboxTextEntries('text', 'exp 4.50 coffee\nexp 18.00 lunch');
   assert.equal(shorthandLines.length, 2);
+});
+
+test('vaultFolderSync prunes processed/ files older than 5 days and keeps newer or hidden files', async () => {
+  assert.equal(
+    parseArchivedTimestampMs('2026-12-01T10-30-00_receipt.pdf'),
+    Date.parse('2026-12-01T10:30:00Z'),
+  );
+  assert.equal(parseArchivedTimestampMs('manual-receipt.pdf'), null);
+
+  const nowMs = Date.parse('2026-12-08T12:00:00Z');
+  const removed: string[] = [];
+
+  const mockFiles: Array<{ name: string; kind: 'file' | 'directory'; lastModified?: number }> = [
+    // Archived 6 days ago (by filename prefix) -> should be deleted
+    { name: '2026-12-02T11-59-59_old-receipt.pdf', kind: 'file', lastModified: nowMs },
+    // Archived exactly 5 days ago -> should be deleted
+    { name: '2026-12-03T12-00-00_boundary.jpg', kind: 'file', lastModified: nowMs },
+    // Archived 4 days 23 hours ago -> should be kept
+    { name: '2026-12-03T13-00-00_recent.jpg', kind: 'file', lastModified: nowMs },
+    // No timestamp prefix, fallback to lastModified (7 days ago) -> should be deleted
+    { name: 'manual-old.txt', kind: 'file', lastModified: Date.parse('2026-12-01T00:00:00Z') },
+    // No timestamp prefix, fallback to lastModified (2 days ago) -> should be kept
+    { name: 'manual-new.txt', kind: 'file', lastModified: Date.parse('2026-12-06T00:00:00Z') },
+    // Hidden dotfile -> always ignored
+    { name: '.DS_Store', kind: 'file', lastModified: Date.parse('2020-01-01T00:00:00Z') },
+    // Subdirectory -> always ignored
+    { name: 'subfolder', kind: 'directory' },
+  ];
+
+  const mockProcessedDir: FsDirectoryHandle = {
+    kind: 'directory',
+    name: 'processed',
+    async getDirectoryHandle() {
+      throw new Error('not used');
+    },
+    async getFileHandle() {
+      throw new Error('not used');
+    },
+    async removeEntry(name: string) {
+      removed.push(name);
+    },
+    async *entries() {
+      for (const item of mockFiles) {
+        if (item.kind === 'directory') {
+          yield [item.name, { kind: 'directory', name: item.name } as FsDirectoryHandle];
+        } else {
+          const fileHandle: FsFileHandle = {
+            kind: 'file',
+            name: item.name,
+            async getFile() {
+              return { lastModified: item.lastModified ?? 0 } as File;
+            },
+            async createWritable() {
+              throw new Error('not used');
+            },
+          };
+          yield [item.name, fileHandle];
+        }
+      }
+    },
+  };
+
+  const pruned = await pruneExpiredProcessedFiles(mockProcessedDir, { nowMs });
+  assert.equal(pruned, 3);
+  assert.deepEqual(removed.sort(), [
+    '2026-12-02T11-59-59_old-receipt.pdf',
+    '2026-12-03T12-00-00_boundary.jpg',
+    'manual-old.txt',
+  ]);
 });
 
 test('folder-sync MacroDroid exports, iOS JSONL templates, and zero built-in AI key', () => {
@@ -3032,4 +3176,135 @@ test('getProjectUnpaidSummary previews unpaid standalone items and sub-items whi
 
   // Net unpaid = +150 (refund) - 50 (sub-booking) - 400 (hotel) = -300
   assert.equal(summary.netUnpaidInBase, -300);
+});
+
+test('isCaptureBeforeReconciliation compares exact timestamps including same-day reconciliations', () => {
+  const reconAt = '2026-12-08T14:00:00.000Z';
+
+  // Earlier on the same day -> before reconciliation (must pause)
+  assert.equal(isCaptureBeforeReconciliation('2026-12-08T10:00:00.000Z', reconAt), true);
+  // Previous day -> before reconciliation
+  assert.equal(isCaptureBeforeReconciliation('2026-12-07T23:59:59.000Z', reconAt), true);
+  // Exact same instant -> not before (uploads normally)
+  assert.equal(isCaptureBeforeReconciliation('2026-12-08T14:00:00.000Z', reconAt), false);
+  // Later on the same day -> after reconciliation (uploads normally)
+  assert.equal(isCaptureBeforeReconciliation('2026-12-08T16:00:00.000Z', reconAt), false);
+  // Missing/invalid inputs -> safe false
+  assert.equal(isCaptureBeforeReconciliation('2026-12-08T10:00:00.000Z', null), false);
+  assert.equal(isCaptureBeforeReconciliation(undefined, reconAt), false);
+  assert.equal(isCaptureBeforeReconciliation('not-a-date', reconAt), false);
+});
+
+test('resolveLatestReconciliationAt combines stored timestamp (0-discrepancy) and adjustment transactions', () => {
+  // Zero-discrepancy reconciliation (no adjustment transaction exists)
+  assert.equal(
+    resolveLatestReconciliationAt('2026-12-08T14:00:00.000Z', [
+      { description: 'Coffee', category: 'Food', date: '2026-12-08', createdAt: '2026-12-08T15:00:00.000Z' },
+    ]),
+    '2026-12-08T14:00:00.000Z',
+  );
+
+  // Restored DB has a newer Balance Reconciliation transaction than localStorage
+  assert.equal(
+    resolveLatestReconciliationAt('2026-12-07T10:00:00.000Z', [
+      {
+        description: 'Balance Reconciliation',
+        category: 'Adjustment',
+        date: '2026-12-08',
+        createdAt: '2026-12-08T18:30:00.000Z',
+      },
+    ]),
+    '2026-12-08T18:30:00.000Z',
+  );
+
+  // Legacy Mise à jour row with only date (no createdAt)
+  assert.equal(
+    resolveLatestReconciliationAt(null, [
+      { description: 'Mise à jour', category: 'Adjustment', date: '2026-12-06' },
+    ]),
+    '2026-12-06T00:00:00.000Z',
+  );
+
+  // No reconciliations at all
+  assert.equal(resolveLatestReconciliationAt(null, []), null);
+});
+
+test('buildDesktopMetadata includes lastReconciliationAt when present', () => {
+  const accounts: Account[] = [{ id: 'a1', name: 'Cash', currency: 'CHF', balance: 100 }];
+  const withRecon = buildDesktopMetadata(accounts, 'CHF', 100, '2026-12-08T14:00:00.000Z');
+  assert.equal(withRecon.lastReconciliationAt, '2026-12-08T14:00:00.000Z');
+
+  const withoutRecon = buildDesktopMetadata(accounts, 'CHF', 100, null);
+  assert.equal(withoutRecon.lastReconciliationAt, undefined);
+});
+
+test('autoImportPhoneCapture marks transactions reconciled when importAsReconciled is true and leaves normal captures unreconciled', async () => {
+  const added: Array<Omit<Transaction, 'id'>> = [];
+  const dedupeStore = createInMemoryDedupeStore();
+  const opts = {
+    addTransaction: (tx: Omit<Transaction, 'id'>) => {
+      added.push(tx);
+      return `tx-${added.length}`;
+    },
+    accounts: [{ id: 'acc-cash', name: 'Cash', currency: 'CHF' as const, balance: 200 }],
+    updateAccount: () => {},
+    defaultCurrency: 'CHF' as const,
+    dedupeStore,
+  };
+
+  // Pre-reconciliation capture explicitly uploaded as reconciled history (raw text)
+  const pastRes = await autoImportPhoneCapture(
+    {
+      id: 'cap-past-1',
+      createdAt: '2026-12-08T10:00:00.000Z',
+      kind: 'text',
+      text: '5 CHF Morning Coffee',
+      accountHint: 'Cash',
+      status: 'pending',
+      importAsReconciled: true,
+    },
+    opts,
+  );
+  assert.equal(pastRes.status, 'imported');
+  assert.equal(pastRes.reconciled, true);
+  assert.equal(added[0].reconciled, true);
+
+  // Pre-reconciliation capture with manualOverride also stays reconciled
+  const pastManualRes = await autoImportPhoneCapture(
+    {
+      id: 'cap-past-2',
+      createdAt: '2026-12-08T11:00:00.000Z',
+      kind: 'text',
+      text: 'Lunch',
+      status: 'pending',
+      importAsReconciled: true,
+      manualOverride: {
+        amount: 18.5,
+        currency: 'CHF',
+        description: 'Lunch',
+        type: 'expense',
+        accountHint: 'Cash',
+      },
+    },
+    opts,
+  );
+  assert.equal(pastManualRes.status, 'imported');
+  assert.equal(pastManualRes.reconciled, true);
+  assert.equal(added[1].reconciled, true);
+
+  // Normal post-reconciliation capture remains unreconciled so it updates current cash normally
+  const postRes = await autoImportPhoneCapture(
+    {
+      id: 'cap-post-1',
+      createdAt: '2026-12-08T16:00:00.000Z',
+      kind: 'text',
+      text: '20 CHF Bookshop',
+      accountHint: 'Cash',
+      status: 'pending',
+    },
+    opts,
+  );
+  assert.equal(postRes.status, 'imported');
+  assert.equal(postRes.reconciled, undefined);
+  assert.equal(added[2].reconciled, undefined);
 });

@@ -34,7 +34,7 @@ export type SyncConnectionState = 'idle' | 'listening' | 'connecting' | 'connect
 
 export interface SyncAckPayload {
   id: string;
-  status?: 'imported' | 'duplicate' | 'unparseable' | 'updated';
+  status?: 'imported' | 'duplicate' | 'unparseable' | 'updated' | 'needs_reconciliation_decision';
   summary?: string;
   transactionId?: string;
   amount?: number;
@@ -43,6 +43,8 @@ export interface SyncAckPayload {
   txType?: TransactionType;
   accountName?: string;
   usedOcrFallback?: boolean;
+  reconciled?: boolean;
+  lastReconciliationAt?: string;
   reason?: string;
 }
 
@@ -53,7 +55,7 @@ export interface CaptureUpdateRequest {
 }
 
 export type SyncWireMessage =
-  | { type: 'hello'; secret: string; deviceName?: string }
+  | { type: 'hello'; secret: string; deviceName?: string; protocolVersion?: number }
   | { type: 'welcome'; metadata: DesktopSyncMetadata }
   | { type: 'metadata'; metadata: DesktopSyncMetadata }
   | { type: 'request_metadata' }
@@ -68,6 +70,7 @@ export interface SyncTransport {
 }
 
 const DESKTOP_PAIRING_KEY = 'budgetTracker_desktopPairing';
+const DESKTOP_PAIRED_PAIR_ID_KEY = 'budgetTracker_desktopPairedPairId';
 const COMPANION_BASE_URL_KEY = 'budgetTracker_companionBaseUrl';
 const PROCESSED_CAPTURES_KEY = 'budgetTracker_processedPhoneCaptures';
 
@@ -111,8 +114,27 @@ export function regenerateDesktopPairing(): PairingConfig {
   };
   if (typeof localStorage !== 'undefined') {
     localStorage.setItem(DESKTOP_PAIRING_KEY, JSON.stringify(next));
+    localStorage.removeItem(DESKTOP_PAIRED_PAIR_ID_KEY);
   }
   return next;
+}
+
+export function hasDesktopPairedPhone(pairId: string): boolean {
+  if (typeof localStorage === 'undefined' || !pairId) return false;
+  try {
+    return localStorage.getItem(DESKTOP_PAIRED_PAIR_ID_KEY) === pairId;
+  } catch {
+    return false;
+  }
+}
+
+export function markDesktopPhonePaired(pairId: string): void {
+  if (typeof localStorage === 'undefined' || !pairId) return;
+  try {
+    localStorage.setItem(DESKTOP_PAIRED_PAIR_ID_KEY, pairId);
+  } catch {
+    // ignore
+  }
 }
 
 export function isLocalhostOrigin(urlOrHost?: string): boolean {
@@ -186,7 +208,7 @@ export function markCaptureProcessed(id: string): void {
 export interface DesktopPeerHostOptions {
   config: PairingConfig;
   getMetadata: () => DesktopSyncMetadata;
-  onCapture: (item: PhoneCaptureItem) => Promise<Omit<SyncAckPayload, 'id'>>;
+  onCapture: (item: PhoneCaptureItem, context?: { protocolVersion: number }) => Promise<Omit<SyncAckPayload, 'id'>>;
   onUpdateCapture?: (req: CaptureUpdateRequest) => Promise<Omit<SyncAckPayload, 'id'>>;
   onStateChange?: (state: SyncConnectionState, connectedPhones: number) => void;
 }
@@ -257,6 +279,7 @@ export async function startDesktopPeerHost(options: DesktopPeerHostOptions): Pro
     nextPeer.on('connection', (conn) => {
       if (destroyed || peer !== nextPeer) return;
       let isAuthed = false;
+      let peerProtocolVersion = 1;
 
       conn.on('data', (raw) => {
         const msg = raw as SyncWireMessage;
@@ -269,7 +292,9 @@ export async function startDesktopPeerHost(options: DesktopPeerHostOptions): Pro
             return;
           }
           isAuthed = true;
+          peerProtocolVersion = typeof msg.protocolVersion === 'number' ? msg.protocolVersion : 1;
           authenticatedPeers.set(conn.peer, conn);
+          markDesktopPhonePaired(options.config.pairId);
           emitState('connected');
           conn.send({
             type: 'welcome',
@@ -298,9 +323,9 @@ export async function startDesktopPeerHost(options: DesktopPeerHostOptions): Pro
               return;
             }
             try {
-              const result = await options.onCapture(msg.item);
-              // Only mark as processed when actually registered (or duplicate), so unparseable receipts can be edited & retried
-              if (result.status !== 'unparseable') {
+              const result = await options.onCapture(msg.item, { protocolVersion: peerProtocolVersion });
+              // Only mark as processed when actually registered (or duplicate), so unparseable or paused pre-reconciliation captures can be retried later
+              if (result.status !== 'unparseable' && result.status !== 'needs_reconciliation_decision') {
                 markCaptureProcessed(msg.item.id);
               }
               conn.send({
@@ -643,6 +668,7 @@ export async function startMobilePeerClient(options: MobilePeerClientOptions): P
           type: 'hello',
           secret: options.config.secret,
           deviceName: typeof navigator !== 'undefined' ? navigator.platform : 'Phone',
+          protocolVersion: 2,
         } satisfies SyncWireMessage);
       });
 
@@ -678,6 +704,8 @@ export async function startMobilePeerClient(options: MobilePeerClientOptions): P
             txType: msg.txType,
             accountName: msg.accountName,
             usedOcrFallback: msg.usedOcrFallback,
+            reconciled: msg.reconciled,
+            lastReconciliationAt: msg.lastReconciliationAt,
             reason: msg.reason,
           });
         }
@@ -790,6 +818,7 @@ export function buildDesktopMetadata(
   accounts: Account[],
   baseCurrency: Currency,
   currentCashInBase?: number,
+  lastReconciliationAt?: string | null,
 ): DesktopSyncMetadata {
   const summaries: SyncedAccountSummary[] = accounts
     .map(a => {
@@ -831,6 +860,7 @@ export function buildDesktopMetadata(
     baseCurrency,
     visibleTotalInBase,
     updatedAt: new Date().toISOString(),
+    ...(lastReconciliationAt ? { lastReconciliationAt } : {}),
     ...(todoistToken ? { todoistToken } : {}),
     ...(todoistInboxId ? { todoistInboxId } : {}),
   };

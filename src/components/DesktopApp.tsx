@@ -19,8 +19,11 @@ import type { InfoPageId } from '@/components/info/infoTypes';
 import { extractImportPayloadFromUrl } from '@/lib/receiptImport';
 import { autoImportLocalReceipt, autoImportPhoneCapture } from '@/lib/receiptAutoImport';
 import { useSyncCoordinator } from '@/lib/syncCoordinator';
+import { isCaptureBeforeReconciliation } from '@/lib/pairingStorage';
 import {
   getOrCreateDesktopPairing,
+  hasDesktopPairedPhone,
+  markDesktopPhonePaired,
   buildDesktopMetadata,
   startDesktopPeerHost,
   type PairingConfig,
@@ -46,7 +49,7 @@ function DesktopAppContent() {
     loading, addTransaction, updateTransaction, accounts, updateAccount, categories, recurringTransactions, transactions,
     projects, projectItems, projectCategoriesEnabled,
     baseCurrency, currencyMode, setCurrencyMode, ratesVersion, showOnboarding, openOnboarding,
-    restoreFromSqliteBytes,
+    restoreFromSqliteBytes, lastReconciliationAt,
   } = useData();
   const projection = useProjection();
   const [currentView, setCurrentView] = useState<View>('dashboard');
@@ -59,6 +62,10 @@ function DesktopAppContent() {
   const [desktopPairing, setDesktopPairing] = useState<PairingConfig>(() => getOrCreateDesktopPairing());
   const [phoneSyncState, setPhoneSyncState] = useState<SyncConnectionState>('idle');
   const [connectedPhones, setConnectedPhones] = useState(0);
+  const [pairedPairId, setPairedPairId] = useState<string | null>(() =>
+    hasDesktopPairedPhone(desktopPairing.pairId) ? desktopPairing.pairId : null,
+  );
+  const hasPairedPhone = pairedPairId === desktopPairing.pairId;
 
   // Keep fresh references for incoming P2P captures without restarting the WebRTC host
   const latestDataRef = useRef({
@@ -74,6 +81,7 @@ function DesktopAppContent() {
     projects,
     projectItems,
     projectCategoriesEnabled,
+    lastReconciliationAt,
   });
   useEffect(() => {
     latestDataRef.current = {
@@ -89,6 +97,7 @@ function DesktopAppContent() {
       projects,
       projectItems,
       projectCategoriesEnabled,
+      lastReconciliationAt,
     };
   }, [
     addTransaction,
@@ -103,6 +112,7 @@ function DesktopAppContent() {
     projects,
     projectItems,
     projectCategoriesEnabled,
+    lastReconciliationAt,
   ]);
 
   const peerHostRef = useRef<SyncTransport | null>(null);
@@ -117,10 +127,26 @@ function DesktopAppContent() {
       config: desktopPairing,
       getMetadata: () => {
         const cur = latestDataRef.current;
-        return buildDesktopMetadata(cur.accounts, cur.baseCurrency, cur.currentCash);
+        return buildDesktopMetadata(cur.accounts, cur.baseCurrency, cur.currentCash, cur.lastReconciliationAt);
       },
-      onCapture: async (item) => {
+      onCapture: async (item, ctx) => {
         const cur = latestDataRef.current;
+        if (
+          !item.importAsReconciled &&
+          isCaptureBeforeReconciliation(item.createdAt, cur.lastReconciliationAt)
+        ) {
+          if ((ctx?.protocolVersion ?? 1) >= 2) {
+            return {
+              status: 'needs_reconciliation_decision',
+              lastReconciliationAt: cur.lastReconciliationAt ?? undefined,
+              reason: 'Captured before last balance reconciliation',
+            };
+          }
+          return {
+            status: 'unparseable',
+            reason: 'Captured before last balance reconciliation — refresh Quick Capture to discard or upload as past',
+          };
+        }
         return autoImportPhoneCapture(item, {
           addTransaction: cur.addTransaction,
           accounts: cur.accounts,
@@ -184,6 +210,10 @@ function DesktopAppContent() {
         if (!active) return;
         setPhoneSyncState(state);
         setConnectedPhones(count);
+        if (count > 0) {
+          markDesktopPhonePaired(desktopPairing.pairId);
+          setPairedPairId(desktopPairing.pairId);
+        }
       },
     }).then((t) => {
       if (!active) {
@@ -203,14 +233,14 @@ function DesktopAppContent() {
     };
   }, [loading, desktopPairing]);
 
-  // Push live remaining balance & account updates to any connected phones
+  // Push live remaining balance, account, & reconciliation updates to any connected phones
   useEffect(() => {
     if (loading) return;
     void ratesVersion;
     peerHostRef.current?.broadcastMetadata?.(
-      buildDesktopMetadata(accounts, baseCurrency, projection.currentCash),
+      buildDesktopMetadata(accounts, baseCurrency, projection.currentCash, lastReconciliationAt),
     );
-  }, [loading, accounts, baseCurrency, ratesVersion, projection.currentCash]);
+  }, [loading, accounts, baseCurrency, ratesVersion, projection.currentCash, lastReconciliationAt]);
 
   const refCurrency = getReferenceCurrency(baseCurrency);
   void ratesVersion;
@@ -393,18 +423,32 @@ function DesktopAppContent() {
                 <span className="hidden lg:inline">{sync.isSyncing ? 'Syncing…' : 'Sync'}</span>
               </Button>
             )}
-            {connectedPhones > 0 && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => openSettingsTab('sync')}
-                className="h-8 gap-1.5 text-xs text-emerald-600 dark:text-emerald-400 px-2"
-                title={`${connectedPhones} paired phone connected via P2P`}
-              >
-                <Smartphone className="h-3.5 w-3.5" />
-                <span className="hidden md:inline">Phone live</span>
-              </Button>
-            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => openSettingsTab('sync')}
+              className={
+                connectedPhones > 0
+                  ? 'h-8 gap-1.5 text-xs text-emerald-600 dark:text-emerald-400 px-2'
+                  : 'h-8 gap-1.5 text-xs text-muted-foreground hover:text-foreground px-2'
+              }
+              title={
+                connectedPhones > 0
+                  ? `${connectedPhones} paired phone connected via P2P`
+                  : hasPairedPhone
+                    ? 'Phone paired, not live right now — click to open Sync settings'
+                    : 'No phone paired yet — click to pair your phone in Sync settings'
+              }
+            >
+              <Smartphone className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">
+                {connectedPhones > 0
+                  ? 'Phone live'
+                  : hasPairedPhone
+                    ? 'Phone offline'
+                    : 'Phone unpaired'}
+              </span>
+            </Button>
             <Button
               variant={currentView === 'guide' ? 'secondary' : 'ghost'}
               size="icon"

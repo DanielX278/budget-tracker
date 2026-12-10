@@ -8,7 +8,7 @@ import {
   CreditCard,
   Share2,
   FolderSync,
-  Mail,
+  ScanText,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -18,7 +18,7 @@ import {
   TODOIST_TASKS_ENDPOINT,
   buildIosFolderApplePayTemplate,
   buildIosFolderSiriTemplate,
-  buildIosFolderEmailTemplate,
+  buildIosFolderScreenTemplate,
   buildIosShortcutPayloadTemplate,
   buildAndroidFolderMacroDroidTemplateJson,
   buildAndroidFolderEmailMacroDroidTemplateJson,
@@ -89,7 +89,7 @@ export function OsPairSetupWizard({
 
   const applePayJsonl = buildIosFolderApplePayTemplate();
   const siriJsonl = buildIosFolderSiriTemplate();
-  const iosEmailJson = buildIosFolderEmailTemplate();
+  const iosScreenJson = buildIosFolderScreenTemplate();
   const iosTodoistJson = buildIosShortcutPayloadTemplate(todoistInboxId);
 
   return (
@@ -217,27 +217,27 @@ export function OsPairSetupWizard({
             <pre className="rounded bg-muted/60 border p-2 text-[11px] overflow-x-auto font-mono">{siriJsonl}</pre>
           </div>
 
-          {/* 4. Optional iOS 17+ Email Automation */}
+          {/* 4. Optional 1-Tap Screen Scraper ("Log Screen") */}
           {!compact && (
             <div className="rounded-lg border p-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <div className="font-semibold flex items-center gap-1.5 text-foreground">
-                  <Mail className="h-3.5 w-3.5 text-primary" />
-                  4. Optional: Automatic Email Receipt Capture (iOS 17+)
+                  <ScanText className="h-3.5 w-3.5 text-primary" />
+                  4. Optional: 1-Tap Screen Scraper (“Log Screen”)
                 </div>
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
                   className="h-6 text-[11px] gap-1"
-                  onClick={() => copyText('ios-email', iosEmailJson)}
+                  onClick={() => copyText('ios-screen', iosScreenJson)}
                 >
-                  {copiedKey === 'ios-email' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                  {copiedKey === 'ios-screen' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                   Copy JSON
                 </Button>
               </div>
               <p className="text-muted-foreground">
-                Create an <strong>Email</strong> Personal Automation (filtered by subject keywords like <em>receipt</em> or <em>invoice</em>) → <strong>Save File</strong> into <code>BudgetTracker/inbox/</code> using this JSON format. Cross-source deduplication automatically prevents double-counting if Apple Pay already captured the same purchase.
+                Create a <strong>Log Screen</strong> Shortcut: <strong>Take Screenshot</strong> → <strong>Extract Text from Image</strong> → <strong>Save File</strong> directly into <code>BudgetTracker/inbox/</code> (saves a <code>.txt</code> file, or wrap in a Dictionary for JSON). Bind it to <strong>Back Tap</strong> or the <strong>Action Button</strong> to scrape any email, flight booking, or checkout page in 1 tap.
               </p>
             </div>
           )}

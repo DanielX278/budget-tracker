@@ -12,7 +12,7 @@
  *    receipt photos/screenshots dropped by phone automations.
  */
 import type { Account, Currency } from './types';
-import { compressReceiptImage } from './mobileOutbox';
+import { blobToBase64, compressReceiptImage } from './mobileOutbox';
 import { ingestCapture, type CapturePipelineOptions } from './capturePipeline';
 
 // ─── Minimal File System Access API Types (for strict TS builds) ─────
@@ -64,9 +64,25 @@ export interface VaultInboxScanResult {
   importedCount: number;
   duplicateCount: number;
   failedCount: number;
+  prunedProcessedCount: number;
 }
 
-export type InboxFileKind = 'json' | 'jsonl' | 'email' | 'text' | 'image' | 'ignore';
+export const PROCESSED_RETENTION_DAYS = 5;
+const PROCESSED_RETENTION_MS = PROCESSED_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+const ARCHIVED_STAMP_REGEX = /^(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})_/;
+
+/**
+ * Extracts the UTC archival timestamp (ms) from filenames produced by
+ * `archiveInboxFile()` (`YYYY-MM-DDTHH-MM-SS_<original>`), or `null` if absent.
+ */
+export function parseArchivedTimestampMs(filename: string): number | null {
+  const match = ARCHIVED_STAMP_REGEX.exec(filename.trim());
+  if (!match) return null;
+  const parsed = Date.parse(`${match[1]}T${match[2]}:${match[3]}:${match[4]}Z`);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+export type InboxFileKind = 'json' | 'jsonl' | 'email' | 'text' | 'image' | 'pdf' | 'ignore';
 
 // ─── Pure File Classification & Splitting Helpers (Unit Tested) ──────
 
@@ -75,12 +91,15 @@ const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp']);
 export function classifyInboxFilename(filename: string): InboxFileKind {
   const trimmed = filename.trim();
   if (!trimmed) return 'ignore';
-  // Ignore hidden OS metadata, iCloud evicted stubs, and partial sync temp files
+  const lower = trimmed.toLowerCase();
+  // Ignore hidden OS metadata, readme files, iCloud evicted stubs, and partial sync temp files
   if (
     trimmed.startsWith('.') ||
     trimmed.startsWith('~') ||
-    trimmed.toLowerCase() === 'desktop.ini' ||
-    trimmed.toLowerCase() === 'thumbs.db' ||
+    lower === 'desktop.ini' ||
+    lower === 'thumbs.db' ||
+    lower === 'readme.txt' ||
+    lower === 'readme.md' ||
     /\.(?:tmp|part|crdownload|icloud|syncthing|error\.txt)$/i.test(trimmed)
   ) {
     return 'ignore';
@@ -94,6 +113,7 @@ export function classifyInboxFilename(filename: string): InboxFileKind {
   if (ext === 'jsonl' || ext === 'ndjson') return 'jsonl';
   if (ext === 'eml') return 'email';
   if (ext === 'txt') return 'text';
+  if (ext === 'pdf') return 'pdf';
   if (IMAGE_EXTENSIONS.has(ext)) return 'image';
   return 'ignore';
 }
@@ -114,7 +134,7 @@ export interface SplitInboxEntry {
  * - Plain text notes
  */
 export function splitInboxTextEntries(
-  fileKind: Exclude<InboxFileKind, 'image' | 'ignore'>,
+  fileKind: Exclude<InboxFileKind, 'image' | 'pdf' | 'ignore'>,
   rawContent: string,
 ): SplitInboxEntry[] {
   const trimmed = rawContent.trim();
@@ -162,6 +182,16 @@ export function splitInboxTextEntries(
       }));
   }
 
+  // Plain `.txt`: single JSON object saved by Apple Shortcuts "Save File" (e.g. Text.txt)
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    try {
+      JSON.parse(trimmed);
+      return [{ entryIndex: 0, kind: 'json', rawText: trimmed }];
+    } catch {
+      // Fall through to multi-line JSONL / shorthand / plain text handling
+    }
+  }
+
   // Plain `.txt`: if every non-empty line is a JSON object (Apple Shortcuts "Append to Text File"), split per line
   const nonEmptyLines = trimmed
     .split(/\r?\n/)
@@ -196,6 +226,26 @@ const HANDLE_DB_NAME = 'budgetTrackerVaultHandleDB';
 const HANDLE_STORE_NAME = 'handles';
 const HANDLE_KEY = 'vaultDirectory';
 const LOCAL_META_UPDATED_KEY = 'budgetTracker_vaultLastSavedAt';
+const PROCESSED_AUTO_CLEANUP_KEY = 'budgetTracker_processedAutoCleanup';
+
+export function getProcessedAutoCleanupEnabled(): boolean {
+  if (typeof localStorage === 'undefined') return true;
+  try {
+    const raw = localStorage.getItem(PROCESSED_AUTO_CLEANUP_KEY);
+    return raw === null ? true : raw !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+export function setProcessedAutoCleanupEnabled(enabled: boolean): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(PROCESSED_AUTO_CLEANUP_KEY, enabled ? 'true' : 'false');
+  } catch {
+    // ignore
+  }
+}
 
 export function isVaultFolderSupported(): boolean {
   return typeof window !== 'undefined' && typeof (window as WindowWithPicker).showDirectoryPicker === 'function';
@@ -412,19 +462,61 @@ async function archiveInboxFile(
   await inboxDir.removeEntry(filename);
 }
 
+/**
+ * Deletes files in `processed/` that have been archived for at least
+ * `retentionMs` (default: 5 days). Prefers the UTC timestamp prefix added by
+ * `archiveInboxFile()`, falling back to `file.lastModified`.
+ */
+export async function pruneExpiredProcessedFiles(
+  processedDir: FsDirectoryHandle,
+  options?: { nowMs?: number; retentionMs?: number },
+): Promise<number> {
+  const nowMs = options?.nowMs ?? Date.now();
+  const retentionMs = options?.retentionMs ?? PROCESSED_RETENTION_MS;
+  let prunedCount = 0;
+
+  const entries: Array<{ name: string; handle: FsFileHandle }> = [];
+  for await (const [name, entry] of processedDir.entries()) {
+    if (entry.kind === 'file' && !name.startsWith('.')) {
+      entries.push({ name, handle: entry });
+    }
+  }
+
+  for (const { name, handle } of entries) {
+    try {
+      let archivedAtMs = parseArchivedTimestampMs(name);
+      if (archivedAtMs === null) {
+        const file = await handle.getFile();
+        if (Number.isFinite(file.lastModified) && file.lastModified > 0) {
+          archivedAtMs = file.lastModified;
+        }
+      }
+      if (archivedAtMs !== null && nowMs - archivedAtMs >= retentionMs) {
+        await processedDir.removeEntry(name);
+        prunedCount++;
+      }
+    } catch {
+      // Skip files that cannot be read or removed (e.g. transiently locked/evicted)
+    }
+  }
+
+  return prunedCount;
+}
+
 let isScanningInbox = false;
 
 /**
  * Scans `inbox/` inside the bound Vault folder, ingests every supported capture
  * file (JSON, JSONL, `.eml`, `.txt`, receipt images) through the unified
- * `ingestCapture()` pipeline, and moves files to `processed/` or `failed/`.
+ * `ingestCapture()` pipeline, moves files to `processed/` or `failed/`, and
+ * prunes files in `processed/` older than 5 days.
  */
 export async function scanVaultInbox(
   root: FsDirectoryHandle,
   pipelineOptions: CapturePipelineOptions,
 ): Promise<VaultInboxScanResult> {
   if (isScanningInbox) {
-    return { scannedFiles: 0, importedCount: 0, duplicateCount: 0, failedCount: 0 };
+    return { scannedFiles: 0, importedCount: 0, duplicateCount: 0, failedCount: 0, prunedProcessedCount: 0 };
   }
 
   isScanningInbox = true;
@@ -432,6 +524,7 @@ export async function scanVaultInbox(
   let importedCount = 0;
   let duplicateCount = 0;
   let failedCount = 0;
+  let prunedProcessedCount = 0;
 
   try {
     const { inboxDir, processedDir, failedDir } = await ensureVaultSubdirectories(root);
@@ -492,6 +585,37 @@ export async function scanVaultInbox(
           } else {
             failedCount++;
             await archiveInboxFile(inboxDir, failedDir, name, file, res.reason ?? 'Could not parse receipt image');
+          }
+          continue;
+        }
+
+        if (fileKind === 'pdf') {
+          const base64 = await blobToBase64(file);
+          const res = await ingestCapture(
+            {
+              id: `folder:${name}:${file.size}:${file.lastModified}`,
+              channel: 'folder',
+              kind: 'file',
+              fileBase64: base64,
+              fileMimeType: file.type || 'application/pdf',
+              fileName: name,
+              createdAt: fileMtimeIso,
+              transactionSource: 'folder',
+              alwaysNeedsReview: true,
+              silentToast: true,
+            },
+            pipelineOptions,
+          );
+
+          if (res.status === 'imported') {
+            importedCount++;
+            await archiveInboxFile(inboxDir, processedDir, name, file);
+          } else if (res.status === 'duplicate') {
+            duplicateCount++;
+            await archiveInboxFile(inboxDir, processedDir, name, file);
+          } else {
+            failedCount++;
+            await archiveInboxFile(inboxDir, failedDir, name, file, res.reason ?? 'Could not parse receipt PDF');
           }
           continue;
         }
@@ -565,7 +689,15 @@ export async function scanVaultInbox(
       }
     }
 
-    return { scannedFiles, importedCount, duplicateCount, failedCount };
+    if (getProcessedAutoCleanupEnabled()) {
+      try {
+        prunedProcessedCount = await pruneExpiredProcessedFiles(processedDir);
+      } catch {
+        // Cleanup failure should never abort an inbox scan
+      }
+    }
+
+    return { scannedFiles, importedCount, duplicateCount, failedCount, prunedProcessedCount };
   } finally {
     isScanningInbox = false;
   }

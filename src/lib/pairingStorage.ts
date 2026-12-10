@@ -24,9 +24,70 @@ export interface DesktopSyncMetadata {
   baseCurrency: Currency;
   visibleTotalInBase?: number;
   updatedAt?: string;
+  /** ISO-8601 timestamp of the most recent desktop balance reconciliation. */
+  lastReconciliationAt?: string;
   /** Optional Todoist credentials synced over the paired P2P channel so phone downloads are pre-filled. */
   todoistToken?: string;
   todoistInboxId?: string;
+}
+
+/**
+ * Returns true when a phone capture's creation timestamp strictly precedes
+ * the desktop's latest balance reconciliation timestamp.
+ */
+export function isCaptureBeforeReconciliation(
+  captureCreatedAt?: string | null,
+  lastReconciliationAt?: string | null,
+): boolean {
+  if (!captureCreatedAt || !lastReconciliationAt) return false;
+  const captureMs = Date.parse(captureCreatedAt);
+  const reconciliationMs = Date.parse(lastReconciliationAt);
+  if (!Number.isFinite(captureMs) || !Number.isFinite(reconciliationMs)) return false;
+  return captureMs < reconciliationMs;
+}
+
+/**
+ * Resolves the effective latest balance reconciliation ISO timestamp from both
+ * the explicit persisted timestamp (which covers zero-discrepancy reconciliations)
+ * and any `Balance Reconciliation` / `Mise à jour` adjustment transactions in the DB.
+ */
+export function resolveLatestReconciliationAt(
+  storedAt: string | null | undefined,
+  transactions: ReadonlyArray<{
+    description: string;
+    category?: string;
+    date?: string;
+    createdAt?: string;
+  }>,
+): string | null {
+  let bestMs = -Infinity;
+  let bestIso: string | null = null;
+
+  const consider = (iso?: string | null) => {
+    if (!iso) return;
+    const ms = Date.parse(iso);
+    if (Number.isFinite(ms) && ms > bestMs) {
+      bestMs = ms;
+      bestIso = new Date(ms).toISOString();
+    }
+  };
+
+  consider(storedAt);
+
+  for (const tx of transactions) {
+    if (
+      (tx.description === 'Mise à jour' || tx.description === 'Balance Reconciliation') &&
+      tx.category === 'Adjustment'
+    ) {
+      if (tx.createdAt) {
+        consider(tx.createdAt);
+      } else if (tx.date && /^\d{4}-\d{2}-\d{2}$/.test(tx.date)) {
+        consider(`${tx.date}T00:00:00.000Z`);
+      }
+    }
+  }
+
+  return bestIso;
 }
 
 const MOBILE_PAIRING_KEY = 'budgetTracker_mobilePairing';

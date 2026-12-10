@@ -12,6 +12,7 @@ export type PhoneSetupItemId =
   | 'channel-folder'
   | 'channel-todoist'
   | 'ios-apple-pay'
+  | 'ios-screen-capture'
   | 'ios-share-sheet'
   | 'ios-siri'
   | 'android-payments'

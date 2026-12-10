@@ -1,13 +1,20 @@
 import { useState } from 'react';
 import { ArrowRight, ChevronDown, ExternalLink, RefreshCw } from 'lucide-react';
+import { toast } from 'sonner';
 import { useData } from '@/contexts/DataContext';
 import { CATEGORIES } from '@/lib/categorizer';
 import { fetchTodoistInbox } from '@/lib/todoistInboxSync';
+import {
+  PROCESSED_RETENTION_DAYS,
+  getProcessedAutoCleanupEnabled,
+  setProcessedAutoCleanupEnabled,
+} from '@/lib/vaultFolderSync';
 import type { PairingConfig, SyncConnectionState } from '@/lib/phoneSync';
 import type { SyncCoordinatorState } from '@/lib/syncCoordinator';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import {
   SpaciousQrCaptureBlock,
@@ -49,6 +56,9 @@ export function SyncSettingsTab({
 
   const hasTodoistValues = Boolean(form.todoistToken.trim() || form.todoistInboxId.trim());
   const [todoistOpen, setTodoistOpen] = useState(hasTodoistValues);
+  const [autoCleanupProcessed, setAutoCleanupProcessed] = useState<boolean>(() =>
+    getProcessedAutoCleanupEnabled(),
+  );
 
   const categoryNames = categories.length > 0 ? categories.map((c) => c.name) : CATEGORIES;
 
@@ -87,6 +97,34 @@ export function SyncSettingsTab({
             sync={sync}
             tintClass="bg-sky-500/[0.08] dark:bg-sky-400/[0.09]"
           />
+          <div className="flex items-start justify-between gap-6 pt-2">
+            <div className="space-y-0.5 max-w-xl">
+              <Label
+                htmlFor="settings-processed-auto-cleanup"
+                className="text-[15px] font-medium text-foreground cursor-pointer"
+              >
+                Auto-delete processed files after {PROCESSED_RETENTION_DAYS} days
+              </Label>
+              <p className="text-[14px] leading-relaxed text-muted-foreground">
+                Automatically remove archived files from <code className="font-mono text-xs">processed/</code> once they are {PROCESSED_RETENTION_DAYS} days old. Turn off to keep all receipts indefinitely.
+              </p>
+            </div>
+            <Switch
+              id="settings-processed-auto-cleanup"
+              size="default"
+              checked={autoCleanupProcessed}
+              onCheckedChange={(next) => {
+                setAutoCleanupProcessed(next);
+                setProcessedAutoCleanupEnabled(next);
+                toast.success(
+                  next
+                    ? `Processed files will auto-delete after ${PROCESSED_RETENTION_DAYS} days`
+                    : 'Processed files will be kept indefinitely',
+                );
+              }}
+              className="mt-0.5"
+            />
+          </div>
         </section>
       )}
 

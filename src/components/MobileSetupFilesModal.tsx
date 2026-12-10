@@ -14,10 +14,10 @@ import {
   buildAndroidEmailMacroDroidTemplateJson,
   buildAndroidFolderEmailMacroDroidTemplateJson,
   buildAndroidFolderMacroDroidTemplateJson,
-  buildIosEmailShortcutPayloadTemplate,
   buildIosFolderApplePayTemplate,
-  buildIosFolderEmailTemplate,
+  buildIosFolderScreenTemplate,
   buildIosFolderSiriTemplate,
+  buildIosScreenTodoistPayloadTemplate,
   buildIosShortcutPayloadTemplate,
   buildIosTodoistSiriPayloadTemplate,
   buildMacroDroidTemplateJson,
@@ -326,12 +326,12 @@ export function MobileSetupFilesModal({
                   value: buildIosFolderSiriTemplate(),
                 },
                 {
-                  key: 'ios-mail',
-                  title: 'Automatic Email Receipts',
-                  subtitle: 'Save File in inbox/',
-                  filename: 'iphone-folder-email-template.json',
+                  key: 'ios-screen',
+                  title: 'Screen Scraper (“Log Screen”)',
+                  subtitle: 'Take Screenshot → Extract Text → Save File in inbox/',
+                  filename: 'iphone-folder-screen-template.json',
                   mime: 'application/json',
-                  value: buildIosFolderEmailTemplate(),
+                  value: buildIosFolderScreenTemplate(),
                 },
               ].map((tpl) => (
                 <div
@@ -403,11 +403,11 @@ export function MobileSetupFilesModal({
                   value: buildIosTodoistSiriPayloadTemplate(effectiveInboxId),
                 },
                 {
-                  key: 'td-mail-body',
-                  title: '5. Email Receipts JSON Body',
-                  subtitle: 'Optional iOS 17+ Mail automation',
-                  filename: 'iphone-todoist-email-template.json',
-                  value: buildIosEmailShortcutPayloadTemplate(effectiveInboxId),
+                  key: 'td-screen-body',
+                  title: '5. Screen Scraper JSON Body',
+                  subtitle: '“Log Screen” (Request Body → JSON)',
+                  filename: 'iphone-todoist-screen-template.json',
+                  value: buildIosScreenTodoistPayloadTemplate(effectiveInboxId),
                 },
               ].map((tpl) => (
                 <div

@@ -16,6 +16,7 @@ export interface PhoneCaptureImportResult {
   txType?: TransactionType;
   accountName?: string;
   usedOcrFallback?: boolean;
+  reconciled?: boolean;
   reason?: string;
 }
 
@@ -24,6 +25,7 @@ function buildPhoneAckResult(
   accounts: Account[],
   accountHint?: string,
   fallbackSummary?: string,
+  reconciled?: boolean,
 ): PhoneCaptureImportResult {
   if (res.status === 'duplicate') {
     return {
@@ -60,6 +62,7 @@ function buildPhoneAckResult(
     txType: res.parsed.type,
     accountName: resolvedAccount?.name ?? accountHint,
     usedOcrFallback: res.usedOcrFallback,
+    reconciled: reconciled ? true : undefined,
   };
 }
 
@@ -169,6 +172,9 @@ export async function autoImportPhoneCapture(
   item: PhoneCaptureItem,
   options: AutoImportOptions,
 ): Promise<PhoneCaptureImportResult> {
+  const reconciled = Boolean(item.importAsReconciled);
+  const reconciledToastPrefix = reconciled ? 'Synced past capture (reconciled, no cash impact)' : undefined;
+
   // If the user explicitly edited/entered values on mobile (e.g. after a failed OCR or before sync),
   // ingest those exact values directly without re-running OCR/AI guessing.
   if (item.manualOverride && Number.isFinite(item.manualOverride.amount) && item.manualOverride.amount > 0) {
@@ -186,12 +192,13 @@ export async function autoImportPhoneCapture(
         createdAt: item.createdAt,
         transactionSource: 'phone',
         alwaysNeedsReview: true,
-        toastPrefix: 'Synced from phone',
+        toastPrefix: reconciledToastPrefix ?? 'Synced from phone',
         skipIdempotency: Boolean(item.forceLog),
+        reconciled,
       },
       options,
     );
-    return buildPhoneAckResult(res, options.accounts, ov.accountHint ?? item.accountHint, `Unparsed: ${desc}`);
+    return buildPhoneAckResult(res, options.accounts, ov.accountHint ?? item.accountHint, `Unparsed: ${desc}`, reconciled);
   }
 
   if (item.kind === 'image' && item.imageBase64) {
@@ -207,11 +214,13 @@ export async function autoImportPhoneCapture(
         createdAt: item.createdAt,
         transactionSource: 'phone',
         alwaysNeedsReview: true,
+        toastPrefix: reconciledToastPrefix,
         skipIdempotency: Boolean(item.forceLog),
+        reconciled,
       },
       options,
     );
-    return buildPhoneAckResult(res, options.accounts, item.accountHint, 'Receipt photo (unparsed)');
+    return buildPhoneAckResult(res, options.accounts, item.accountHint, 'Receipt photo (unparsed)', reconciled);
   }
 
   if ((item.kind === 'file' || item.kind === 'audio') && item.fileBase64) {
@@ -228,7 +237,9 @@ export async function autoImportPhoneCapture(
         createdAt: item.createdAt,
         transactionSource: 'phone',
         alwaysNeedsReview: true,
+        toastPrefix: reconciledToastPrefix,
         skipIdempotency: Boolean(item.forceLog),
+        reconciled,
       },
       options,
     );
@@ -237,6 +248,7 @@ export async function autoImportPhoneCapture(
       options.accounts,
       item.accountHint,
       item.kind === 'audio' ? 'Voice note (unparsed)' : `${item.fileName || 'Attachment'} (unparsed)`,
+      reconciled,
     );
   }
 
@@ -255,8 +267,9 @@ export async function autoImportPhoneCapture(
       createdAt: item.createdAt,
       transactionSource: item.kind === 'share' ? 'email' : 'phone',
       alwaysNeedsReview: true,
-      toastPrefix: 'Synced from phone',
+      toastPrefix: reconciledToastPrefix ?? 'Synced from phone',
       skipIdempotency: Boolean(item.forceLog),
+      reconciled,
     },
     options,
   );
@@ -265,5 +278,5 @@ export async function autoImportPhoneCapture(
     toast.warning(`Phone capture "${rawText.slice(0, 40)}" could not be parsed (no amount detected).`);
   }
 
-  return buildPhoneAckResult(res, options.accounts, item.accountHint, `Unparsed: ${rawText.slice(0, 32)}`);
+  return buildPhoneAckResult(res, options.accounts, item.accountHint, `Unparsed: ${rawText.slice(0, 32)}`, reconciled);
 }

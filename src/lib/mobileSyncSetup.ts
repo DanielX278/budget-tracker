@@ -320,6 +320,38 @@ export function buildIosFolderEmailTemplate(): string {
   );
 }
 
+/**
+ * JSON payload for the iPhone "Log Screen" Shortcut (Take Screenshot -> Extract Text from Image)
+ * when saving a structured Dictionary/JSON into `BudgetTracker/inbox/`.
+ */
+export function buildIosFolderScreenTemplate(): string {
+  return JSON.stringify(
+    {
+      source: 'screen',
+      source_os: 'ios',
+      body: '[Text from Image]',
+      date: '[Current Date ISO]',
+    },
+    null,
+    2,
+  );
+}
+
+/**
+ * JSON payload reference for the iPhone "Log Screen" Shortcut posting OCR text to Todoist.
+ */
+export function buildIosScreenTodoistPayloadTemplate(projectId: string): string {
+  const cleanId = projectId.trim() || 'YOUR_SYNC_INBOX_PROJECT_ID';
+  return JSON.stringify(
+    {
+      project_id: cleanId,
+      content: '[Text from Image]',
+    },
+    null,
+    2,
+  );
+}
+
 interface MacroDroidFileMacroOptions {
   macroName: string;
   description: string;

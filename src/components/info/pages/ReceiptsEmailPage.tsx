@@ -10,17 +10,14 @@ import {
   InfoLiveStatus,
   InfoNextCard,
 } from '../InfoPrimitives';
-import type { SetupRecipeId } from '../SetupRecipeDialog';
 import type { InfoPageId } from '../infoTypes';
 
 interface ReceiptsEmailPageProps {
   onNavigate: (page: InfoPageId, anchorId?: string) => void;
-  onOpenRecipe: (recipe: SetupRecipeId) => void;
 }
 
 export function ReceiptsEmailPage({
   onNavigate,
-  onOpenRecipe,
 }: ReceiptsEmailPageProps) {
   const [copied, setCopied] = useState(false);
 
@@ -118,7 +115,7 @@ export function ReceiptsEmailPage({
               Tap <strong className="font-medium text-foreground">Share → Budget Tracker</strong> on Android, or use the iPhone Share Sheet Shortcut from{' '}
               <button
                 type="button"
-                onClick={() => onNavigate('phone-sync', 'hands-free-sync')}
+                onClick={() => onNavigate('phone-sync', 'phone-triggers')}
                 className="font-medium text-foreground underline underline-offset-4 cursor-pointer"
               >
                 Phone Sync
@@ -129,21 +126,21 @@ export function ReceiptsEmailPage({
         </div>
       </InfoBlock>
 
-      {/* 3. Optional Automatic Email */}
+      {/* 3. Phone Capture & Email Sync */}
       <InfoBlock
         id="auto-email"
-        title="Want receipt emails imported automatically?"
-        subtitle="Set up a 2-minute rule on iPhone Mail or Android MacroDroid. Duplicates with Apple Pay or Google Wallet are skipped automatically."
+        title="Capture receipt emails from your phone"
+        subtitle="Use the 1-tap iPhone Screen Scraper or Share Sheet on any email app (Gmail, Outlook, Mail), or set up automatic email alerts with Android MacroDroid."
       >
         <div>
           <Button
             type="button"
             variant="secondary"
-            onClick={() => onOpenRecipe('auto-email')}
+            onClick={() => onNavigate('phone-sync', 'phone-triggers')}
             className="gap-2"
           >
             <Mail className="h-4 w-4" />
-            Open Automatic Email Setup
+            Open Phone Sync Guides
           </Button>
         </div>
       </InfoBlock>

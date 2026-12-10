@@ -38,6 +38,10 @@ export interface PhoneCaptureItem {
   usedOcrFallback?: boolean;
   wasDuplicate?: boolean;
   forceLog?: boolean;
+  /** When true, user explicitly approved uploading this pre-reconciliation capture as reconciled history (no cash impact). */
+  importAsReconciled?: boolean;
+  /** True when desktop confirmed this capture was logged as reconciled history (no cash impact). */
+  loggedReconciled?: boolean;
   failureReason?: string;
   // Explicit user-edited values (used before sync, after failed OCR, or when editing a synced item)
   manualOverride?: CaptureManualValues;
@@ -157,6 +161,7 @@ export interface OutboxSyncAckDetails {
   accountName?: string;
   usedOcrFallback?: boolean;
   wasDuplicate?: boolean;
+  reconciled?: boolean;
 }
 
 async function putOutboxItem(updated: PhoneCaptureItem, allItems: PhoneCaptureItem[]): Promise<void> {
@@ -207,7 +212,9 @@ export async function markOutboxItemSynced(
     loggedAccountName: details.accountName ?? target.loggedAccountName,
     usedOcrFallback: details.usedOcrFallback ?? target.usedOcrFallback,
     wasDuplicate: details.wasDuplicate ?? false,
+    loggedReconciled: details.reconciled ?? target.loggedReconciled,
     forceLog: undefined,
+    importAsReconciled: details.wasDuplicate ? target.importAsReconciled : undefined,
     failureReason: undefined,
     pendingPatch: undefined,
     manualOverride: undefined,
