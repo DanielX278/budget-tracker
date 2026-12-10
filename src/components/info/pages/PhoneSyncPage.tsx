@@ -278,7 +278,6 @@ export function PhoneSyncPage({
   const iosSiriDone = isChecked('ios-siri');
   const androidPayDone = isChecked('android-payments');
   const iosScreenDone = isChecked('ios-screen-capture');
-  const autoEmailDone = isChecked('auto-email');
 
   const folderLabel =
     os.phone === 'ios'
