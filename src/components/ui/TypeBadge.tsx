@@ -17,24 +17,24 @@ export function TypeBadge({ type, label: customLabel, className, showIcon = true
 
   switch (type) {
     case 'revenue':
-      colorClass = 'bg-green-100 text-green-700 hover:bg-green-100 dark:bg-green-900/30 dark:text-green-300 border-green-200 dark:border-green-800';
-      icon = <ArrowUpCircle className="h-3 w-3 mr-1 shrink-0" />;
+      colorClass = 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100/80 border-transparent';
+      icon = <ArrowUpCircle className="h-3 w-3 mr-1 shrink-0 text-emerald-700" />;
       defaultLabel = 'Revenue';
       break;
     case 'investment':
-      colorClass = 'bg-yellow-100 text-yellow-700 hover:bg-yellow-100 dark:bg-yellow-900/30 dark:text-yellow-300 border-yellow-200 dark:border-yellow-800';
-      icon = <TrendingUp className="h-3 w-3 mr-1 shrink-0" />;
+      colorClass = 'bg-amber-50 text-amber-800 hover:bg-amber-100/80 border-transparent';
+      icon = <TrendingUp className="h-3 w-3 mr-1 shrink-0 text-amber-700" />;
       defaultLabel = 'Investment';
       break;
     case 'transfer':
-      colorClass = 'bg-slate-100 text-slate-700 hover:bg-slate-100 dark:bg-slate-800/60 dark:text-slate-300 border-slate-200 dark:border-slate-700';
-      icon = <ArrowLeftRight className="h-3 w-3 mr-1 shrink-0" />;
+      colorClass = 'bg-muted text-foreground/80 hover:bg-accent border-transparent';
+      icon = <ArrowLeftRight className="h-3 w-3 mr-1 shrink-0 text-muted-foreground" />;
       defaultLabel = 'Transfer';
       break;
     case 'expense':
     default:
-      colorClass = 'bg-red-100 text-red-700 hover:bg-red-100 dark:bg-red-900/30 dark:text-red-300 border-red-200 dark:border-red-800';
-      icon = <ArrowDownCircle className="h-3 w-3 mr-1 shrink-0" />;
+      colorClass = 'bg-rose-50 text-rose-800 hover:bg-rose-100/80 border-transparent';
+      icon = <ArrowDownCircle className="h-3 w-3 mr-1 shrink-0 text-rose-700" />;
       defaultLabel = 'Expense';
       break;
   }

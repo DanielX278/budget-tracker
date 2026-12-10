@@ -24,6 +24,8 @@ export function GeneralSettingsTab({
     setCurrencyMode,
     projectCategoriesEnabled,
     setProjectCategoriesEnabled,
+    transactionsLayout,
+    setTransactionsLayout,
   } = useData();
 
   return (
@@ -79,6 +81,31 @@ export function GeneralSettingsTab({
             options={[
               { value: 'live', label: 'Live Rates' },
               { value: 'hardcoded', label: 'Fixed / Offline' },
+            ]}
+          />
+        </div>
+      </section>
+
+      {/* Transactions View Style */}
+      <section className="space-y-3 pt-6 border-t border-border/60">
+        <div className="space-y-1">
+          <p className="text-[16px] font-semibold text-foreground">Transactions layout</p>
+          <p className="text-[15px] leading-relaxed text-muted-foreground">
+            Choose between the date-grouped editorial feed or a classic aligned rows-and-columns ledger table.
+          </p>
+        </div>
+        <div>
+          <SegmentedControl
+            ariaLabel="Transactions layout"
+            value={transactionsLayout}
+            onValueChange={(next) => {
+              setTransactionsLayout(next);
+              toast.success(next === 'table' ? 'Switched to Ledger Table view' : 'Switched to Editorial Feed view');
+              onSaved();
+            }}
+            options={[
+              { value: 'feed', label: 'Editorial Feed' },
+              { value: 'table', label: 'Ledger Table' },
             ]}
           />
         </div>

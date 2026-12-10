@@ -1,42 +1,33 @@
 import { useState, useCallback, useEffect, useMemo } from 'react';
-import { Plus, Pencil, Trash2, Repeat, Eye, EyeOff, FolderOpen, CalendarClock, CalendarCheck2, X, Mail, Check, Tag, GitMerge, Calculator, List, Layers, ArrowLeftRight } from 'lucide-react';
+import { Plus, X, Mail, Calculator, List, Layers } from 'lucide-react';
 import { useData } from '@/contexts/DataContext';
 import { formatCurrency } from '@/lib/currency-service';
 import type { Transaction, RecurringTransaction, ProjectItem, Currency, TransactionType, RecurrenceFrequency } from '@/lib/types';
 import { SUPPORTED_CURRENCIES, CURRENCY_NAMES } from '@/lib/types';
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { SegmentedControl } from '@/components/ui/segmented-control';
-import { PaidStatusToggle } from '@/components/ui/PaidStatusToggle';
-import { ExpenseDescription } from '@/components/ui/ExpenseDescription';
-import {
-  getExpenseAmountClasses,
-  getExpenseRowStatusClasses,
-  useRecentlySettled,
-} from '@/lib/expense-status';
+import { useRecentlySettled } from '@/lib/expense-status';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from 'sonner';
-import { evaluateMathExpression, cn, sortTransactionsDesc, sortTransactionsAsc, formatDisplayDate } from '@/lib/utils';
-import { formatTransferAccounts, getEffectiveCashflowType, isNeutralTransfer } from '@/lib/transfer-utils';
+import { evaluateMathExpression, sortTransactionsDesc, sortTransactionsAsc, formatDisplayDate } from '@/lib/utils';
+import { formatTransferAccounts, isNeutralTransfer } from '@/lib/transfer-utils';
 import { MathInput } from '@/components/ui/MathInput';
-import { TypeBadge } from '@/components/ui/TypeBadge';
+import { EmptyLedgerArt } from '@/components/ui/SpotIllustrations';
 import { CategoryCell } from '@/components/transactions/CategoryCell';
 import { ProjectCell } from '@/components/transactions/ProjectCell';
 import { TransactionFormDialog } from '@/components/transactions/TransactionFormDialog';
-import { TypeAccountCell } from '@/components/transactions/TypeAccountCell';
 import { BulkActionBar } from '@/components/transactions/BulkActionBar';
 import { LinkRecurringDialog } from '@/components/transactions/LinkRecurringDialog';
 import { MergeFutureDialog } from '@/components/transactions/MergeFutureDialog';
 import { MergeCurrencyConflictDialog } from '@/components/transactions/MergeCurrencyConflictDialog';
-import { FutureMatchBanner, RecurringMatchBanner } from '@/components/transactions/FutureMatchBanner';
-import { ProjectSuggestionBanner } from '@/components/transactions/ProjectSuggestionBanner';
-import { ProjectItemMatchBanner } from '@/components/transactions/ProjectItemMatchBanner';
+import { DateGroupedFeed, type FeedRowItem } from '@/components/transactions/DateGroupedFeed';
+import { TransactionsTable } from '@/components/transactions/TransactionsTable';
+import { RecurringListFeed, EstimatesListFeed } from '@/components/transactions/RecurringAndEstimatesFeeds';
 import { RecurringCategoryView, type RecurringPreviewCadence } from '@/components/transactions/RecurringCategoryView';
 import { ReceiptImportDialog } from '@/components/ReceiptImportDialog';
 import { Badge } from '@/components/ui/badge';
@@ -67,17 +58,6 @@ function formatYMD(d: Date): string {
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
-}
-
-function formatRelativeNextDay(nextDate: Date, todayDate: Date): string {
-  const diffDays = Math.round(
-    (Date.UTC(nextDate.getFullYear(), nextDate.getMonth(), nextDate.getDate()) -
-      Date.UTC(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate())) /
-      86_400_000,
-  );
-  if (diffDays <= 0) return 'Today';
-  if (diffDays === 1) return 'Tomorrow';
-  return `In ${diffDays}d`;
 }
 
 function getPresetRange(preset: PastDateFilterPreset): { from?: string; to?: string } {
@@ -117,7 +97,7 @@ export function TransactionsManager() {
     transactions, addTransaction, updateTransaction, updateTransactionsBatch, deleteTransaction, deleteTransactionsBatch,
     recurringTransactions, addRecurringTransaction, updateRecurringTransaction, deleteRecurringTransaction,
     projectItems, projects, addProject, updateProjectItem, mergeTransactionWithProjectItem,
-    projectCategoriesEnabled,
+    projectCategoriesEnabled, transactionsLayout,
   } = useData();
 
   // Multi-selection state
@@ -1023,253 +1003,254 @@ export function TransactionsManager() {
     updateRecurringTransaction({ ...rt, accountId });
   }, [updateRecurringTransaction]);
 
-  return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Transactions</h1>
-          <p className="text-muted-foreground">Manage future and recurring transactions</p>
-        </div>
-      </div>
 
-      <Tabs defaultValue="future">
+  const futureFeedRows: FeedRowItem[] = useMemo(
+    () =>
+      futureTransactions.map((tx) => ({
+        id: tx.id,
+        date: tx.date,
+        description: tx.description,
+        amount: tx.amount,
+        currency: tx.currency,
+        type: tx.type,
+        ignored: tx.ignored,
+        category: tx.category,
+        projectId: tx.projectId,
+        accountId: tx.accountId,
+        toAccountId: tx.toAccountId,
+        isRecurring: false,
+        isProjectItem: false,
+        rawTx: tx,
+      })),
+    [futureTransactions],
+  );
+
+  const pastFeedRows: FeedRowItem[] = useMemo(
+    () =>
+      filteredPastTransactions.map((row) => {
+        const isRegularTx = !row.isRecurring && !row.isProjectItem;
+        const regTx = isRegularTx ? (row as unknown as Transaction) : undefined;
+        const piItem = row.isProjectItem ? (row as unknown as ProjectItem) : undefined;
+        return {
+          id: row.id,
+          virtualId: "virtualId" in row ? String(row.virtualId) : undefined,
+          date: row.date,
+          description: row.description,
+          amount: row.amount,
+          currency: row.currency,
+          type: row.type,
+          ignored: row.ignored,
+          category: "category" in row ? (row.category as string | undefined) : undefined,
+          projectId: row.projectId,
+          parentEstimateId: "parentEstimateId" in row ? (row.parentEstimateId as string | undefined) : undefined,
+          accountId: regTx?.accountId || ("accountId" in row ? (row.accountId as string | undefined) : undefined),
+          toAccountId: regTx?.toAccountId || ("toAccountId" in row ? (row.toAccountId as string | undefined) : undefined),
+          isRecurring: Boolean(row.isRecurring),
+          isProjectItem: Boolean(row.isProjectItem),
+          rawTx: regTx,
+          rawProjectItem: piItem,
+        };
+      }),
+    [filteredPastTransactions],
+  );
+
+  const recurringOnly = useMemo(() => recurringTransactions.filter((rt) => !rt.isEstimate), [recurringTransactions]);
+  const estimatesOnly = useMemo(() => recurringTransactions.filter((rt) => rt.isEstimate), [recurringTransactions]);
+
+  return (
+    <div className="space-y-8">
+      {/* Open Editorial Header */}
+      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="space-y-1.5">
+          <h1 className="text-3xl sm:text-[38px] font-semibold tracking-[-0.03em] leading-[1.1] text-foreground">
+            Transactions
+          </h1>
+          <p className="text-[15.5px] text-muted-foreground">
+            Planned items, recurring schedules, daily estimates, and settled history.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => setReceiptDialogOpen(true)}>
+            <Mail className="h-4 w-4" /> Import Receipt
+          </Button>
+          <Button size="sm" onClick={openAddTx}>
+            <Plus className="h-4 w-4" /> Add Transaction
+          </Button>
+        </div>
+      </header>
+
+      {/* Planned / Recurring / Estimates Tabs */}
+      <Tabs defaultValue="future" className="space-y-4">
         <TabsList>
-          <TabsTrigger value="future">Future ({futureTransactions.length})</TabsTrigger>
-          <TabsTrigger value="recurring">Recurring ({recurringTransactions.filter(rt => !rt.isEstimate).length})</TabsTrigger>
-          <TabsTrigger value="estimates">Estimates ({recurringTransactions.filter(rt => rt.isEstimate).length})</TabsTrigger>
+          <TabsTrigger value="future" className="tabular-nums">Upcoming ({futureTransactions.length})</TabsTrigger>
+          <TabsTrigger value="recurring" className="tabular-nums">Recurring ({recurringOnly.length})</TabsTrigger>
+          <TabsTrigger value="estimates" className="tabular-nums">Estimates ({estimatesOnly.length})</TabsTrigger>
         </TabsList>
 
-        {/* Future Transactions Tab */}
+        {/* Future / Upcoming Tab */}
         <TabsContent value="future">
-          <Card>
-            <CardHeader>
-              <CardTitle>Future Transactions</CardTitle>
-              <CardDescription>Upcoming planned income and expense entries (soonest first)</CardDescription>
-              <CardAction>
-                <div className="flex items-center gap-2">
-                  <Button variant="outline" size="sm" onClick={() => setReceiptDialogOpen(true)}>
-                    <Mail className="h-4 w-4 mr-1.5" /> Import Receipt
-                  </Button>
-                  <Button size="sm" onClick={openAddTx}>
-                    <Plus className="h-4 w-4 mr-1.5" /> Add Transaction
-                  </Button>
-                </div>
-              </CardAction>
-            </CardHeader>
-            <CardContent>
-              <div className="-ml-3">
-              <Table className="table-fixed min-w-[1160px]">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-12 pl-4 pr-1 text-center [&:has([data-slot=checkbox])]:pr-1">
-                      <Checkbox
-                        checked={allFutureSelected ? true : someFutureSelected ? 'indeterminate' : false}
-                        onCheckedChange={toggleSelectAllFuture}
-                        aria-label="Select all future transactions"
-                      />
-                    </TableHead>
-                    <TableHead className="w-12 text-center text-xs font-medium text-muted-foreground" title="Mark as paid">
-                      Paid
-                    </TableHead>
-                    <TableHead className="w-[108px]">Date</TableHead>
-                    <TableHead>Description</TableHead>
-                    <TableHead className="w-[150px]">Category</TableHead>
-                    <TableHead className="w-[260px]">Project</TableHead>
-                    <TableHead className="w-[130px]">Type</TableHead>
-                    <TableHead className="w-[112px] text-right">Amount</TableHead>
-                    <TableHead className="w-[196px] text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {futureTransactions.map((tx, index) => {
-                    const isSelected = selectedTxIds.has(tx.id);
-                    return (
-                      <TableRow
-                        key={tx.id}
-                        onClick={(e) => {
-                          const target = e.target as HTMLElement;
-                          if (target.closest('button, input, [role="button"], [data-radix-collection-item]')) return;
-                          handleSelection(e, tx.id, index, futureTransactions, false);
-                        }}
-                        className={cn(
-                          'transition-colors select-none cursor-pointer',
-                          getExpenseRowStatusClasses({
-                            paid: tx.paid,
-                            date: tx.date,
-                            ignored: tx.ignored,
-                            justSettled: settledIds.has(tx.id),
-                          }),
-                          tx.ignored ? 'opacity-40 grayscale-[0.8] bg-muted/20' : '',
-                          isSelected
-                            ? 'bg-primary/10 hover:bg-primary/15'
-                            : tx.needsReview
-                              ? 'bg-amber-50/80 hover:bg-amber-100/70 dark:bg-amber-950/30 dark:hover:bg-amber-950/50'
-                              : 'hover:bg-muted/40'
-                        )}
-                      >
-                        <TableCell className="w-12 pl-4 pr-1 text-center [&:has([data-slot=checkbox])]:pr-1" onClick={(e) => e.stopPropagation()}>
-                          <Checkbox
-                            checked={isSelected}
-                            onClick={(e) => handleSelection(e, tx.id, index, futureTransactions, true)}
-                            aria-label={`Select ${tx.description}`}
-                          />
-                        </TableCell>
-                        <TableCell className="w-12 text-center" onClick={(e) => e.stopPropagation()}>
-                          <PaidStatusToggle
-                            paid={tx.paid}
-                            date={tx.date}
-                            ignored={tx.ignored}
-                            disabled={tx.ignored}
-                            onToggle={() => {
-                              triggerIfSettling(tx.id, tx.paid);
-                              toggleTxPaid(tx.id);
-                            }}
-                          />
-                        </TableCell>
-                        <TableCell className="text-muted-foreground whitespace-nowrap">{formatDisplayDate(tx.date)}</TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-2 min-w-0">
-                            {tx.ignored && <EyeOff className="h-3 w-3 text-muted-foreground shrink-0" />}
-                            {tx.needsReview && (
-                              !tx.paid ? (
-                                <span title="Planned transaction overdue (7+ days unpaid)">
-                                  <CalendarClock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                                </span>
-                              ) : tx.source === 'email' ? (
-                                <span title="Scraped from email receipt — needs confirmation">
-                                  <Mail className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                                </span>
-                              ) : (
-                                <span title="Missing category — add a category to verify">
-                                  <Tag className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                                </span>
-                              )
-                            )}
-                            {tx.recurringId && (
-                              <span title={`Linked to recurring: ${recurringById.get(tx.recurringId)?.description ?? 'Recurring'}${tx.originalDescription ? ` (from "${tx.originalDescription}")` : ''}`}>
-                                <Repeat className="h-3.5 w-3.5 text-primary shrink-0" />
-                              </span>
-                            )}
-                            <ExpenseDescription
-                              description={tx.description}
-                              originalDescription={tx.originalDescription}
-                              paid={tx.paid}
-                              ignored={tx.ignored}
-                            />
-                          </div>
-                        </TableCell>
-                        <TableCell onClick={(e) => e.stopPropagation()}>
-                          <CategoryCell
-                            category={tx.category}
-                            projectId={tx.projectId}
-                            estimateBudgetId={tx.estimateBudgetId}
-                            description={tx.description}
-                            onSelect={(cat) => handleCategorySelectForTx(tx, cat)}
-                            onLinkToProject={(projId, catName, estId) => handleLinkToProjectForTx(tx, projId, catName, estId)}
-                            existingCategories={existingCategories}
-                            disabled={tx.ignored}
-                            isMultiSelected={isSelected && selectedTxIds.size > 1}
-                            selectedCount={selectedTxIds.size}
-                          />
-                        </TableCell>
-                        <TableCell onClick={(e) => e.stopPropagation()}>
-                          <ProjectCell
-                            projectId={tx.projectId}
-                            estimateBudgetId={tx.estimateBudgetId}
-                            projects={projects}
-                            projectItems={projectItems}
-                            onSelect={(projId, estId) => handleProjectSelectForTx(tx, projId, estId)}
-                            onCreateProject={(name) => addProject({ name })}
-                            disabled={tx.ignored}
-                            isMultiSelected={isSelected && selectedTxIds.size > 1}
-                            selectedCount={selectedTxIds.size}
-                          />
-                        </TableCell>
-                        <TableCell onClick={(e) => e.stopPropagation()}>
-                          <TypeAccountCell
-                            type={tx.type}
-                            accountId={tx.accountId}
-                            toAccountId={tx.toAccountId}
-                            description={tx.description}
-                            accounts={accounts}
-                            onSelectAccount={(accId) => handleAccountSelectForTx(tx, accId)}
-                            disabled={tx.ignored}
-                            isMultiSelected={isSelected && selectedTxIds.size > 1}
-                            selectedCount={selectedTxIds.size}
-                          />
-                        </TableCell>
-                        {(() => {
-                          const eff = getEffectiveCashflowType(tx, accountById);
-                          const color = eff === 'revenue' ? 'text-green-600' : eff === 'investment' ? 'text-yellow-600' : eff === null ? 'text-muted-foreground' : 'text-red-600';
-                          const prefix = eff === 'revenue' ? '+' : eff === null ? '' : '-';
-                          return (
-                            <TableCell className="text-right font-medium whitespace-nowrap">
-                              <span className={getExpenseAmountClasses({ paid: tx.paid, ignored: tx.ignored, colorClass: color })}>
-                                {prefix}{formatCurrency(tx.amount, tx.currency)}
-                              </span>
-                            </TableCell>
-                          );
-                        })()}
-                        <TableCell className="text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                          {tx.needsReview ? (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => confirmTx(tx.id)}
-                              title="Confirm transaction"
-                              className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
-                            >
-                              <Check className="h-4 w-4" />
-                            </Button>
-                          ) : (
-                            <Button variant="ghost" size="icon" onClick={() => toggleTxIgnored(tx.id)} title={tx.ignored ? "Unhide" : "Hide from calculations"}>
-                              {tx.ignored ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
-                            </Button>
-                          )}
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => { setLinkRecurringTx(tx); setLinkRecurringOpen(true); }}
-                            title={tx.recurringId ? `Linked to: ${recurringById.get(tx.recurringId)?.description ?? 'Recurring'} (click to manage)` : 'Make recurring or link to existing'}
-                            className={tx.recurringId ? 'text-primary' : ''}
-                          >
-                            <Repeat className="h-4 w-4" />
-                          </Button>
-                          <Button variant="ghost" size="icon" onClick={() => openEditTx(tx)}>
-                            <Pencil className="h-4 w-4" />
-                          </Button>
-                          <Button variant="ghost" size="icon" onClick={() => { setTxToDelete(tx); setDeleteTxDialogOpen(true); }}>
-                            <Trash2 className="h-4 w-4 text-destructive" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                  {futureTransactions.length === 0 && (
-                    <TableRow>
-                      <TableCell colSpan={9} className="text-center text-muted-foreground py-8">
-                        No future transactions yet. Click "Add Transaction" to create one.
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
+          <section aria-label="Upcoming transactions" className="rounded-3xl bg-card p-6 sm:p-7 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <h2 className="text-xl font-semibold tracking-[-0.02em] text-foreground">Upcoming Transactions</h2>
+                <p className="text-sm text-muted-foreground">Planned income and expenses ordered soonest first</p>
               </div>
-            </CardContent>
-          </Card>
+              {futureTransactions.length > 0 && transactionsLayout === 'feed' && (
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer select-none">
+                  <Checkbox
+                    checked={allFutureSelected ? true : someFutureSelected ? "indeterminate" : false}
+                    onCheckedChange={toggleSelectAllFuture}
+                    aria-label="Select all upcoming transactions"
+                  />
+                  <span>Select all</span>
+                </label>
+              )}
+            </div>
+
+            {futureFeedRows.length === 0 ? (
+              <div className="py-8 flex flex-col items-center text-center gap-3">
+                <EmptyLedgerArt className="w-24 h-auto" />
+                <p className="text-sm text-muted-foreground">No upcoming transactions planned yet.</p>
+                <Button size="sm" variant="outline" onClick={openAddTx}>
+                  <Plus className="h-3.5 w-3.5" /> Add Transaction
+                </Button>
+              </div>
+            ) : transactionsLayout === 'table' ? (
+              <TransactionsTable
+                rows={futureFeedRows}
+                selectableList={futureTransactions}
+                selectedTxIds={selectedTxIds}
+                settledIds={settledIds}
+                todayIso={today}
+                baseCurrency={baseCurrency}
+                accounts={accounts}
+                accountById={accountById}
+                projects={projects}
+                projectItems={projectItems}
+                recurringById={recurringById}
+                existingCategories={existingCategories}
+                hasMergeCandidates={hasMergeCandidates}
+                futureMatchByTxId={futureMatchByTxId}
+                recurringMatchByTxId={recurringMatchByTxId}
+                projectItemMatchByTxId={projectItemMatchByTxId}
+                projectSuggestionByTxId={projectSuggestionByTxId}
+                isBalanceReconciliation={isBalanceReconciliation}
+                allSelected={allFutureSelected}
+                someSelected={someFutureSelected}
+                onToggleSelectAll={toggleSelectAllFuture}
+                onRowSelect={(e, id, idx, isCheckbox) => handleSelection(e, id, idx, futureTransactions, isCheckbox)}
+                onToggleTxPaid={(tx) => {
+                  triggerIfSettling(tx.id, tx.paid);
+                  toggleTxPaid(tx.id);
+                }}
+                onToggleProjectItemPaid={(item) => {
+                  triggerIfSettling(item.id, item.paid);
+                  toggleItemPaid(item.id);
+                }}
+                onConfirmTx={confirmTx}
+                onToggleIgnored={toggleTxIgnored}
+                onCategorySelect={handleCategorySelectForTx}
+                onLinkToProject={handleLinkToProjectForTx}
+                onProjectSelect={handleProjectSelectForTx}
+                onAccountSelect={handleAccountSelectForTx}
+                onCreateProject={(name) => addProject({ name })}
+                onOpenLinkRecurring={(tx, ruleId) => {
+                  setLinkRecurringTx(tx);
+                  setLinkRecurringInitialRuleId(ruleId);
+                  setLinkRecurringOpen(true);
+                }}
+                onOpenMergeFuture={(tx, futureId) => {
+                  setMergeFutureTx(tx);
+                  setMergeFutureInitialId(futureId);
+                  setMergeFutureOpen(true);
+                }}
+                onDismissFutureMatch={dismissFutureMatch}
+                onDismissRecurringMatch={dismissRecurringMatch}
+                onMergeProjectItem={handleMergeProjectItem}
+                onDismissProjectItemMatch={dismissProjectItemMatch}
+                onApplyProjectSuggestion={handleApplyProjectSuggestion}
+                onDismissProjectSuggestion={dismissProjectSuggestion}
+                onEditTx={openEditTx}
+                onDeleteTx={(tx) => {
+                  setTxToDelete(tx);
+                  setDeleteTxDialogOpen(true);
+                }}
+                onEditProjectItem={openEditProjectItem}
+              />
+            ) : (
+              <DateGroupedFeed
+                rows={futureFeedRows}
+                selectableList={futureTransactions}
+                selectedTxIds={selectedTxIds}
+                settledIds={settledIds}
+                todayIso={today}
+                baseCurrency={baseCurrency}
+                accounts={accounts}
+                accountById={accountById}
+                projects={projects}
+                projectItems={projectItems}
+                recurringById={recurringById}
+                existingCategories={existingCategories}
+                hasMergeCandidates={hasMergeCandidates}
+                futureMatchByTxId={futureMatchByTxId}
+                recurringMatchByTxId={recurringMatchByTxId}
+                projectItemMatchByTxId={projectItemMatchByTxId}
+                projectSuggestionByTxId={projectSuggestionByTxId}
+                isBalanceReconciliation={isBalanceReconciliation}
+                onRowSelect={(e, id, idx, isCheckbox) => handleSelection(e, id, idx, futureTransactions, isCheckbox)}
+                onToggleTxPaid={(tx) => {
+                  triggerIfSettling(tx.id, tx.paid);
+                  toggleTxPaid(tx.id);
+                }}
+                onToggleProjectItemPaid={(item) => {
+                  triggerIfSettling(item.id, item.paid);
+                  toggleItemPaid(item.id);
+                }}
+                onConfirmTx={confirmTx}
+                onToggleIgnored={toggleTxIgnored}
+                onCategorySelect={handleCategorySelectForTx}
+                onLinkToProject={handleLinkToProjectForTx}
+                onProjectSelect={handleProjectSelectForTx}
+                onAccountSelect={handleAccountSelectForTx}
+                onCreateProject={(name) => addProject({ name })}
+                onOpenLinkRecurring={(tx, ruleId) => {
+                  setLinkRecurringTx(tx);
+                  setLinkRecurringInitialRuleId(ruleId);
+                  setLinkRecurringOpen(true);
+                }}
+                onOpenMergeFuture={(tx, futureId) => {
+                  setMergeFutureTx(tx);
+                  setMergeFutureInitialId(futureId);
+                  setMergeFutureOpen(true);
+                }}
+                onDismissFutureMatch={dismissFutureMatch}
+                onDismissRecurringMatch={dismissRecurringMatch}
+                onMergeProjectItem={handleMergeProjectItem}
+                onDismissProjectItemMatch={dismissProjectItemMatch}
+                onApplyProjectSuggestion={handleApplyProjectSuggestion}
+                onDismissProjectSuggestion={dismissProjectSuggestion}
+                onEditTx={openEditTx}
+                onDeleteTx={(tx) => {
+                  setTxToDelete(tx);
+                  setDeleteTxDialogOpen(true);
+                }}
+                onEditProjectItem={openEditProjectItem}
+              />
+            )}
+          </section>
         </TabsContent>
 
         {/* Recurring Transactions Tab */}
         <TabsContent value="recurring">
-          <Card>
-            <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <CardTitle>Recurring Transactions</CardTitle>
-                <CardDescription>
-                  {recurringView === 'category'
-                    ? 'Recurring expenses grouped by category'
-                    : 'Repeating income and expense entries'}
-                </CardDescription>
+          <section aria-label="Recurring transactions" className="rounded-3xl bg-card p-6 sm:p-7 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <h2 className="text-xl font-semibold tracking-[-0.02em] text-foreground">Recurring Schedules</h2>
+                <p className="text-sm text-muted-foreground">
+                  {recurringView === "category"
+                    ? "Recurring expenses grouped by category"
+                    : "Repeating income, bills, and transfers"}
+                </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <SegmentedControl
@@ -1277,858 +1258,328 @@ export function TransactionsManager() {
                   value={recurringView}
                   onValueChange={setRecurringView}
                   options={[
-                    { value: 'list', label: <><List className="h-3.5 w-3.5" /><span>List</span></> },
-                    { value: 'category', label: <><Layers className="h-3.5 w-3.5" /><span>By Category</span></> },
+                    { value: "list", label: <><List className="h-3.5 w-3.5" /><span>List</span></> },
+                    { value: "category", label: <><Layers className="h-3.5 w-3.5" /><span>By Category</span></> },
                   ]}
                 />
                 <Button size="sm" onClick={openAddRt}>
-                  <Plus className="h-4 w-4 mr-1.5" /> Add Recurring
+                  <Plus className="h-3.5 w-3.5" /> Add Recurring
                 </Button>
               </div>
-            </CardHeader>
-            <CardContent>
-              {recurringView === 'category' ? (
-                <RecurringCategoryView
-                  recurringTransactions={recurringTransactions}
-                  existingCategories={existingCategories}
-                  cadence={recurringCadence}
-                  onCadenceChange={setRecurringCadence}
-                  onUpdateCategory={(rt, cat) => updateRecurringTransaction({ ...rt, category: cat })}
-                  onLinkToProject={(rt, projId, catName, estId) => handleLinkToProjectForRt(rt, projId, catName, estId)}
-                  onPayToday={handlePayRecurringToday}
-                  onToggleIgnored={toggleRtIgnored}
-                  onEdit={openEditRt}
-                  onDelete={(rt) => { setRtToDelete(rt); setDeleteRtDialogOpen(true); }}
-                />
-              ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Description</TableHead>
-                    <TableHead>Category</TableHead>
-                    <TableHead>Project</TableHead>
-                    <TableHead>Type</TableHead>
-                    <TableHead>Frequency</TableHead>
-                    <TableHead className="text-right">Amount</TableHead>
-                    <TableHead>Next Payment</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {recurringTransactions.filter(rt => !rt.isEstimate).map(rt => {
-                    const todayLocal = new Date();
-                    todayLocal.setHours(0, 0, 0, 0);
-                    const nextPaymentDate = getNextRecurringOccurrence(rt, transactions, todayLocal);
-                    const nextPaymentTooltip = [
-                      `Start date: ${formatDisplayDate(rt.startDate)}`,
-                      rt.anchorDate ? `Cycle reset: ${formatDisplayDate(rt.anchorDate)}` : null,
-                      rt.endDate ? `Ends: ${formatDisplayDate(rt.endDate)}` : null,
-                    ].filter(Boolean).join(' · ');
-                    return (
-                    <TableRow key={rt.id} className={rt.ignored ? 'opacity-40 grayscale-[0.8] transition-all bg-muted/20' : 'transition-all'}>
-                      <TableCell className="font-medium">
-                        <div className="flex flex-col gap-0.5">
-                          <div className="flex items-center gap-2">
-                            {rt.ignored ? <EyeOff className="h-4 w-4 text-muted-foreground shrink-0" /> : <Repeat className="h-4 w-4 text-muted-foreground shrink-0" />}
-                            <span>{rt.description}</span>
-                            {rt.variableAmount && (
-                              <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-normal">Variable</Badge>
-                            )}
-                          </div>
-                          {rt.matchAliases && rt.matchAliases.length > 0 && (
-                            <div className="flex flex-wrap items-center gap-1 pl-6">
-                              <span className="text-[11px] text-muted-foreground">Matches:</span>
-                              {rt.matchAliases.map(alias => (
-                                <Badge key={alias} variant="secondary" className="text-[10px] px-1.5 py-0 font-normal">
-                                  {alias}
-                                </Badge>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <CategoryCell
-                          category={rt.category}
-                          projectId={rt.projectId}
-                          estimateBudgetId={rt.estimateBudgetId}
-                          description={rt.description}
-                          onSelect={(cat) => updateRecurringTransaction({ ...rt, category: cat })}
-                          onLinkToProject={(projId, catName, estId) => handleLinkToProjectForRt(rt, projId, catName, estId)}
-                          existingCategories={existingCategories}
-                          disabled={rt.ignored}
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <ProjectCell
-                          projectId={rt.projectId}
-                          estimateBudgetId={rt.estimateBudgetId}
-                          projects={projects}
-                          projectItems={projectItems}
-                          onSelect={(projId, estId) => updateRecurringTransaction({ ...rt, projectId: projId, estimateBudgetId: estId })}
-                          onCreateProject={(name) => addProject({ name })}
-                          disabled={rt.ignored}
-                        />
-                      </TableCell>
-                      <TableCell onClick={(e) => e.stopPropagation()}>
-                        <TypeAccountCell
-                          type={rt.type}
-                          accountId={rt.accountId}
-                          toAccountId={rt.toAccountId}
-                          description={rt.description}
-                          accounts={accounts}
-                          onSelectAccount={(accId) => handleAccountSelectForRt(rt, accId)}
-                          disabled={rt.ignored}
-                        />
-                      </TableCell>
-                      <TableCell className="capitalize">{rt.frequency}</TableCell>
-                      {(() => {
-                        const eff = getEffectiveCashflowType(rt, accountById);
-                        const color = eff === 'revenue' ? 'text-emerald-600 dark:text-emerald-400' : eff === 'investment' ? 'text-amber-600 dark:text-amber-400' : eff === null ? 'text-muted-foreground' : 'text-red-600 dark:text-red-400';
-                        const prefix = eff === 'revenue' ? '+' : eff === null ? '' : '-';
-                        return (
-                          <TableCell className={`text-right font-medium tabular-nums ${color}`}>
-                            {prefix}{formatCurrency(rt.amount, rt.currency)}
-                          </TableCell>
-                        );
-                      })()}
-                      <TableCell className="whitespace-nowrap" title={nextPaymentTooltip}>
-                        {nextPaymentDate ? (
-                          <div className="flex items-baseline gap-1.5 tabular-nums">
-                            <span className="text-foreground/90">{formatDisplayDate(formatYMD(nextPaymentDate))}</span>
-                            <span className="text-xs text-muted-foreground">
-                              {formatRelativeNextDay(nextPaymentDate, todayLocal)}
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">{rt.endDate ? 'Ended' : '—'}</span>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-right whitespace-nowrap">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          disabled={rt.ignored || !nextPaymentDate}
-                          onClick={() => handlePayRecurringToday(rt)}
-                          title={
-                            rt.ignored
-                              ? 'Unhide to pay today'
-                              : !nextPaymentDate
-                                ? 'No upcoming payment'
-                                : rt.type === 'revenue'
-                                  ? 'Receive today (record as paid now & reset next date)'
-                                  : 'Pay today (record as paid now & reset next date)'
-                          }
-                          className="hover:text-emerald-600 dark:hover:text-emerald-400"
-                        >
-                          <CalendarCheck2 className="h-4 w-4 text-muted-foreground" />
-                        </Button>
-                        <Button variant="ghost" size="icon" onClick={() => toggleRtIgnored(rt.id)} title={rt.ignored ? "Unhide" : "Hide from calculations"}>
-                          {rt.ignored ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
-                        </Button>
-                        <Button variant="ghost" size="icon" onClick={() => openEditRt(rt)}>
-                          <Pencil className="h-4 w-4" />
-                        </Button>
-                        <Button variant="ghost" size="icon" onClick={() => { setRtToDelete(rt); setDeleteRtDialogOpen(true); }}>
-                          <Trash2 className="h-4 w-4 text-destructive" />
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                    );
-                  })}
-                  {recurringTransactions.filter(rt => !rt.isEstimate).length === 0 && (
-                    <TableRow>
-                      <TableCell colSpan={8} className="text-center text-muted-foreground py-8">
-                        No recurring transactions yet. Click "Add Recurring" to create one.
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-              )}
-            </CardContent>
-          </Card>
+            </div>
+
+            {recurringView === "category" ? (
+              <RecurringCategoryView
+                recurringTransactions={recurringTransactions}
+                existingCategories={existingCategories}
+                cadence={recurringCadence}
+                onCadenceChange={setRecurringCadence}
+                onUpdateCategory={(rt, cat) => updateRecurringTransaction({ ...rt, category: cat })}
+                onLinkToProject={(rt, projId, catName, estId) => handleLinkToProjectForRt(rt, projId, catName, estId)}
+                onPayToday={handlePayRecurringToday}
+                onToggleIgnored={toggleRtIgnored}
+                onEdit={openEditRt}
+                onDelete={(rt) => { setRtToDelete(rt); setDeleteRtDialogOpen(true); }}
+              />
+            ) : (
+              <RecurringListFeed
+                layout={transactionsLayout}
+                items={recurringOnly}
+                transactions={transactions}
+                accounts={accounts}
+                accountById={accountById}
+                projects={projects}
+                projectItems={projectItems}
+                existingCategories={existingCategories}
+                onUpdateRecurring={updateRecurringTransaction}
+                onLinkToProject={handleLinkToProjectForRt}
+                onSelectAccount={handleAccountSelectForRt}
+                onCreateProject={(name) => addProject({ name })}
+                onPayToday={handlePayRecurringToday}
+                onToggleIgnored={toggleRtIgnored}
+                onEdit={openEditRt}
+                onDelete={(rt) => { setRtToDelete(rt); setDeleteRtDialogOpen(true); }}
+              />
+            )}
+          </section>
         </TabsContent>
 
         {/* Estimates Tab */}
         <TabsContent value="estimates">
-          <Card>
-            <CardHeader>
-              <CardTitle>Estimates</CardTitle>
-              <CardDescription>Daily-prorated expense and revenue reference for future projections — never written as past transactions</CardDescription>
-              <CardAction>
-                <Button size="sm" onClick={openAddEstimate}>
-                  <Plus className="h-4 w-4 mr-1.5" /> Add Estimate
-                </Button>
-              </CardAction>
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Category</TableHead>
-                    <TableHead>Type</TableHead>
-                    <TableHead>Frequency</TableHead>
-                    <TableHead className="text-right">Amount</TableHead>
-                    <TableHead className="text-right">Daily Reference</TableHead>
-                    <TableHead>Project Days</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {recurringTransactions.filter(rt => rt.isEstimate).map(est => {
-                    const daily = getEstimateDailyRate(est.amount, est.frequency);
-                    const monthly = getEstimateMonthlyEquivalent(est.amount, est.frequency);
-                    return (
-                      <TableRow key={est.id} className={est.ignored ? 'opacity-40 grayscale-[0.8] transition-all bg-muted/20' : 'transition-all'}>
-                        <TableCell className="font-medium">
-                          <div className="flex items-center gap-2">
-                            {est.ignored ? <EyeOff className="h-4 w-4 text-muted-foreground shrink-0" /> : <Calculator className="h-4 w-4 text-muted-foreground shrink-0" />}
-                            <button
-                              type="button"
-                              onClick={() => openEditRt(est)}
-                              className="hover:underline text-left cursor-pointer"
-                              title="Click to rename or edit estimate"
-                            >
-                              {est.description}
-                            </button>
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <CategoryCell
-                            category={est.category}
-                            description={est.description}
-                            onSelect={(cat) => updateRecurringTransaction({ ...est, category: cat })}
-                            existingCategories={existingCategories}
-                            disabled={est.ignored}
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <TypeBadge type={est.type} />
-                        </TableCell>
-                        <TableCell className="capitalize">{est.frequency}</TableCell>
-                        <TableCell className={`text-right font-medium tabular-nums whitespace-nowrap ${est.type === 'revenue' ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
-                          {est.type === 'revenue' ? '+' : '-'}{formatCurrency(est.amount, est.currency)}
-                        </TableCell>
-                        <TableCell className="text-right text-muted-foreground tabular-nums whitespace-nowrap">
-                          <span>≈ {formatCurrency(daily, est.currency)}/day</span>
-                          {est.frequency !== 'monthly' && (
-                            <span className="text-xs ml-1.5 opacity-75">
-                              ({formatCurrency(monthly, est.currency)}/30d)
-                            </span>
-                          )}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          <label className="inline-flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
-                            <Checkbox
-                              checked={!!est.ignoreDuringProjectDays}
-                              disabled={est.ignored}
-                              onCheckedChange={(checked) =>
-                                updateRecurringTransaction({
-                                  ...est,
-                                  ignoreDuringProjectDays: checked === true,
-                                })
-                              }
-                            />
-                            <span className={est.ignoreDuringProjectDays ? 'text-foreground font-medium' : ''}>
-                              Ignore
-                            </span>
-                          </label>
-                        </TableCell>
-                        <TableCell className="text-right whitespace-nowrap">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => toggleRtIgnored(est.id)}
-                            title={est.ignored ? 'Include estimate in projections' : 'Pause estimate from projections'}
-                          >
-                            {est.ignored ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => openEditRt(est)}
-                            title="Rename or edit estimate"
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => convertRtEstimateMode(est, false)}
-                            title="Convert back to regular recurring transaction"
-                          >
-                            <Repeat className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => { setRtToDelete(est); setDeleteRtDialogOpen(true); }}
-                            title="Delete estimate"
-                          >
-                            <Trash2 className="h-4 w-4 text-destructive" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                  {recurringTransactions.filter(rt => rt.isEstimate).length === 0 && (
-                    <TableRow>
-                      <TableCell colSpan={8} className="text-center text-muted-foreground py-8">
-                        No estimates yet. Click "Add Estimate" or convert an existing recurring transaction from the Recurring tab.
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
+          <section aria-label="Spending estimates" className="rounded-3xl bg-card p-6 sm:p-7 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <h2 className="text-xl font-semibold tracking-[-0.02em] text-foreground">Daily Estimates</h2>
+                <p className="text-sm text-muted-foreground">
+                  Daily-prorated expense and revenue forecasts — never written as past entries
+                </p>
+              </div>
+              <Button size="sm" onClick={openAddEstimate}>
+                <Plus className="h-3.5 w-3.5" /> Add Estimate
+              </Button>
+            </div>
+
+            <EstimatesListFeed
+              layout={transactionsLayout}
+              items={estimatesOnly}
+              existingCategories={existingCategories}
+              onUpdateEstimate={updateRecurringTransaction}
+              onToggleIgnored={toggleRtIgnored}
+              onEdit={openEditRt}
+              onConvertToRecurring={(est) => convertRtEstimateMode(est, false)}
+              onDelete={(est) => { setRtToDelete(est); setDeleteRtDialogOpen(true); }}
+            />
+          </section>
         </TabsContent>
       </Tabs>
 
-      {/* Past Transactions Log */}
-      <Card className="mt-6">
-        <CardHeader className="space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2 flex-wrap">
-              <CardTitle>Past Transactions</CardTitle>
-              <Badge variant="secondary" className="text-xs font-normal tabular-nums">
-                {filteredPastTransactions.length}
-                {pastFilterPreset !== 'all' && ` of ${pastTransactions.length}`}
-              </Badge>
-              {unverifiedCount > 0 && (
-                <Badge
-                  variant="outline"
-                  className="text-xs font-medium border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300 tabular-nums"
-                >
-                  {unverifiedCount} unverified
-                </Badge>
-              )}
-            </div>
-
-            {/* Date Filter Controls integrated in Card Header */}
-            <div className="flex flex-wrap items-center gap-2">
-              <SegmentedControl
-                ariaLabel="Past transactions date filter"
-                value={pastFilterPreset}
-                onValueChange={(next) => {
-                  if (next === 'custom' && pastFilterPreset !== 'custom') {
-                    const range = getPresetRange(pastFilterPreset);
-                    if (range.from && !customFrom) setCustomFrom(range.from);
-                    if (range.to && !customTo) setCustomTo(range.to);
-                  }
-                  setPastFilterPreset(next);
-                }}
-                options={[
-                  { value: 'all', label: 'All' },
-                  { value: '7d', label: 'Last 7 days' },
-                  { value: 'last_week', label: 'This week', title: 'Current week (Mon–Sun)' },
-                  { value: 'last_month', label: 'This month', title: 'Current calendar month' },
-                  { value: 'custom', label: 'Custom' },
-                ]}
-              />
-
-              {pastFilterPreset === 'custom' && (
-                <div className="flex items-center gap-1.5 text-xs">
-                  <span className="text-muted-foreground text-[11px]">From</span>
-                  <Input
-                    type="date"
-                    aria-label="Filter start date"
-                    value={customFrom}
-                    onChange={(e) => setCustomFrom(e.target.value)}
-                    className="h-8 text-xs w-32 px-2 py-1"
-                  />
-                  <span className="text-muted-foreground text-[11px]">to</span>
-                  <Input
-                    type="date"
-                    aria-label="Filter end date"
-                    value={customTo}
-                    onChange={(e) => setCustomTo(e.target.value)}
-                    className="h-8 text-xs w-32 px-2 py-1"
-                  />
-                  {(customFrom || customTo) && (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7 text-muted-foreground hover:text-foreground"
-                      onClick={() => {
-                        setCustomFrom('');
-                        setCustomTo('');
-                      }}
-                      title="Clear dates"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </Button>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent>
-          {hiddenUnverifiedPastCount > 0 && (
-            <div className="mb-3 rounded-lg border border-amber-300/70 bg-amber-50/80 dark:border-amber-800/70 dark:bg-amber-950/40 px-3 py-2 flex items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
-              <span>
-                <strong>{hiddenUnverifiedPastCount}</strong> unverified{' '}
-                {hiddenUnverifiedPastCount === 1 ? 'transaction is' : 'transactions are'} outside the current date filter (e.g. an older receipt date).
+      {/* Past Transactions Date-Grouped Feed */}
+      <section aria-label="Past transactions" className="rounded-3xl bg-card p-6 sm:p-7 space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="text-xl font-semibold tracking-[-0.02em] text-foreground">Past Transactions</h2>
+            <span className="rounded-full bg-white/85 px-2.5 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
+              {filteredPastTransactions.length}
+              {pastFilterPreset !== "all" && ` of ${pastTransactions.length}`}
+            </span>
+            {unverifiedCount > 0 && (
+              <span className="rounded-full bg-amber-100/90 px-2.5 py-0.5 text-xs font-semibold text-amber-800 tabular-nums">
+                {unverifiedCount} unverified
               </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {visiblePastSelectableRows.length > 0 && transactionsLayout === 'feed' && (
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer select-none mr-1">
+                <Checkbox
+                  checked={allPastSelected ? true : somePastSelected ? "indeterminate" : false}
+                  onCheckedChange={toggleSelectAllPast}
+                  aria-label="Select all past regular transactions"
+                />
+                <span>Select all</span>
+              </label>
+            )}
+
+            <SegmentedControl
+              ariaLabel="Past transactions date filter"
+              value={pastFilterPreset}
+              onValueChange={(next) => {
+                if (next === "custom" && pastFilterPreset !== "custom") {
+                  const range = getPresetRange(pastFilterPreset);
+                  if (range.from && !customFrom) setCustomFrom(range.from);
+                  if (range.to && !customTo) setCustomTo(range.to);
+                }
+                setPastFilterPreset(next);
+              }}
+              options={[
+                { value: "all", label: "All" },
+                { value: "7d", label: "Last 7 days" },
+                { value: "last_week", label: "This week", title: "Current week (Mon–Sun)" },
+                { value: "last_month", label: "This month", title: "Current calendar month" },
+                { value: "custom", label: "Custom" },
+              ]}
+            />
+
+            {pastFilterPreset === "custom" && (
+              <div className="flex items-center gap-1.5 text-xs">
+                <Input
+                  type="date"
+                  aria-label="Filter start date"
+                  value={customFrom}
+                  onChange={(e) => setCustomFrom(e.target.value)}
+                  className="h-8 text-xs w-32 rounded-full px-3 py-1 tabular-nums"
+                />
+                <span className="text-muted-foreground">to</span>
+                <Input
+                  type="date"
+                  aria-label="Filter end date"
+                  value={customTo}
+                  onChange={(e) => setCustomTo(e.target.value)}
+                  className="h-8 text-xs w-32 rounded-full px-3 py-1 tabular-nums"
+                />
+                {(customFrom || customTo) && (
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className="text-muted-foreground hover:text-foreground"
+                    onClick={() => {
+                      setCustomFrom("");
+                      setCustomTo("");
+                    }}
+                    title="Clear dates"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {hiddenUnverifiedPastCount > 0 && (
+          <div className="rounded-2xl bg-amber-50/95 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+            <span>
+              <strong>{hiddenUnverifiedPastCount}</strong> unverified{" "}
+              {hiddenUnverifiedPastCount === 1 ? "transaction is" : "transactions are"} outside the current date filter.
+            </span>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="h-7 text-xs bg-white/90 hover:bg-white text-amber-900 shrink-0"
+              onClick={() => setPastFilterPreset("all")}
+            >
+              Show all
+            </Button>
+          </div>
+        )}
+
+        {pastFeedRows.length === 0 ? (
+          <div className="py-8 flex flex-col items-center text-center gap-3">
+            <EmptyLedgerArt className="w-24 h-auto" />
+            <p className="text-sm text-muted-foreground">
+              {pastTransactions.length === 0
+                ? "No past transactions yet."
+                : "No transactions found for the selected date range."}
+            </p>
+            {pastTransactions.length > 0 && pastFilterPreset !== "all" && (
               <Button
-                type="button"
                 variant="outline"
                 size="sm"
-                className="h-7 text-xs shrink-0 border-amber-400/70 hover:bg-amber-100 dark:border-amber-700 dark:hover:bg-amber-900/50"
-                onClick={() => setPastFilterPreset('all')}
+                onClick={() => {
+                  setPastFilterPreset("all");
+                  setCustomFrom("");
+                  setCustomTo("");
+                }}
               >
-                Show all
+                Clear filter
               </Button>
-            </div>
-          )}
-          <div className="-ml-3">
-          <Table className="table-fixed min-w-[1160px]">
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-12 pl-4 pr-1 text-center [&:has([data-slot=checkbox])]:pr-1">
-                  <Checkbox
-                    checked={allPastSelected ? true : somePastSelected ? 'indeterminate' : false}
-                    onCheckedChange={toggleSelectAllPast}
-                    aria-label="Select all past regular transactions"
-                  />
-                </TableHead>
-                <TableHead className="w-12 text-center text-xs font-medium text-muted-foreground" title="Mark as paid">
-                  Paid
-                </TableHead>
-                <TableHead className="w-[108px]">Date</TableHead>
-                <TableHead>Description</TableHead>
-                <TableHead className="w-[150px]">Category</TableHead>
-                <TableHead className="w-[260px]">Project</TableHead>
-                <TableHead className="w-[130px]">Type</TableHead>
-                <TableHead className="w-[112px] text-right">Amount</TableHead>
-                <TableHead className="w-[196px] text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filteredPastTransactions.map((row) => {
-                const isRegularTx = !row.isRecurring && !row.isProjectItem;
-                const regTx = isRegularTx ? (row as unknown as Transaction) : null;
-                const piItem = row.isProjectItem ? (row as unknown as ProjectItem) : null;
-                const key = 'virtualId' in row ? String(row.virtualId) : row.id;
-                const isIgnored = !!row.ignored;
-
-                if (regTx && isBalanceReconciliation(regTx)) {
-                  const isRevenue = regTx.type === 'revenue';
-                  return (
-                    <TableRow
-                      key={key}
-                      title={formatDisplayDate(regTx.date)}
-                      className={cn(
-                        'transition-colors',
-                        isRevenue
-                          ? 'bg-emerald-100/60 hover:bg-emerald-100/75 dark:bg-emerald-950/40 dark:hover:bg-emerald-950/50'
-                          : 'bg-red-100/60 hover:bg-red-100/75 dark:bg-red-950/40 dark:hover:bg-red-950/50'
-                      )}
-                    >
-                      <TableCell colSpan={9} className="py-2 text-center">
-                        <div className="flex items-center justify-center gap-2 text-xs">
-                          <span
-                            className={cn(
-                              'font-medium',
-                              isRevenue
-                                ? 'text-emerald-800/90 dark:text-emerald-300'
-                                : 'text-red-800/90 dark:text-red-300'
-                            )}
-                          >
-                            Balance Reconciliation
-                          </span>
-                          <span
-                            className={cn(
-                              'font-semibold tabular-nums',
-                              isRevenue
-                                ? 'text-emerald-700 dark:text-emerald-400'
-                                : 'text-red-700 dark:text-red-400'
-                            )}
-                          >
-                            {isRevenue ? '+' : '-'}{formatCurrency(regTx.amount, regTx.currency)}
-                          </span>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                }
-
-                if (regTx && isNeutralTransfer(regTx, accountById)) {
-                  const routeLabel = formatTransferAccounts(regTx, accountById);
-                  const hasCustomDesc = regTx.description && regTx.description !== routeLabel;
-                  return (
-                    <TableRow
-                      key={key}
-                      title={formatDisplayDate(regTx.date)}
-                      className={cn(
-                        'transition-colors bg-slate-100/80 hover:bg-slate-100 dark:bg-slate-800/45 dark:hover:bg-slate-800/65',
-                        isIgnored && 'opacity-50',
-                      )}
-                    >
-                      <TableCell colSpan={9} className="py-2">
-                        <div className="relative flex items-center justify-center">
-                          <div className="flex items-center justify-center gap-2 text-xs text-slate-700 dark:text-slate-300 px-16 min-w-0">
-                            <ArrowLeftRight className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
-                            <span className="font-medium truncate">
-                              {routeLabel}
-                            </span>
-                            {hasCustomDesc && (
-                              <span className="text-slate-500 dark:text-slate-400 truncate">
-                                · {regTx.description}
-                              </span>
-                            )}
-                            <span className="font-semibold tabular-nums text-slate-700 dark:text-slate-200 shrink-0">
-                              {formatCurrency(regTx.amount, regTx.currency)}
-                            </span>
-                          </div>
-                          <div className="absolute right-0 flex items-center gap-0.5">
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-6 w-6 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100"
-                              onClick={() => openEditTx(regTx)}
-                              title="Edit transfer"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-6 w-6 text-slate-500 hover:text-destructive dark:text-slate-400 dark:hover:text-destructive"
-                              onClick={() => { setTxToDelete(regTx); setDeleteTxDialogOpen(true); }}
-                              title="Delete transfer"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                          </div>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                }
-
-                const isSelected = regTx ? selectedTxIds.has(regTx.id) : false;
-                const selectableIndex = regTx
-                  ? visiblePastSelectableRows.findIndex(item => item.id === regTx.id)
-                  : -1;
-
-                return (
-                  <TableRow
-                    key={key}
-                    onClick={(e) => {
-                      if (!regTx || selectableIndex === -1) return;
-                      const target = e.target as HTMLElement;
-                      if (target.closest('button, input, [role="button"], [data-radix-collection-item]')) return;
-                      handleSelection(e, regTx.id, selectableIndex, visiblePastSelectableRows, false);
-                    }}
-                    className={cn(
-                      'transition-colors',
-                      getExpenseRowStatusClasses({
-                        paid: regTx ? regTx.paid : piItem ? piItem.paid : true,
-                        date: row.date,
-                        ignored: isIgnored,
-                        justSettled: settledIds.has(regTx?.id ?? piItem?.id ?? key),
-                      }),
-                      regTx ? 'select-none cursor-pointer' : '',
-                      isSelected
-                        ? 'bg-primary/10 hover:bg-primary/15'
-                        : regTx?.needsReview
-                          ? 'bg-amber-50/80 hover:bg-amber-100/70 dark:bg-amber-950/30 dark:hover:bg-amber-950/50'
-                          : 'hover:bg-muted/30'
-                    )}
-                  >
-                    <TableCell className="w-12 pl-4 pr-1 text-center [&:has([data-slot=checkbox])]:pr-1" onClick={(e) => e.stopPropagation()}>
-                      {regTx ? (
-                        <Checkbox
-                          checked={isSelected}
-                          onClick={(e) => handleSelection(e, regTx.id, selectableIndex, visiblePastSelectableRows, true)}
-                          aria-label={`Select ${regTx.description}`}
-                        />
-                      ) : (
-                        <span className="text-muted-foreground/30 text-xs select-none">—</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="w-12 text-center" onClick={(e) => e.stopPropagation()}>
-                      {regTx ? (
-                        <PaidStatusToggle
-                          paid={regTx.paid}
-                          date={regTx.date}
-                          ignored={regTx.ignored}
-                          disabled={regTx.ignored}
-                          onToggle={() => {
-                            triggerIfSettling(regTx.id, regTx.paid);
-                            toggleTxPaid(regTx.id);
-                          }}
-                        />
-                      ) : piItem ? (
-                        <PaidStatusToggle
-                          paid={piItem.paid}
-                          date={piItem.date}
-                          ignored={piItem.ignored}
-                          disabled={piItem.ignored}
-                          onToggle={() => {
-                            triggerIfSettling(piItem.id, piItem.paid);
-                            toggleItemPaid(piItem.id);
-                          }}
-                        />
-                      ) : (
-                        <PaidStatusToggle paid={true} disabled />
-                      )}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground whitespace-nowrap">{formatDisplayDate(row.date)}</TableCell>
-                    <TableCell className="overflow-hidden whitespace-normal">
-                      <div className="flex flex-col min-w-0">
-                        <div className="flex items-center gap-2 min-w-0">
-                          {isIgnored && <EyeOff className="h-3 w-3 text-muted-foreground shrink-0" />}
-                          {regTx?.needsReview && (
-                            !regTx.paid ? (
-                              <span title="Planned transaction overdue (7+ days unpaid)">
-                                <CalendarClock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                              </span>
-                            ) : regTx.source === 'email' ? (
-                              <span title="Scraped from email receipt — needs confirmation">
-                                <Mail className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                              </span>
-                            ) : (
-                              <span title="Needs verification">
-                                <Tag className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                              </span>
-                            )
-                          )}
-                          {row.isRecurring && <Repeat className="h-3 w-3 text-muted-foreground shrink-0" />}
-                          {regTx?.recurringId && (
-                            <span title={`Linked to recurring: ${recurringById.get(regTx.recurringId)?.description ?? 'Recurring'}${regTx.originalDescription ? ` (from "${regTx.originalDescription}")` : ''}`}>
-                              <Repeat className="h-3.5 w-3.5 text-primary shrink-0" />
-                            </span>
-                          )}
-                          {row.isProjectItem && <FolderOpen className="h-3 w-3 text-muted-foreground shrink-0" />}
-                          <ExpenseDescription
-                            description={row.description}
-                            originalDescription={regTx?.originalDescription ?? piItem?.originalDescription}
-                            paid={regTx ? regTx.paid : piItem ? piItem.paid : true}
-                            ignored={isIgnored}
-                          />
-                        </div>
-                        {regTx && futureMatchByTxId.get(regTx.id) && (
-                          <FutureMatchBanner
-                            match={futureMatchByTxId.get(regTx.id)!}
-                            onMerge={() => {
-                              setMergeFutureTx(regTx);
-                              setMergeFutureInitialId(futureMatchByTxId.get(regTx.id)!.transaction.id);
-                              setMergeFutureOpen(true);
-                            }}
-                            onDismiss={() => dismissFutureMatch(regTx.id)}
-                          />
-                        )}
-                        {regTx && recurringMatchByTxId.get(regTx.id) && (
-                          <RecurringMatchBanner
-                            match={recurringMatchByTxId.get(regTx.id)!}
-                            onLink={() => {
-                              setLinkRecurringTx(regTx);
-                              setLinkRecurringInitialRuleId(recurringMatchByTxId.get(regTx.id)!.recurring.id);
-                              setLinkRecurringOpen(true);
-                            }}
-                            onDismiss={() => dismissRecurringMatch(regTx.id)}
-                          />
-                        )}
-                        {regTx && projectItemMatchByTxId.get(regTx.id) && (
-                          <ProjectItemMatchBanner
-                            match={projectItemMatchByTxId.get(regTx.id)!}
-                            onMerge={() => handleMergeProjectItem(regTx, projectItemMatchByTxId.get(regTx.id)!)}
-                            onDismiss={() => dismissProjectItemMatch(regTx.id)}
-                          />
-                        )}
-                        {regTx && projectSuggestionByTxId.get(regTx.id) && (
-                          <ProjectSuggestionBanner
-                            suggestion={projectSuggestionByTxId.get(regTx.id)!}
-                            onApply={(projectId, estimateBudgetId) =>
-                              handleApplyProjectSuggestion(regTx, projectId, estimateBudgetId)
-                            }
-                            onDismiss={() => dismissProjectSuggestion(regTx.id)}
-                          />
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell className="overflow-hidden" onClick={(e) => e.stopPropagation()}>
-                      {regTx ? (
-                        <CategoryCell
-                          category={regTx.category}
-                          projectId={regTx.projectId}
-                          estimateBudgetId={regTx.estimateBudgetId}
-                          description={regTx.description}
-                          onSelect={(cat) => handleCategorySelectForTx(regTx, cat)}
-                          onLinkToProject={(projId, catName, estId) => handleLinkToProjectForTx(regTx, projId, catName, estId)}
-                          existingCategories={existingCategories}
-                          disabled={regTx.ignored}
-                          isMultiSelected={isSelected && selectedTxIds.size > 1}
-                          selectedCount={selectedTxIds.size}
-                        />
-                      ) : (
-                        <CategoryCell
-                          category={'category' in row ? (row.category as string | undefined) : undefined}
-                          onSelect={() => {}}
-                          disabled={true}
-                        />
-                      )}
-                    </TableCell>
-                    <TableCell className="overflow-hidden" onClick={(e) => e.stopPropagation()}>
-                      {regTx ? (
-                        <ProjectCell
-                          projectId={regTx.projectId}
-                          estimateBudgetId={regTx.estimateBudgetId}
-                          projects={projects}
-                          projectItems={projectItems}
-                          onSelect={(projId, estId) => handleProjectSelectForTx(regTx, projId, estId)}
-                          onCreateProject={(name) => addProject({ name })}
-                          disabled={regTx.ignored}
-                          isMultiSelected={isSelected && selectedTxIds.size > 1}
-                          selectedCount={selectedTxIds.size}
-                        />
-                      ) : (
-                        <ProjectCell
-                          projectId={row.projectId}
-                          estimateBudgetId={'parentEstimateId' in row ? (row.parentEstimateId as string | undefined) : undefined}
-                          projects={projects}
-                          projectItems={projectItems}
-                          onSelect={() => {}}
-                          disabled={true}
-                        />
-                      )}
-                    </TableCell>
-                    <TableCell className="overflow-hidden" onClick={(e) => e.stopPropagation()}>
-                      <TypeAccountCell
-                        type={row.type}
-                        accountId={regTx?.accountId || ('accountId' in row ? (row.accountId as string | undefined) : undefined)}
-                        toAccountId={regTx?.toAccountId || ('toAccountId' in row ? (row.toAccountId as string | undefined) : undefined)}
-                        description={row.description}
-                        accounts={accounts}
-                        onSelectAccount={regTx ? (accId) => handleAccountSelectForTx(regTx, accId) : undefined}
-                        disabled={!regTx || isIgnored}
-                        isMultiSelected={isSelected && selectedTxIds.size > 1}
-                        selectedCount={selectedTxIds.size}
-                      />
-                    </TableCell>
-                    {(() => {
-                      const eff = getEffectiveCashflowType(
-                        {
-                          type: row.type,
-                          accountId: regTx?.accountId || ('accountId' in row ? (row.accountId as string | undefined) : undefined),
-                          toAccountId: regTx?.toAccountId || ('toAccountId' in row ? (row.toAccountId as string | undefined) : undefined),
-                        },
-                        accountById,
-                      );
-                      const color = eff === 'revenue' ? 'text-green-600' : eff === 'investment' ? 'text-yellow-600' : eff === null ? 'text-muted-foreground' : 'text-red-600';
-                      const prefix = eff === 'revenue' ? '+' : eff === null ? '' : '-';
-                      const rowPaid = regTx ? regTx.paid : piItem ? piItem.paid : true;
-                      return (
-                        <TableCell className="text-right font-medium whitespace-nowrap">
-                          <span className={getExpenseAmountClasses({ paid: rowPaid, ignored: isIgnored, colorClass: color })}>
-                            {prefix}{formatCurrency(row.amount, row.currency)}
-                          </span>
-                        </TableCell>
-                      );
-                    })()}
-                    <TableCell className="text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                      {regTx ? (
-                        <>
-                          {regTx.needsReview ? (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => confirmTx(regTx.id)}
-                              title="Confirm transaction"
-                              className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
-                            >
-                              <Check className="h-4 w-4" />
-                            </Button>
-                          ) : (
-                            <Button variant="ghost" size="icon" onClick={() => toggleTxIgnored(regTx.id, false)} title={regTx.ignored ? "Unhide" : "Hide from calculations"}>
-                              {regTx.ignored ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
-                            </Button>
-                          )}
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => { setLinkRecurringTx(regTx); setLinkRecurringOpen(true); }}
-                            title={regTx.recurringId ? `Linked to: ${recurringById.get(regTx.recurringId)?.description ?? 'Recurring'} (click to manage)` : 'Make recurring or link to existing'}
-                            className={regTx.recurringId ? 'text-primary' : ''}
-                          >
-                            <Repeat className="h-4 w-4" />
-                          </Button>
-                          {regTx.needsReview && hasMergeCandidates && (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => {
-                                setMergeFutureTx(regTx);
-                                setMergeFutureInitialId(futureMatchByTxId.get(regTx.id)?.transaction.id);
-                                setMergeFutureOpen(true);
-                              }}
-                              title={futureMatchByTxId.get(regTx.id) ? `Merge with "${futureMatchByTxId.get(regTx.id)!.transaction.description}"` : 'Merge with a planned or existing transaction'}
-                              className={futureMatchByTxId.get(regTx.id) ? 'text-indigo-600 dark:text-indigo-400' : ''}
-                            >
-                              <GitMerge className="h-4 w-4" />
-                            </Button>
-                          )}
-                          <Button variant="ghost" size="icon" onClick={() => openEditTx(regTx)}>
-                            <Pencil className="h-4 w-4" />
-                          </Button>
-                          <Button variant="ghost" size="icon" onClick={() => { setTxToDelete(regTx); setDeleteTxDialogOpen(true); }}>
-                            <Trash2 className="h-4 w-4 text-destructive" />
-                          </Button>
-                        </>
-                      ) : piItem ? (
-                        <>
-                          <Button variant="ghost" size="icon" onClick={() => toggleTxIgnored(piItem.id, true)} title={piItem.ignored ? "Unhide" : "Hide from calculations"}>
-                            {piItem.ignored ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
-                          </Button>
-                          <Button variant="ghost" size="icon" onClick={() => openEditProjectItem(piItem)} title="Edit Date">
-                            <Pencil className="h-4 w-4" />
-                          </Button>
-                          <span className="text-xs text-muted-foreground ml-2">Project</span>
-                        </>
-                      ) : (
-                        <span className="text-xs text-muted-foreground mr-2">Auto-generated</span>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-              {filteredPastTransactions.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={9} className="text-center text-muted-foreground py-8">
-                    <div className="flex flex-col items-center justify-center gap-2">
-                      <p>
-                        {pastTransactions.length === 0
-                          ? 'No past transactions yet.'
-                          : 'No transactions found for the selected date range.'}
-                      </p>
-                      {pastTransactions.length > 0 && pastFilterPreset !== 'all' && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => {
-                            setPastFilterPreset('all');
-                            setCustomFrom('');
-                            setCustomTo('');
-                          }}
-                          className="text-xs mt-1"
-                        >
-                          Clear filter
-                        </Button>
-                      )}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
+            )}
           </div>
-        </CardContent>
-      </Card>
+        ) : transactionsLayout === 'table' ? (
+          <TransactionsTable
+            rows={pastFeedRows}
+            selectableList={visiblePastSelectableRows}
+            selectedTxIds={selectedTxIds}
+            settledIds={settledIds}
+            todayIso={today}
+            baseCurrency={baseCurrency}
+            accounts={accounts}
+            accountById={accountById}
+            projects={projects}
+            projectItems={projectItems}
+            recurringById={recurringById}
+            existingCategories={existingCategories}
+            hasMergeCandidates={hasMergeCandidates}
+            futureMatchByTxId={futureMatchByTxId}
+            recurringMatchByTxId={recurringMatchByTxId}
+            projectItemMatchByTxId={projectItemMatchByTxId}
+            projectSuggestionByTxId={projectSuggestionByTxId}
+            isBalanceReconciliation={isBalanceReconciliation}
+            allSelected={allPastSelected}
+            someSelected={somePastSelected}
+            onToggleSelectAll={toggleSelectAllPast}
+            onRowSelect={(e, id, idx, isCheckbox) => handleSelection(e, id, idx, visiblePastSelectableRows, isCheckbox)}
+            onToggleTxPaid={(tx) => {
+              triggerIfSettling(tx.id, tx.paid);
+              toggleTxPaid(tx.id);
+            }}
+            onToggleProjectItemPaid={(item) => {
+              triggerIfSettling(item.id, item.paid);
+              toggleItemPaid(item.id);
+            }}
+            onConfirmTx={confirmTx}
+            onToggleIgnored={toggleTxIgnored}
+            onCategorySelect={handleCategorySelectForTx}
+            onLinkToProject={handleLinkToProjectForTx}
+            onProjectSelect={handleProjectSelectForTx}
+            onAccountSelect={handleAccountSelectForTx}
+            onCreateProject={(name) => addProject({ name })}
+            onOpenLinkRecurring={(tx, ruleId) => {
+              setLinkRecurringTx(tx);
+              setLinkRecurringInitialRuleId(ruleId);
+              setLinkRecurringOpen(true);
+            }}
+            onOpenMergeFuture={(tx, futureId) => {
+              setMergeFutureTx(tx);
+              setMergeFutureInitialId(futureId);
+              setMergeFutureOpen(true);
+            }}
+            onDismissFutureMatch={dismissFutureMatch}
+            onDismissRecurringMatch={dismissRecurringMatch}
+            onMergeProjectItem={handleMergeProjectItem}
+            onDismissProjectItemMatch={dismissProjectItemMatch}
+            onApplyProjectSuggestion={handleApplyProjectSuggestion}
+            onDismissProjectSuggestion={dismissProjectSuggestion}
+            onEditTx={openEditTx}
+            onDeleteTx={(tx) => {
+              setTxToDelete(tx);
+              setDeleteTxDialogOpen(true);
+            }}
+            onEditProjectItem={openEditProjectItem}
+          />
+        ) : (
+          <DateGroupedFeed
+            rows={pastFeedRows}
+            selectableList={visiblePastSelectableRows}
+            selectedTxIds={selectedTxIds}
+            settledIds={settledIds}
+            todayIso={today}
+            baseCurrency={baseCurrency}
+            accounts={accounts}
+            accountById={accountById}
+            projects={projects}
+            projectItems={projectItems}
+            recurringById={recurringById}
+            existingCategories={existingCategories}
+            hasMergeCandidates={hasMergeCandidates}
+            futureMatchByTxId={futureMatchByTxId}
+            recurringMatchByTxId={recurringMatchByTxId}
+            projectItemMatchByTxId={projectItemMatchByTxId}
+            projectSuggestionByTxId={projectSuggestionByTxId}
+            isBalanceReconciliation={isBalanceReconciliation}
+            onRowSelect={(e, id, idx, isCheckbox) => handleSelection(e, id, idx, visiblePastSelectableRows, isCheckbox)}
+            onToggleTxPaid={(tx) => {
+              triggerIfSettling(tx.id, tx.paid);
+              toggleTxPaid(tx.id);
+            }}
+            onToggleProjectItemPaid={(item) => {
+              triggerIfSettling(item.id, item.paid);
+              toggleItemPaid(item.id);
+            }}
+            onConfirmTx={confirmTx}
+            onToggleIgnored={toggleTxIgnored}
+            onCategorySelect={handleCategorySelectForTx}
+            onLinkToProject={handleLinkToProjectForTx}
+            onProjectSelect={handleProjectSelectForTx}
+            onAccountSelect={handleAccountSelectForTx}
+            onCreateProject={(name) => addProject({ name })}
+            onOpenLinkRecurring={(tx, ruleId) => {
+              setLinkRecurringTx(tx);
+              setLinkRecurringInitialRuleId(ruleId);
+              setLinkRecurringOpen(true);
+            }}
+            onOpenMergeFuture={(tx, futureId) => {
+              setMergeFutureTx(tx);
+              setMergeFutureInitialId(futureId);
+              setMergeFutureOpen(true);
+            }}
+            onDismissFutureMatch={dismissFutureMatch}
+            onDismissRecurringMatch={dismissRecurringMatch}
+            onMergeProjectItem={handleMergeProjectItem}
+            onDismissProjectItemMatch={dismissProjectItemMatch}
+            onApplyProjectSuggestion={handleApplyProjectSuggestion}
+            onDismissProjectSuggestion={dismissProjectSuggestion}
+            onEditTx={openEditTx}
+            onDeleteTx={(tx) => {
+              setTxToDelete(tx);
+              setDeleteTxDialogOpen(true);
+            }}
+            onEditProjectItem={openEditProjectItem}
+          />
+        )}
+      </section>
 
       {/* Receipt Import Dialog */}
       <ReceiptImportDialog open={receiptDialogOpen} onOpenChange={setReceiptDialogOpen} />
@@ -2167,7 +1618,7 @@ export function TransactionsManager() {
         <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              {rtForm.isEstimate && <Calculator className="h-4 w-4 text-sky-600 dark:text-sky-400" />}
+              {rtForm.isEstimate && <Calculator className="h-4 w-4 text-sky-700" />}
               {rtForm.isEstimate
                 ? (editingRt ? 'Edit Estimate' : 'Add Estimate')
                 : (editingRt ? 'Edit Recurring Transaction' : 'Add Recurring Transaction')}

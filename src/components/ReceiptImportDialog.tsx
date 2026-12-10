@@ -122,8 +122,10 @@ export function ReceiptImportDialog({ open, onOpenChange }: ReceiptImportDialogP
             onDragLeave={() => setIsDragging(false)}
             onDrop={(e) => void handleDrop(e)}
             onClick={() => fileInputRef.current?.click()}
-            className={`cursor-pointer rounded-lg border-2 border-dashed p-4 text-center transition-colors ${
-              isDragging ? 'border-primary bg-primary/5' : 'border-muted-foreground/25 hover:border-primary/50'
+            className={`cursor-pointer rounded-2xl border-2 border-dashed p-5 text-center transition-colors ${
+              isDragging
+                ? 'border-sky-500 bg-sky-50/80'
+                : 'border-border/80 bg-card/70 hover:border-foreground/25 hover:bg-card'
             }`}
           >
             {imagePreview ? (

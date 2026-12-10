@@ -1,7 +1,6 @@
 import { useState, useMemo } from 'react';
 import { Plus, FolderOpen, ShieldAlert, ChevronDown } from 'lucide-react';
 import type { Project, ProjectItem } from '@/lib/types';
-import { Badge } from '@/components/ui/badge';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { toast } from 'sonner';
 import { ProjectPickerList } from './ProjectPickerList';
@@ -84,18 +83,18 @@ export function ProjectCell({
 
   if (disabled) {
     return currentProject ? (
-      <Badge variant="secondary" className="opacity-70 font-normal text-xs inline-flex items-center gap-1.5">
+      <span className="opacity-70 font-medium text-xs inline-flex items-center gap-1.5 rounded-full bg-white/80 px-2.5 py-0.5 text-foreground">
         <FolderOpen className="h-3 w-3 text-muted-foreground" />
         <span>{currentProject.name}</span>
         {currentEstimate && (
           <>
-            <span className="text-muted-foreground/60 text-[10px]">›</span>
-            <span className={cn('font-medium', currentEstimate.isEmergency ? 'text-red-600 dark:text-red-400' : 'text-primary')}>
+            <span className="text-muted-foreground text-[11px]">›</span>
+            <span className={cn('font-semibold', currentEstimate.isEmergency ? 'text-rose-700' : 'text-sky-800')}>
               {currentEstimate.description}
             </span>
           </>
         )}
-      </Badge>
+      </span>
     ) : (
       <span className="text-xs text-muted-foreground/40">—</span>
     );
@@ -112,7 +111,7 @@ export function ProjectCell({
           <button
             id={id}
             type="button"
-            className="flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer dark:bg-input/30"
+            className="flex h-10 w-full items-center justify-between gap-2 rounded-xl border border-transparent bg-muted/85 px-3.5 py-2 text-sm transition-colors hover:bg-accent/70 focus-visible:outline-none focus-visible:border-border focus-visible:bg-white focus-visible:ring-[3px] focus-visible:ring-ring/25 cursor-pointer"
             title="Click to assign or edit project/estimate"
           >
             {currentProject ? (
@@ -121,11 +120,11 @@ export function ProjectCell({
                 <span className="truncate font-medium text-foreground">{currentProject.name}</span>
                 {currentEstimate && (
                   <>
-                    <span className="text-muted-foreground/60">›</span>
+                    <span className="text-muted-foreground">›</span>
                     <span
                       className={cn(
-                        'truncate inline-flex items-center gap-1 font-medium',
-                        currentEstimate.isEmergency ? 'text-red-600 dark:text-red-400' : 'text-primary',
+                        'truncate inline-flex items-center gap-1 font-semibold',
+                        currentEstimate.isEmergency ? 'text-rose-700' : 'text-sky-800',
                       )}
                     >
                       {currentEstimate.isEmergency && <ShieldAlert className="h-3 w-3 shrink-0" />}
@@ -143,34 +142,31 @@ export function ProjectCell({
           <button
             id={id}
             type="button"
-            className="inline-flex items-center rounded cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring text-left"
+            className="inline-flex items-center rounded-full cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring text-left"
             title="Click to assign or edit project/estimate"
           >
             {currentProject ? (
-              <Badge
-                variant="secondary"
-                className="cursor-pointer hover:bg-secondary/80 hover:ring-1 hover:ring-ring/30 transition-all inline-flex items-center gap-1.5 py-0.5 px-2 font-normal text-xs group"
-              >
-                <FolderOpen className="h-3 w-3 text-muted-foreground group-hover:text-foreground transition-colors" />
+              <span className="cursor-pointer rounded-full bg-violet-50/95 hover:bg-violet-100/80 text-violet-900 transition-colors inline-flex items-center gap-1.5 py-0.5 px-2.5 font-medium text-xs">
+                <FolderOpen className="h-3 w-3 text-violet-700 shrink-0" />
                 <span className="max-w-[120px] truncate">{currentProject.name}</span>
                 {currentEstimate && (
                   <>
-                    <span className="text-muted-foreground/60 text-[10px]">›</span>
+                    <span className="text-violet-700/60 text-[11px]">›</span>
                     <span
                       className={cn(
-                        'font-medium max-w-[100px] truncate inline-flex items-center gap-0.5',
-                        currentEstimate.isEmergency ? 'text-red-600 dark:text-red-400' : 'text-primary',
+                        'font-semibold max-w-[100px] truncate inline-flex items-center gap-0.5',
+                        currentEstimate.isEmergency ? 'text-rose-700' : 'text-violet-800',
                       )}
                     >
-                      {currentEstimate.isEmergency && <ShieldAlert className="h-2.5 w-2.5 shrink-0" />}
+                      {currentEstimate.isEmergency && <ShieldAlert className="h-3 w-3 shrink-0" />}
                       {currentEstimate.description}
                     </span>
                   </>
                 )}
-              </Badge>
+              </span>
             ) : (
-              <span className="text-xs text-muted-foreground/60 hover:text-foreground hover:bg-muted/50 rounded px-1.5 py-0.5 border border-dashed border-border/60 hover:border-border transition-colors inline-flex items-center gap-1 select-none">
-                <Plus className="h-3 w-3 opacity-60" /> Project
+              <span className="text-xs text-muted-foreground hover:text-foreground hover:bg-white/90 rounded-full px-2 py-0.5 transition-colors inline-flex items-center gap-1 select-none">
+                <Plus className="h-3 w-3 opacity-70" /> Project
               </span>
             )}
           </button>

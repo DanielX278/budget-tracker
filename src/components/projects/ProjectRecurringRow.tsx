@@ -1,4 +1,3 @@
-import { Fragment } from 'react';
 import {
   CalendarCheck2,
   CheckCircle2,
@@ -18,10 +17,7 @@ import {
 import { formatCurrency } from '@/lib/currency-service';
 import { getExpenseAmountClasses } from '@/lib/expense-status';
 import { cn, formatDisplayDate } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { TableCell, TableRow } from '@/components/ui/table';
-import { TypeBadge } from '@/components/ui/TypeBadge';
 import { ExpenseDescription } from '@/components/ui/ExpenseDescription';
 import { CategoryCell } from '@/components/transactions/CategoryCell';
 
@@ -37,7 +33,6 @@ interface ProjectRecurringRowProps {
   isExpanded: boolean;
   onToggleExpand: () => void;
   nested?: boolean;
-  parentRailClass?: string;
   projectCategoriesEnabled: boolean;
   existingCategories: string[];
   onUpdateCategory: (rt: RecurringTransaction, category: string | undefined) => void;
@@ -55,7 +50,6 @@ export function ProjectRecurringRow({
   isExpanded,
   onToggleExpand,
   nested = false,
-  parentRailClass,
   projectCategoriesEnabled,
   existingCategories,
   onUpdateCategory,
@@ -86,38 +80,24 @@ export function ProjectRecurringRow({
   const isEnded = !nextPaymentDate;
   const nextPaymentStr = nextPaymentDate ? formatDisplayDate(formatYMD(nextPaymentDate)) : null;
 
-  const railClass = nested && parentRailClass
-    ? parentRailClass
-    : rt.ignored
-      ? 'shadow-[inset_3px_0_0_var(--color-muted-foreground)]'
-      : isCompleted
-        ? 'shadow-[inset_3px_0_0_rgb(16_185_129)]'
-        : 'shadow-[inset_3px_0_0_rgb(99_102_241)]';
-
-  const parentRowClass = rt.ignored
-    ? 'opacity-40 grayscale-[0.8] bg-muted/20'
+  const containerBg = rt.ignored
+    ? 'opacity-45 grayscale-[0.7] bg-black/[0.02]'
     : isCompleted
       ? isExpanded
-        ? 'bg-emerald-50/45 hover:bg-emerald-50/70 dark:bg-emerald-950/20 dark:hover:bg-emerald-950/35'
-        : 'bg-emerald-50/20 hover:bg-emerald-50/45 dark:bg-emerald-950/10 dark:hover:bg-emerald-950/25'
+        ? 'bg-emerald-50/75'
+        : 'bg-emerald-50/45 hover:bg-emerald-50/75'
       : isExpanded
-        ? 'bg-indigo-50/40 hover:bg-indigo-50/65 dark:bg-indigo-950/25 dark:hover:bg-indigo-950/40'
-        : 'bg-indigo-50/15 hover:bg-indigo-50/40 dark:bg-indigo-950/10 dark:hover:bg-indigo-950/25';
-
-  const childRowClass = rt.ignored
-    ? 'bg-muted/15 hover:bg-muted/25'
-    : isCompleted
-      ? 'bg-emerald-50/25 hover:bg-emerald-50/45 dark:bg-emerald-950/10 dark:hover:bg-emerald-950/25'
-      : 'bg-indigo-50/25 hover:bg-indigo-50/45 dark:bg-indigo-950/15 dark:hover:bg-indigo-950/30';
+        ? 'bg-violet-50/70'
+        : 'bg-violet-50/40 hover:bg-violet-50/70';
 
   const chevronClass = rt.ignored
     ? 'text-muted-foreground'
     : isCompleted
       ? isExpanded
-        ? 'text-emerald-600 dark:text-emerald-400'
+        ? 'text-emerald-700'
         : 'text-muted-foreground hover:text-foreground'
       : isExpanded
-        ? 'text-indigo-600 dark:text-indigo-400'
+        ? 'text-violet-700'
         : 'text-muted-foreground hover:text-foreground';
 
   const counterLabel =
@@ -128,23 +108,23 @@ export function ProjectRecurringRow({
   const amountColorClass = rt.ignored
     ? 'line-through text-muted-foreground'
     : rt.type === 'revenue'
-      ? 'text-emerald-600 dark:text-emerald-400'
+      ? 'text-emerald-700'
       : rt.type === 'investment'
-        ? 'text-amber-600 dark:text-amber-400'
-        : 'text-red-600 dark:text-red-400';
+        ? 'text-amber-700'
+        : 'text-rose-700';
 
   return (
-    <Fragment>
-      <TableRow
+    <div className={cn('rounded-2xl transition-colors duration-200 overflow-hidden', containerBg, nested && 'mx-2 my-1')}>
+      {/* Parent recurring row */}
+      <div
         className={cn(
-          'cursor-pointer transition-colors duration-200',
-          parentRowClass,
-          isExpanded && 'border-b border-border/40',
+          'group/row flex flex-wrap sm:flex-nowrap items-center gap-3 px-3.5 py-3 cursor-pointer',
+          nested && 'pl-5',
         )}
         onClick={onToggleExpand}
       >
-        <TableCell
-          className={cn('w-11 pl-4 pr-1 text-center', railClass)}
+        <div
+          className="shrink-0"
           onClick={(e) => {
             e.stopPropagation();
             onToggleExpand();
@@ -152,8 +132,8 @@ export function ProjectRecurringRow({
         >
           <Button
             variant="ghost"
-            size="icon"
-            className={cn('h-6 w-6 p-0 transition-colors', chevronClass)}
+            size="icon-xs"
+            className={cn('rounded-full transition-colors', chevronClass)}
             title={isExpanded ? 'Collapse payments' : 'Expand payments'}
           >
             <ChevronDown
@@ -163,64 +143,67 @@ export function ProjectRecurringRow({
               )}
             />
           </Button>
-        </TableCell>
+        </div>
 
-        <TableCell className={cn(nested && 'pl-5')}>
-          <div className="flex flex-col">
-            <div className="flex items-center gap-2 flex-wrap">
-              {rt.ignored && <EyeOff className="h-3 w-3 text-muted-foreground shrink-0" />}
-              <Badge
-                variant="outline"
-                className={cn(
-                  'text-[10px] font-semibold tracking-wide px-1.5 py-0 h-4 inline-flex items-center gap-1',
-                  isCompleted
-                    ? 'bg-emerald-100/80 text-emerald-800 border-emerald-300/80 dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-700/60'
-                    : 'bg-indigo-100/80 text-indigo-700 border-indigo-300/80 dark:bg-indigo-950/70 dark:text-indigo-300 dark:border-indigo-700/60',
-                )}
-              >
-                <Repeat className="h-2.5 w-2.5 shrink-0" />
-                {FREQUENCY_LABELS[rt.frequency]}
-              </Badge>
-              <span className="font-semibold text-foreground">{rt.description}</span>
-              <Badge
-                variant="secondary"
-                className={cn(
-                  'text-[10px] font-medium px-1.5 py-0 h-4 tabular-nums',
-                  isCompleted &&
-                    'bg-emerald-100/90 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300',
-                )}
-              >
-                {counterLabel}
-              </Badge>
-              {rt.variableAmount && (
-                <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 font-normal">
-                  Variable
-                </Badge>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 flex-wrap">
+            {rt.ignored && <EyeOff className="h-3.5 w-3.5 text-muted-foreground shrink-0" />}
+            <span
+              className={cn(
+                'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold',
+                isCompleted
+                  ? 'bg-emerald-100/90 text-emerald-800'
+                  : 'bg-violet-100/90 text-violet-800',
               )}
-            </div>
-
-            <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground mt-0.5 flex-wrap tabular-nums">
-              <span>
-                {formatCurrency(rt.amount, rt.currency)}
-                {FREQUENCY_SHORT_UNITS[rt.frequency]}
+            >
+              <Repeat className="h-2.5 w-2.5 shrink-0" />
+              {FREQUENCY_LABELS[rt.frequency]}
+            </span>
+            <span className="font-semibold text-sm text-foreground truncate">{rt.description}</span>
+            <span
+              className={cn(
+                'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums',
+                isCompleted
+                  ? 'bg-emerald-100/90 text-emerald-800'
+                  : 'bg-white/75 text-foreground/75',
+              )}
+            >
+              {counterLabel}
+            </span>
+            {rt.variableAmount && (
+              <span className="inline-flex items-center rounded-full bg-white/75 px-2 py-0.5 text-[11px] font-medium text-foreground/70">
+                Variable
               </span>
-              <span>•</span>
-              <span>{nextPaymentStr ? `Next ${nextPaymentStr}` : 'Ended'}</span>
-              {effectiveEndDate && (
-                <>
-                  <span>•</span>
-                  <span>
-                    Until {formatDisplayDate(effectiveEndDate)}
-                    {endDateSource === 'project' ? ' (project end)' : ''}
-                  </span>
-                </>
-              )}
-            </div>
+            )}
           </div>
-        </TableCell>
+
+          <div className="flex items-center gap-1.5 text-[11px] text-foreground/65 mt-0.5 flex-wrap tabular-nums">
+            <span>
+              {formatCurrency(rt.amount, rt.currency)}
+              {FREQUENCY_SHORT_UNITS[rt.frequency]}
+            </span>
+            <span>·</span>
+            <span>{nextPaymentStr ? `Next ${nextPaymentStr}` : 'Ended'}</span>
+            {effectiveEndDate && (
+              <>
+                <span>·</span>
+                <span>
+                  Until {formatDisplayDate(effectiveEndDate)}
+                  {endDateSource === 'project' ? ' (project end)' : ''}
+                </span>
+              </>
+            )}
+          </div>
+        </div>
 
         {projectCategoriesEnabled && (
-          <TableCell onClick={(e) => e.stopPropagation()}>
+          <div
+            className={cn(
+              'shrink-0',
+              !rt.category && 'sm:opacity-0 sm:group-hover/row:opacity-100 sm:focus-within:opacity-100 transition-opacity',
+            )}
+            onClick={(e) => e.stopPropagation()}
+          >
             <CategoryCell
               category={rt.category}
               onSelect={(cat) => onUpdateCategory(rt, cat)}
@@ -228,56 +211,56 @@ export function ProjectRecurringRow({
               allowProjectLink={false}
               disabled={rt.ignored}
             />
-          </TableCell>
+          </div>
         )}
 
-        <TableCell className="text-right tabular-nums">
-          <div className="flex flex-col items-end gap-0.5">
-            <div className="flex items-center justify-end gap-2">
-              {isBounded ? (
-                <div className="flex items-baseline gap-1.5">
-                  <span className="font-semibold text-foreground text-sm">
-                    {formatCurrency(paidAmountInRuleCur, rt.currency)}
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    / {formatCurrency(plannedTotalInRuleCur, rt.currency)}
-                  </span>
-                </div>
-              ) : (
-                <span className={cn('font-semibold text-sm', amountColorClass)}>
-                  {rt.type === 'revenue' ? '+' : '-'}
+        <div className="shrink-0 text-right tabular-nums ml-auto">
+          <div className="flex items-baseline justify-end gap-1.5">
+            {isBounded ? (
+              <>
+                <span className="font-semibold text-foreground text-sm">
                   {formatCurrency(paidAmountInRuleCur, rt.currency)}
                 </span>
-              )}
-              <TypeBadge type={rt.type} showIcon={false} className="text-[10px] px-1 h-4" />
-            </div>
-
-            <div className="text-[10px] flex items-center justify-end gap-1.5">
-              {isBounded ? (
-                remainingCount > 0 ? (
-                  <span className="text-muted-foreground">
-                    {formatCurrency(remainingAmountInRuleCur, rt.currency)} remaining ({remainingCount} left)
-                  </span>
-                ) : (
-                  <span className="text-emerald-700 dark:text-emerald-400 font-medium inline-flex items-center gap-1">
-                    <CheckCircle2 className="h-2.5 w-2.5" />
-                    Completed
-                  </span>
-                )
-              ) : (
-                <span className="text-muted-foreground">
-                  {formatCurrency(rt.amount, rt.currency)}
-                  {FREQUENCY_SHORT_UNITS[rt.frequency]} · ongoing
+                <span className="text-xs text-foreground/60">
+                  / {formatCurrency(plannedTotalInRuleCur, rt.currency)}
                 </span>
-              )}
-            </div>
+              </>
+            ) : (
+              <span className={cn('font-semibold text-sm', amountColorClass)}>
+                {rt.type === 'revenue' ? '+' : '-'}
+                {formatCurrency(paidAmountInRuleCur, rt.currency)}
+              </span>
+            )}
           </div>
-        </TableCell>
 
-        <TableCell className="text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+          <div className="text-[11px] flex items-center justify-end gap-1.5 mt-0.5">
+            {isBounded ? (
+              remainingCount > 0 ? (
+                <span className="text-foreground/65">
+                  {formatCurrency(remainingAmountInRuleCur, rt.currency)} left ({remainingCount})
+                </span>
+              ) : (
+                <span className="text-emerald-800 font-medium inline-flex items-center gap-1">
+                  <CheckCircle2 className="h-3 w-3" />
+                  Completed
+                </span>
+              )
+            ) : (
+              <span className="text-foreground/65">
+                {formatCurrency(rt.amount, rt.currency)}
+                {FREQUENCY_SHORT_UNITS[rt.frequency]} · ongoing
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div
+          className="flex items-center gap-0.5 shrink-0 sm:opacity-0 sm:group-hover/row:opacity-100 sm:focus-within:opacity-100 transition-opacity"
+          onClick={(e) => e.stopPropagation()}
+        >
           <Button
             variant="ghost"
-            size="icon"
+            size="icon-xs"
             disabled={isEnded || rt.ignored}
             onClick={() => onPayToday(rt)}
             title={
@@ -285,178 +268,154 @@ export function ProjectRecurringRow({
                 ? 'Recurring expense has ended'
                 : 'Pay today (record payment & advance next date)'
             }
-            className="hover:text-emerald-600 dark:hover:text-emerald-400"
+            className="text-muted-foreground hover:text-emerald-700"
           >
-            <CalendarCheck2 className="h-4 w-4 text-muted-foreground" />
+            <CalendarCheck2 className="h-3.5 w-3.5" />
           </Button>
           <Button
             variant="ghost"
-            size="icon"
+            size="icon-xs"
             onClick={() => onToggleIgnored(rt)}
             title={rt.ignored ? 'Unhide from calculations' : 'Hide from calculations'}
           >
-            {rt.ignored ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+            {rt.ignored ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
           </Button>
           <Button
             variant="ghost"
-            size="icon"
+            size="icon-xs"
             onClick={() => onEdit(rt)}
             title="Edit recurring expense"
           >
-            <Pencil className="h-4 w-4" />
+            <Pencil className="h-3.5 w-3.5" />
           </Button>
           <Button
             variant="ghost"
-            size="icon"
+            size="icon-xs"
             onClick={() => onRemove(rt)}
             title="Unlink or delete recurring expense"
           >
-            <Trash2 className="h-4 w-4 text-destructive" />
+            <Trash2 className="h-3.5 w-3.5 text-destructive" />
           </Button>
-        </TableCell>
-      </TableRow>
+        </div>
+      </div>
 
+      {/* Expanded paid instances */}
       {isExpanded && (
-        <>
-          {paidItems.map((paidItem, idx) => {
-            const isLast = idx === paidItems.length - 1;
+        <div className="border-t border-black/[0.05] bg-white/55 px-3 py-1.5 space-y-0.5">
+          {paidItems.map((paidItem) => {
             const dateStr = paidItem.paidDate || paidItem.date;
             return (
-              <TableRow
+              <div
                 key={paidItem.id}
                 className={cn(
-                  'transition-colors duration-200',
-                  childRowClass,
-                  !isLast && 'border-b border-border/40',
-                  paidItem.ignored && 'opacity-40 grayscale-[0.8]',
+                  'group/sub flex items-center gap-3 rounded-xl px-2.5 py-2 hover:bg-white/80 transition-colors',
+                  nested ? 'pl-8' : 'pl-6',
+                  paidItem.ignored && 'opacity-45 grayscale-[0.7]',
                 )}
               >
-                <TableCell className={cn('w-11 pl-4 pr-1 text-center', railClass)}>
-                  <CheckCircle2
-                    className={cn(
-                      'h-3.5 w-3.5 mx-auto',
-                      paidItem.ignored
-                        ? 'text-muted-foreground'
-                        : 'text-emerald-600 dark:text-emerald-400',
+                <CheckCircle2
+                  className={cn(
+                    'h-3.5 w-3.5 shrink-0',
+                    paidItem.ignored ? 'text-muted-foreground' : 'text-emerald-700',
+                  )}
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 min-w-0">
+                    {paidItem.ignored && (
+                      <EyeOff className="h-3 w-3 text-muted-foreground shrink-0" />
                     )}
-                  />
-                </TableCell>
-                <TableCell className={cn(nested ? 'pl-9' : 'pl-5')}>
-                  <div className="flex flex-col min-w-0">
-                    <div className="flex items-center gap-2 min-w-0">
-                      {paidItem.ignored && (
-                        <EyeOff className="h-3 w-3 text-muted-foreground shrink-0" />
-                      )}
-                      <ExpenseDescription
-                        description={paidItem.description}
-                        originalDescription={paidItem.originalDescription}
-                        paid={paidItem.paid}
-                        ignored={paidItem.ignored}
-                        className="font-medium text-sm"
-                      />
-                    </div>
-                    {dateStr && (
-                      <span className="text-[11px] text-muted-foreground mt-0.5 tabular-nums">
-                        Paid: {formatDisplayDate(dateStr)}
-                      </span>
-                    )}
-                  </div>
-                </TableCell>
-                {projectCategoriesEnabled && (
-                  <TableCell>
-                    <span className="text-xs text-muted-foreground/60">—</span>
-                  </TableCell>
-                )}
-                <TableCell className="text-right tabular-nums">
-                  <div className="flex items-center justify-end gap-2">
-                    <span
-                      className={getExpenseAmountClasses({
-                        paid: paidItem.paid,
-                        ignored: paidItem.ignored,
-                        colorClass: paidItem.ignored
-                          ? 'line-through text-muted-foreground'
-                          : paidItem.type === 'revenue'
-                            ? 'text-emerald-600 dark:text-emerald-400'
-                            : paidItem.type === 'investment'
-                              ? 'text-amber-600 dark:text-amber-400'
-                              : 'text-red-600 dark:text-red-400',
-                      })}
-                    >
-                      {paidItem.type === 'revenue' ? '+' : '-'}
-                      {formatCurrency(paidItem.amount, paidItem.currency)}
-                    </span>
-                    <TypeBadge
-                      type={paidItem.type}
-                      showIcon={false}
-                      className="text-[10px] px-1 h-4"
+                    <ExpenseDescription
+                      description={paidItem.description}
+                      originalDescription={paidItem.originalDescription}
+                      paid={paidItem.paid}
+                      ignored={paidItem.ignored}
+                      className="font-medium text-sm"
                     />
                   </div>
-                </TableCell>
-                <TableCell className="text-right whitespace-nowrap">
+                  {dateStr && (
+                    <span className="text-[11px] text-muted-foreground mt-0.5 block tabular-nums">
+                      Paid {formatDisplayDate(dateStr)}
+                    </span>
+                  )}
+                </div>
+
+                <span
+                  className={cn(
+                    'shrink-0 tabular-nums text-sm',
+                    getExpenseAmountClasses({
+                      paid: paidItem.paid,
+                      ignored: paidItem.ignored,
+                      colorClass: paidItem.ignored
+                        ? 'line-through text-muted-foreground'
+                        : paidItem.type === 'revenue'
+                          ? 'text-emerald-700'
+                          : paidItem.type === 'investment'
+                            ? 'text-amber-700'
+                            : 'text-rose-700',
+                    }),
+                  )}
+                >
+                  {paidItem.type === 'revenue' ? '+' : '-'}
+                  {formatCurrency(paidItem.amount, paidItem.currency)}
+                </span>
+
+                <div className="flex items-center gap-0.5 shrink-0 sm:opacity-0 sm:group-hover/sub:opacity-100 sm:focus-within:opacity-100 transition-opacity">
                   <Button
                     variant="ghost"
-                    size="icon"
+                    size="icon-xs"
                     onClick={() => onTogglePaidItemIgnored(paidItem.id)}
                     title={paidItem.ignored ? 'Unhide' : 'Hide from calculations'}
                   >
                     {paidItem.ignored ? (
-                      <Eye className="h-4 w-4" />
+                      <Eye className="h-3.5 w-3.5" />
                     ) : (
-                      <EyeOff className="h-4 w-4" />
+                      <EyeOff className="h-3.5 w-3.5" />
                     )}
                   </Button>
                   <Button
                     variant="ghost"
-                    size="icon"
+                    size="icon-xs"
                     onClick={() => onEditPaidItem(paidItem)}
                     title="Edit payment"
                   >
-                    <Pencil className="h-4 w-4" />
+                    <Pencil className="h-3.5 w-3.5" />
                   </Button>
                   <Button
                     variant="ghost"
-                    size="icon"
+                    size="icon-xs"
                     onClick={() => onDeletePaidItem(paidItem)}
                     title="Delete payment"
                   >
-                    <Trash2 className="h-4 w-4 text-destructive" />
+                    <Trash2 className="h-3.5 w-3.5 text-destructive" />
                   </Button>
-                </TableCell>
-              </TableRow>
+                </div>
+              </div>
             );
           })}
 
           {/* Footer row */}
-          <TableRow className={cn('transition-colors border-b border-border', childRowClass)}>
-            <TableCell className={cn('w-11 py-1.5 pl-4 pr-1', railClass)} />
-            <TableCell
-              colSpan={projectCategoriesEnabled ? 4 : 3}
-              className={cn('py-1.5', nested ? 'pl-9' : 'pl-5')}
-            >
-              <div className="flex items-center justify-between gap-3">
-                {!isEnded && !rt.ignored ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-7 px-2 -ml-2 text-xs text-muted-foreground hover:text-foreground gap-1.5"
-                    onClick={() => onPayToday(rt)}
-                  >
-                    <CalendarCheck2 className="h-3.5 w-3.5" />
-                    Pay today ({formatCurrency(rt.amount, rt.currency)})
-                  </Button>
-                ) : (
-                  <div />
-                )}
-                {paidItems.length === 0 && (
-                  <span className="text-xs text-muted-foreground">
-                    No payments recorded yet — click &ldquo;Pay today&rdquo; or payments will group here automatically
-                  </span>
-                )}
-              </div>
-            </TableCell>
-          </TableRow>
-        </>
+          <div className={cn('flex items-center justify-between gap-3 py-1.5', nested ? 'pl-8' : 'pl-6')}>
+            {!isEnded && !rt.ignored ? (
+              <Button
+                variant="ghost"
+                size="xs"
+                className="text-xs text-muted-foreground hover:text-foreground gap-1.5 -ml-2"
+                onClick={() => onPayToday(rt)}
+              >
+                <CalendarCheck2 className="h-3.5 w-3.5" />
+                Pay today ({formatCurrency(rt.amount, rt.currency)})
+              </Button>
+            ) : (
+              <div />
+            )}
+            {paidItems.length === 0 && (
+              <span className="text-xs text-muted-foreground">
+                No payments recorded yet — pay today or link from Transactions
+              </span>
+            )}
+          </div>
+        </div>
       )}
-    </Fragment>
+    </div>
   );
 }

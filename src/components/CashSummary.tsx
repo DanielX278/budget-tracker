@@ -1,10 +1,7 @@
-import { Wallet, TrendingUp, TrendingDown } from 'lucide-react';
 import { useData } from '@/contexts/DataContext';
 import { useProjection } from '@/hooks/useProjection';
 import { formatCurrency } from '@/lib/currency-service';
 import { formatDisplayDate, cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
-import { Separator } from '@/components/ui/separator';
 
 export function CashSummary() {
   const { baseCurrency } = useData();
@@ -12,56 +9,49 @@ export function CashSummary() {
 
   const diff = projection.projectedCash - projection.currentCash;
   const isPositive = diff >= 0;
+  const horizonLabel = projection.targetDate
+    ? formatDisplayDate(projection.targetDate)
+    : `${projection.monthsAhead}mo`;
 
   return (
-    <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-        <Wallet className="h-4 w-4 text-muted-foreground shrink-0 hidden sm:block" />
-        <div className="min-w-0">
-          <p className="text-[11px] leading-tight text-muted-foreground">Current</p>
-          <p className="text-xs sm:text-sm font-semibold tabular-nums truncate">
-            {formatCurrency(projection.currentCash, baseCurrency)}
-          </p>
-        </div>
+    <div
+      className="inline-flex items-center gap-3 sm:gap-4 rounded-full bg-muted px-4 py-1.5 min-w-0"
+      aria-label="Current and projected cash summary"
+    >
+      <div className="flex items-baseline gap-1.5 shrink-0">
+        <span className="text-xs font-medium text-muted-foreground">Now</span>
+        <span className="text-[13px] sm:text-sm font-semibold tabular-nums text-foreground whitespace-nowrap">
+          {formatCurrency(projection.currentCash, baseCurrency)}
+        </span>
       </div>
 
-      <Separator orientation="vertical" className="h-7 shrink-0" />
+      <span className="h-4 w-px bg-border shrink-0" aria-hidden="true" />
 
-      <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-        {isPositive ? (
-          <TrendingUp className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0 hidden sm:block" />
-        ) : (
-          <TrendingDown className="h-4 w-4 text-red-600 dark:text-red-400 shrink-0 hidden sm:block" />
-        )}
-        <div className="min-w-0">
-          <p className="text-[11px] leading-tight text-muted-foreground truncate">
-            Projected ({projection.targetDate ? formatDisplayDate(projection.targetDate) : `${projection.monthsAhead}mo`})
-          </p>
-          <p
-            className={cn(
-              'text-xs sm:text-sm font-semibold tabular-nums truncate',
-              projection.projectedCash >= 0
-                ? 'text-emerald-600 dark:text-emerald-400'
-                : 'text-red-600 dark:text-red-400',
-            )}
-          >
-            {formatCurrency(projection.projectedCash, baseCurrency)}
-          </p>
-        </div>
+      <div className="flex items-baseline gap-1.5 shrink-0">
+        <span className="text-xs font-medium text-muted-foreground hidden sm:inline whitespace-nowrap">
+          {horizonLabel}
+        </span>
+        <span
+          className={cn(
+            'text-[13px] sm:text-sm font-semibold tabular-nums whitespace-nowrap',
+            projection.projectedCash >= 0 ? 'text-emerald-700' : 'text-rose-700',
+          )}
+        >
+          {formatCurrency(projection.projectedCash, baseCurrency)}
+        </span>
       </div>
 
-      <Badge
-        variant="outline"
+      <span
         className={cn(
-          'ml-0.5 text-xs font-medium tabular-nums hidden md:inline-flex shrink-0',
+          'hidden md:inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums shrink-0 whitespace-nowrap',
           isPositive
-            ? 'border-emerald-200 bg-emerald-50/80 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300'
-            : 'border-red-200 bg-red-50/80 text-red-700 dark:border-red-800/70 dark:bg-red-950/50 dark:text-red-300',
+            ? 'bg-emerald-100/85 text-emerald-800'
+            : 'bg-rose-100/85 text-rose-800',
         )}
       >
         {isPositive ? '+' : ''}
         {formatCurrency(diff, baseCurrency)}
-      </Badge>
+      </span>
     </div>
   );
 }

@@ -320,8 +320,8 @@ function MatchSimulatorDialogInner({ open, onOpenChange }: MatchSimulatorDialogP
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex items-center gap-2 rounded-md border border-emerald-200 bg-emerald-50/80 dark:border-emerald-900 dark:bg-emerald-950/40 px-3 py-1.5 text-xs text-emerald-900 dark:text-emerald-200">
-          <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+        <div className="flex items-center gap-2 rounded-2xl bg-emerald-50/90 px-3.5 py-2 text-xs text-emerald-950">
+          <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-700" />
           <span>
             <strong>Read-only sandbox:</strong> All merges, links, and assignments here run strictly in memory and never modify your real transactions, recurring rules, or projects.
           </span>
@@ -342,7 +342,7 @@ function MatchSimulatorDialogInner({ open, onOpenChange }: MatchSimulatorDialogP
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2">
               <div className="flex items-center gap-2 text-xs">
                 {passedCount === initialDataset.scenarios.length ? (
-                  <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white gap-1">
+                  <Badge className="bg-emerald-700 hover:bg-emerald-700 text-white gap-1">
                     <CheckCircle2 className="h-3 w-3" />
                     {passedCount}/{initialDataset.scenarios.length} checks passed
                   </Badge>
@@ -387,7 +387,7 @@ function MatchSimulatorDialogInner({ open, onOpenChange }: MatchSimulatorDialogP
                     <div key={tx.id} className="rounded border bg-background px-2 py-1 flex items-center justify-between gap-1">
                       <div className="truncate">
                         <span className="font-medium">{tx.description}</span>
-                        <span className="text-[10px] text-muted-foreground block">
+                        <span className="text-[11px] text-muted-foreground block">
                           {formatDisplayDate(tx.date)} · {tx.paid ? 'Paid' : 'Unpaid'}
                         </span>
                       </div>
@@ -404,7 +404,7 @@ function MatchSimulatorDialogInner({ open, onOpenChange }: MatchSimulatorDialogP
                     <div key={rt.id} className="rounded border bg-background px-2 py-1 flex items-center justify-between gap-1">
                       <div className="truncate">
                         <span className="font-medium">{rt.description}</span>
-                        <span className="text-[10px] text-muted-foreground block">
+                        <span className="text-[11px] text-muted-foreground block">
                           {rt.frequency} · {rt.matchAliases?.length ? `aliases: ${rt.matchAliases.join(', ')}` : 'no aliases'}
                         </span>
                       </div>
@@ -422,10 +422,10 @@ function MatchSimulatorDialogInner({ open, onOpenChange }: MatchSimulatorDialogP
                     return (
                       <div key={p.id} className="rounded border bg-background px-2 py-1 space-y-0.5">
                         <div className="font-medium">{p.name}</div>
-                        <div className="text-[10px] text-muted-foreground">
+                        <div className="text-[11px] text-muted-foreground">
                           {p.startDate ? formatDisplayDate(p.startDate) : ''} – {p.endDate ? formatDisplayDate(p.endDate) : ''}
                         </div>
-                        <div className="text-[10px] text-muted-foreground">
+                        <div className="text-[11px] text-muted-foreground">
                           {items.map(i => `${i.description}${i.paid ? ' (paid)' : ''}`).join(', ')}
                         </div>
                       </div>
@@ -456,19 +456,19 @@ function MatchSimulatorDialogInner({ open, onOpenChange }: MatchSimulatorDialogP
                       <div className="space-y-0.5">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="font-semibold text-sm">{sc.title}</span>
-                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 gap-1">
+                          <Badge variant="outline" className="text-[11px] px-1.5 py-0 gap-1">
                             {sc.incoming.source === 'email' ? (
-                              <Mail className="h-2.5 w-2.5 text-amber-600 dark:text-amber-400" />
+                              <Mail className="h-2.5 w-2.5 text-amber-700" />
                             ) : (
-                              <Smartphone className="h-2.5 w-2.5 text-amber-600 dark:text-amber-400" />
+                              <Smartphone className="h-2.5 w-2.5 text-amber-700" />
                             )}
                             {sc.incoming.source === 'email' ? 'Email' : 'Todoist'}
                           </Badge>
                           <Badge
                             variant={passed ? 'secondary' : 'destructive'}
                             className={cn(
-                              'text-[10px] px-1.5 py-0 gap-0.5',
-                              passed && 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300',
+                              'text-[11px] px-1.5 py-0 gap-0.5',
+                              passed && 'bg-emerald-100 text-emerald-800',
                             )}
                           >
                             {passed ? <CheckCircle2 className="h-2.5 w-2.5" /> : <AlertTriangle className="h-2.5 w-2.5" />}
@@ -477,7 +477,7 @@ function MatchSimulatorDialogInner({ open, onOpenChange }: MatchSimulatorDialogP
                         </div>
                         <p className="text-xs text-muted-foreground">{sc.subtitle}</p>
                       </div>
-                      <span className="text-sm font-semibold tabular-nums text-red-600 dark:text-red-400 whitespace-nowrap">
+                      <span className="text-sm font-semibold tabular-nums text-rose-700 whitespace-nowrap">
                         -{formatCurrency(sc.incoming.amount, sc.incoming.currency)}
                       </span>
                     </div>
@@ -494,9 +494,9 @@ function MatchSimulatorDialogInner({ open, onOpenChange }: MatchSimulatorDialogP
 
                     {/* Interactive banner / resolution state */}
                     {resolved ? (
-                      <div className="flex items-center justify-between gap-2 rounded-md border border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30 px-2.5 py-1.5 text-xs">
-                        <span className="text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
-                          <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <div className="flex items-center justify-between gap-2 rounded-xl bg-emerald-50/90 px-3 py-1.5 text-xs">
+                        <span className="text-emerald-950 flex items-center gap-1.5">
+                          <Check className="h-3.5 w-3.5 text-emerald-700" />
                           {resolved.summary}
                         </span>
                         <Button
@@ -531,7 +531,7 @@ function MatchSimulatorDialogInner({ open, onOpenChange }: MatchSimulatorDialogP
                                   },
                                 }))
                               }
-                              className="rounded bg-primary px-1.5 py-0.5 text-[10px] font-medium text-primary-foreground hover:opacity-90 cursor-pointer"
+                              className="rounded-full bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground hover:opacity-90 cursor-pointer"
                             >
                               Confirm
                             </button>
@@ -672,8 +672,8 @@ function MatchSimulatorDialogInner({ open, onOpenChange }: MatchSimulatorDialogP
                         )}
 
                         {live.outcome === 'none' && (
-                          <div className="mt-1 inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/50 px-2 py-0.5 text-[11px] text-muted-foreground">
-                            <ShieldCheck className="h-3 w-3 text-emerald-600" />
+                          <div className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-card px-2.5 py-0.5 text-[11px] text-muted-foreground">
+                            <ShieldCheck className="h-3 w-3 text-emerald-700" />
                             <span>No match suggested — treated as standalone paid expense</span>
                             <button
                               type="button"
@@ -683,7 +683,7 @@ function MatchSimulatorDialogInner({ open, onOpenChange }: MatchSimulatorDialogP
                                   [sc.id]: { kind: 'confirmed', summary: 'Confirmed as standalone expense in sandbox' },
                                 }))
                               }
-                              className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-secondary-foreground hover:opacity-90 cursor-pointer"
+                              className="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-medium text-secondary-foreground hover:opacity-90 cursor-pointer"
                             >
                               Confirm
                             </button>
@@ -741,7 +741,7 @@ function MatchSimulatorDialogInner({ open, onOpenChange }: MatchSimulatorDialogP
                       className="h-7 text-xs gap-1.5"
                       onClick={p.apply}
                     >
-                      <Badge variant="secondary" className="text-[10px] px-1 py-0">{p.tag}</Badge>
+                      <Badge variant="secondary" className="text-[11px] px-1.5 py-0">{p.tag}</Badge>
                       <span className="truncate max-w-[160px]">{p.label}</span>
                     </Button>
                   ))}
@@ -841,7 +841,7 @@ function MatchSimulatorDialogInner({ open, onOpenChange }: MatchSimulatorDialogP
                     <Badge variant={realResult.outcome === 'none' ? 'secondary' : 'default'}>
                       {formatOutcomeLabel(realResult.outcome)}
                     </Badge>
-                    <Badge variant="outline" className="text-[10px]">
+                    <Badge variant="outline" className="text-[11px]">
                       {realResult.importedTx.needsReview ? 'Flagged needsReview' : 'Auto-confirmed'}
                     </Badge>
                   </div>

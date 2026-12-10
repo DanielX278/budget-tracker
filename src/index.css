@@ -39,55 +39,60 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --font-sans: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
   --font-serif: "Newsreader", Georgia, Cambria, "Times New Roman", Times, serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
+  /* Warm-porcelain canvas & warm-stone tonal surfaces (DESIGN.md) */
+  --background: oklch(0.993 0.003 95);
+  --foreground: oklch(0.205 0.014 265);
+  --card: oklch(0.966 0.006 90);
+  --card-foreground: oklch(0.205 0.014 265);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --popover-foreground: oklch(0.205 0.014 265);
+  --primary: oklch(0.205 0.014 265);
+  --primary-foreground: oklch(0.995 0.002 95);
+  --secondary: oklch(0.966 0.006 90);
+  --secondary-foreground: oklch(0.205 0.014 265);
+  --muted: oklch(0.966 0.006 90);
+  --muted-foreground: oklch(0.515 0.016 262);
+  --accent: oklch(0.942 0.008 88);
+  --accent-foreground: oklch(0.205 0.014 265);
+  --destructive: oklch(0.515 0.215 17.5);
+  --destructive-foreground: oklch(0.995 0.002 95);
+  --border: oklch(0.912 0.008 88);
+  --input: oklch(0.905 0.008 88);
+  --ring: oklch(0.58 0.016 262);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-  --estimate-wash-default: oklch(0.205 0 0 / 0.055);
-  --estimate-wash-amber: oklch(0.769 0.188 70.08 / 0.13);
-  --estimate-wash-destructive: oklch(0.577 0.245 27.325 / 0.11);
-  --estimate-wash-emerald: oklch(0.6 0.14 160 / 0.11);
-  --estimate-wash-emergency: oklch(0.70 0.17 48 / 0.13);
-  --estimate-wash-emergency-direct: oklch(0.62 0.20 22 / 0.15);
-  --estimate-wash-emergency-overdraft: oklch(0.77 0.18 72 / 0.18);
-  --status-planned-accent: oklch(0.45 0 0 / 0.32);
-  --status-overdue-accent: oklch(0.577 0.245 27.325 / 0.78);
-  --status-settled-flash: oklch(0.205 0 0 / 0.08);
+  --radius: 0.75rem;
+  --sidebar: oklch(0.978 0.005 90);
+  --sidebar-foreground: oklch(0.205 0.014 265);
+  --sidebar-primary: oklch(0.205 0.014 265);
+  --sidebar-primary-foreground: oklch(0.995 0.002 95);
+  --sidebar-accent: oklch(0.942 0.008 88);
+  --sidebar-accent-foreground: oklch(0.205 0.014 265);
+  --sidebar-border: oklch(0.912 0.008 88);
+  --sidebar-ring: oklch(0.58 0.016 262);
+
+  /* Tonal motion & estimate wash tokens */
+  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-ui: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --estimate-wash-default: oklch(0.205 0.014 265 / 0.06);
+  --estimate-wash-amber: oklch(0.769 0.188 70.08 / 0.16);
+  --estimate-wash-destructive: oklch(0.577 0.22 18 / 0.14);
+  --estimate-wash-emerald: oklch(0.6 0.14 160 / 0.14);
+  --estimate-wash-emergency: oklch(0.70 0.17 48 / 0.15);
+  --estimate-wash-emergency-direct: oklch(0.62 0.20 22 / 0.17);
+  --estimate-wash-emergency-overdraft: oklch(0.77 0.18 72 / 0.20);
+  --status-planned-accent: oklch(0.45 0.012 262 / 0.30);
+  --status-overdue-accent: oklch(0.515 0.215 17.5 / 0.78);
+  --status-settled-flash: oklch(0.6 0.14 160 / 0.12);
 }
 
 .dark {
@@ -143,32 +148,50 @@
   body {
     @apply bg-background text-foreground;
     font-family: var(--font-sans);
+    caret-color: var(--foreground);
+  }
+
+  ::selection {
+    background-color: oklch(0.88 0.05 225 / 0.55);
+    color: var(--foreground);
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
   }
 
   h1 {
-    @apply text-2xl font-medium;
+    @apply text-2xl font-semibold tracking-tight;
   }
 
   h2 {
-    @apply text-xl font-medium;
+    @apply text-xl font-semibold tracking-tight;
   }
 
   h3 {
-    @apply text-lg font-medium;
+    @apply text-base font-semibold;
   }
 }
 
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  color-scheme: light;
 }
 
 body {
   margin: 0;
-  line-height: 1.5;
+  line-height: 1.55;
   font-size: 16px;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
 .estimate-progress-row {
@@ -195,10 +218,7 @@ body {
 
 @keyframes paid-pop {
   0% {
-    transform: scale(0.78);
-  }
-  55% {
-    transform: scale(1.14);
+    transform: scale(0.84);
   }
   100% {
     transform: scale(1);
@@ -221,7 +241,7 @@ body {
   }
   50% {
     opacity: 0;
-    transform: scale(1.32);
+    transform: scale(1.3);
   }
 }
 
@@ -235,11 +255,11 @@ body {
 }
 
 .animate-paid-pop {
-  animation: paid-pop 340ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  animation: paid-pop 240ms var(--ease-out-expo) both;
 }
 
 .animate-paid-check {
-  animation: paid-check-draw 260ms ease-out 70ms both;
+  animation: paid-check-draw 240ms var(--ease-out-expo) 45ms both;
 }
 
 .animate-overdue-pulse {
@@ -247,7 +267,7 @@ body {
 }
 
 .animate-paid-settle {
-  animation: paid-row-settle 680ms ease-out both;
+  animation: paid-row-settle 620ms var(--ease-out-expo) both;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -10,11 +10,11 @@ import { formatCurrency, convertCurrency } from '@/lib/currency-service';
 import type { Project, ProjectItem, Currency, TransactionType, RecurrenceFrequency, RecurringTransaction, Transaction } from '@/lib/types';
 import { SUPPORTED_CURRENCIES, CURRENCY_NAMES } from '@/lib/types';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { PaidStatusToggle } from '@/components/ui/PaidStatusToggle';
 import { ExpenseDescription } from '@/components/ui/ExpenseDescription';
+import { EmptyProjectsArt } from '@/components/ui/SpotIllustrations';
 import {
   getExpenseAmountClasses,
   getExpenseRowStatusClasses,
@@ -24,7 +24,6 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Accordion, AccordionContent, AccordionItem } from '@/components/ui/accordion';
 import { Accordion as AccordionPrimitive } from 'radix-ui';
 import { toast } from 'sonner';
@@ -37,7 +36,6 @@ import {
   formatDisplayDate,
   sortProjectItemsDesc,
 } from '@/lib/utils';
-import { TypeBadge } from '@/components/ui/TypeBadge';
 import { MathInput } from '@/components/ui/MathInput';
 import { getEstimateBudgetCalculations } from '@/lib/estimate-utils';
 import type { EstimateBudgetCalculation } from '@/lib/estimate-utils';
@@ -69,9 +67,9 @@ interface EstimateVisualState {
   progressPct: number;
   washStyle?: CSSProperties;
   useDualWash?: boolean;
-  railClass: string;
+  dotClass: string;
   parentRowClass: string;
-  childRowClass: string;
+  childContainerClass: string;
   chevronClass: string;
 }
 
@@ -83,9 +81,9 @@ function getEstimateVisualState(
   if (item.ignored) {
     return {
       progressPct: 0,
-      railClass: 'shadow-[inset_3px_0_0_var(--color-muted-foreground)]',
-      parentRowClass: 'opacity-40 grayscale-[0.8] bg-muted/20',
-      childRowClass: 'bg-muted/15 hover:bg-muted/25',
+      dotClass: 'bg-muted-foreground/60',
+      parentRowClass: 'opacity-45 grayscale-[0.7] bg-black/[0.02]',
+      childContainerClass: 'bg-white/45',
       chevronClass: 'text-muted-foreground',
     };
   }
@@ -110,48 +108,48 @@ function getEstimateVisualState(
   const toneConfig = {
     default: {
       washVar: 'var(--estimate-wash-default)',
-      railClass: 'shadow-[inset_3px_0_0_var(--color-primary)]',
+      dotClass: 'bg-sky-600',
       parentRowClass: isExpanded
-        ? 'bg-muted/35 hover:bg-muted/50'
-        : 'bg-muted/15 hover:bg-muted/35',
-      childRowClass: 'bg-muted/25 hover:bg-muted/45',
-      chevronClass: isExpanded ? 'text-primary' : 'text-muted-foreground hover:text-foreground',
+        ? 'bg-white/80 hover:bg-white/95'
+        : 'bg-white/65 hover:bg-white/90',
+      childContainerClass: 'bg-white/55',
+      chevronClass: isExpanded ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
     },
     amber: {
       washVar: 'var(--estimate-wash-amber)',
-      railClass: 'shadow-[inset_3px_0_0_rgb(245_158_11)]',
+      dotClass: 'bg-amber-600',
       parentRowClass: isExpanded
-        ? 'bg-amber-50/45 hover:bg-amber-50/70 dark:bg-amber-950/20 dark:hover:bg-amber-950/35'
-        : 'bg-amber-50/20 hover:bg-amber-50/45 dark:bg-amber-950/10 dark:hover:bg-amber-950/25',
-      childRowClass: 'bg-amber-50/30 hover:bg-amber-50/55 dark:bg-amber-950/15 dark:hover:bg-amber-950/30',
-      chevronClass: isExpanded ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground hover:text-foreground',
+        ? 'bg-amber-50/85 hover:bg-amber-50'
+        : 'bg-amber-50/55 hover:bg-amber-50/85',
+      childContainerClass: 'bg-amber-50/35',
+      chevronClass: isExpanded ? 'text-amber-800' : 'text-muted-foreground hover:text-foreground',
     },
     destructive: {
       washVar: 'var(--estimate-wash-destructive)',
-      railClass: 'shadow-[inset_3px_0_0_var(--color-destructive)]',
+      dotClass: 'bg-rose-600',
       parentRowClass: isExpanded
-        ? 'bg-red-50/45 hover:bg-red-50/70 dark:bg-red-950/20 dark:hover:bg-red-950/35'
-        : 'bg-red-50/20 hover:bg-red-50/45 dark:bg-red-950/10 dark:hover:bg-red-950/25',
-      childRowClass: 'bg-red-50/30 hover:bg-red-50/55 dark:bg-red-950/15 dark:hover:bg-red-950/30',
-      chevronClass: isExpanded ? 'text-destructive' : 'text-muted-foreground hover:text-foreground',
+        ? 'bg-rose-50/85 hover:bg-rose-50'
+        : 'bg-rose-50/55 hover:bg-rose-50/85',
+      childContainerClass: 'bg-rose-50/35',
+      chevronClass: isExpanded ? 'text-rose-700' : 'text-muted-foreground hover:text-foreground',
     },
     emerald: {
       washVar: 'var(--estimate-wash-emerald)',
-      railClass: 'shadow-[inset_3px_0_0_rgb(16_185_129)]',
+      dotClass: 'bg-emerald-600',
       parentRowClass: isExpanded
-        ? 'bg-emerald-50/45 hover:bg-emerald-50/70 dark:bg-emerald-950/20 dark:hover:bg-emerald-950/35'
-        : 'bg-emerald-50/20 hover:bg-emerald-50/45 dark:bg-emerald-950/10 dark:hover:bg-emerald-950/25',
-      childRowClass: 'bg-emerald-50/30 hover:bg-emerald-50/55 dark:bg-emerald-950/15 dark:hover:bg-emerald-950/30',
-      chevronClass: isExpanded ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground hover:text-foreground',
+        ? 'bg-emerald-50/85 hover:bg-emerald-50'
+        : 'bg-emerald-50/55 hover:bg-emerald-50/85',
+      childContainerClass: 'bg-emerald-50/35',
+      chevronClass: isExpanded ? 'text-emerald-700' : 'text-muted-foreground hover:text-foreground',
     },
     emergency: {
       washVar: 'var(--estimate-wash-emergency)',
-      railClass: 'shadow-[inset_3px_0_0_rgb(234_88_12)]',
+      dotClass: 'bg-amber-600',
       parentRowClass: isExpanded
-        ? 'bg-amber-50/50 hover:bg-amber-50/75 dark:bg-amber-950/25 dark:hover:bg-amber-950/40'
-        : 'bg-amber-50/30 hover:bg-amber-50/55 dark:bg-amber-950/15 dark:hover:bg-amber-950/30',
-      childRowClass: 'bg-amber-50/25 hover:bg-amber-50/45 dark:bg-amber-950/15 dark:hover:bg-amber-950/25',
-      chevronClass: isExpanded ? 'text-orange-600 dark:text-orange-400' : 'text-orange-500/80 hover:text-orange-600',
+        ? 'bg-amber-50/90 hover:bg-amber-50'
+        : 'bg-amber-50/65 hover:bg-amber-50/90',
+      childContainerClass: 'bg-amber-50/40',
+      chevronClass: isExpanded ? 'text-amber-800' : 'text-amber-700 hover:text-amber-900',
     },
   }[tone];
 
@@ -180,9 +178,9 @@ function getEstimateVisualState(
     progressPct,
     washStyle,
     useDualWash,
-    railClass: toneConfig.railClass,
+    dotClass: toneConfig.dotClass,
     parentRowClass: toneConfig.parentRowClass,
-    childRowClass: toneConfig.childRowClass,
+    childContainerClass: toneConfig.childContainerClass,
     chevronClass: toneConfig.chevronClass,
   };
 }
@@ -1226,28 +1224,32 @@ export function ProjectsManager() {
     const emergencyTopLevelItems = topLevelItems.filter(i => i.isEmergency);
     const hasAnyRows = topLevelItems.length > 0 || topLevelRecurringSummaries.length > 0;
 
+    const paidPct = currentEffectiveTotal > 0
+      ? Math.min(100, Math.max(0, (stats.paid / currentEffectiveTotal) * 100))
+      : 0;
+
     return (
       <AccordionItem
         key={project.id}
         value={project.id}
         className={cn(
-          "border rounded-lg mb-4 px-2 bg-card shadow-sm transition-colors",
-          project.archived && "bg-muted/30 border-muted-foreground/20",
-          project.ignored && "opacity-55 grayscale-[0.65] bg-muted/25 border-dashed border-muted-foreground/30"
+          'border-b-0 rounded-3xl mb-4 transition-colors overflow-hidden',
+          isWishlist
+            ? 'bg-violet-50/65'
+            : project.archived
+              ? 'bg-card/70'
+              : 'bg-card',
+          project.ignored && 'opacity-55 grayscale-[0.6]',
         )}
       >
-        <AccordionPrimitive.Header className="flex items-center justify-between py-4 px-2">
-          <AccordionPrimitive.Trigger className="flex flex-1 items-center justify-between text-left font-medium transition-all hover:no-underline [&[data-state=open]>svg]:rotate-180 cursor-pointer">
-            <div className="flex items-center gap-3 flex-wrap">
-              {project.name.toLowerCase().includes('wishlist') ? (
-                <Gift className={cn("h-5 w-5 shrink-0", (project.archived || project.ignored) ? "text-muted-foreground" : "text-primary")} />
-              ) : (
-                <FolderOpen className={cn("h-5 w-5 shrink-0", (project.archived || project.ignored) ? "text-muted-foreground" : "text-primary")} />
-              )}
-              <span className={cn("text-base font-semibold", (project.archived || project.ignored) && "text-muted-foreground")}>{project.name}</span>
-              <Badge
-                variant="secondary"
-                className="text-xs font-medium text-muted-foreground tabular-nums"
+        <AccordionPrimitive.Header className="group/proj flex items-center justify-between gap-2 px-5 sm:px-6 py-4">
+          <AccordionPrimitive.Trigger className="flex flex-1 items-center justify-between gap-3 text-left font-medium transition-all hover:no-underline [&[data-state=open]>svg]:rotate-180 cursor-pointer min-w-0">
+            <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+              <span className={cn('text-base sm:text-lg font-semibold tracking-tight truncate', (project.archived || project.ignored) && 'text-muted-foreground')}>
+                {project.name}
+              </span>
+              <span
+                className="inline-flex items-center rounded-full bg-white/85 px-2.5 py-0.5 text-xs font-semibold text-foreground tabular-nums"
                 title={
                   hasEmergency
                     ? `${formatCurrency(stats.total, baseCurrency)} + ${formatCurrency(emergencyAmount, baseCurrency)} (${emergencyPct}% emergency)`
@@ -1257,37 +1259,35 @@ export function ProjectsManager() {
                 }
               >
                 {formatCurrency(currentEffectiveTotal, baseCurrency)}
-              </Badge>
+              </span>
               {isLocked && baselineInBase != null && (
-                <Badge
-                  variant="outline"
+                <span
                   className={cn(
-                    'text-[11px] font-medium inline-flex items-center gap-1',
+                    'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium tabular-nums',
                     !hasMeaningfulDelta
-                      ? 'text-muted-foreground border-border'
+                      ? 'bg-white/75 text-foreground/75'
                       : baselineDelta > 0
-                        ? 'border-red-300 bg-red-50/70 text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300'
-                        : 'border-emerald-300 bg-emerald-50/70 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300',
+                        ? 'bg-rose-100/90 text-rose-800'
+                        : 'bg-emerald-100/90 text-emerald-800',
                   )}
                   title={`Locked plan: ${formatCurrency(baselineInBase, baseCurrency)}${project.budgetLockedAt ? ` on ${formatDisplayDate(project.budgetLockedAt)}` : ''}`}
                 >
-                  <Lock className="h-2.5 w-2.5 shrink-0" />
+                  <Lock className="h-3 w-3 shrink-0" />
                   <span>
                     {!hasMeaningfulDelta
                       ? 'On plan'
                       : `${baselineDelta > 0 ? '+' : '-'}${formatCurrency(Math.abs(baselineDelta), baseCurrency)}`}
                   </span>
-                </Badge>
+                </span>
               )}
               {project.ignored && (
-                <Badge
-                  variant="outline"
-                  className="text-xs text-muted-foreground border-dashed border-muted-foreground/50 inline-flex items-center gap-1"
+                <span
+                  className="inline-flex items-center gap-1 rounded-full bg-white/70 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground"
                   title="Hidden from future projections — preview only"
                 >
                   <EyeOff className="h-3 w-3 shrink-0" />
                   <span>Hidden</span>
-                </Badge>
+                </span>
               )}
               {(project.startDate || project.endDate) && (() => {
                 const isActiveNow = isProjectActiveOnDate(project);
@@ -1299,114 +1299,139 @@ export function ProjectsManager() {
                     ? `From ${formatDisplayDate(project.startDate)}`
                     : `Until ${formatDisplayDate(project.endDate)}`;
                 return (
-                  <Badge
-                    variant="outline"
+                  <span
                     className={cn(
-                      "text-xs font-normal inline-flex items-center gap-1",
+                      'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium',
                       isActiveNow
-                        ? "border-teal-300 bg-teal-50 text-teal-800 dark:border-teal-700 dark:bg-teal-950/60 dark:text-teal-300"
-                        : "text-muted-foreground border-border"
+                        ? 'bg-teal-100/90 text-teal-800'
+                        : 'bg-white/70 text-foreground/70',
                     )}
                     title={isActiveNow ? 'Currently active — unverified transactions during these dates will suggest this project' : 'Project date range'}
                   >
                     <Calendar className="h-3 w-3 shrink-0" />
                     <span>{dateLabel}</span>
                     {isActiveNow && (
-                      <span className="ml-0.5 inline-block h-1.5 w-1.5 rounded-full bg-teal-500" />
+                      <span className="inline-block h-1.5 w-1.5 rounded-full bg-teal-600" />
                     )}
-                  </Badge>
+                  </span>
                 );
               })()}
               {project.archived && (
-                <Badge variant="outline" className="text-xs text-muted-foreground border-muted-foreground/40">
+                <span className="inline-flex items-center rounded-full bg-white/70 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
                   Archived
-                </Badge>
+                </span>
               )}
             </div>
-            <ChevronDown className="pointer-events-none size-4 shrink-0 translate-y-0.5 text-muted-foreground transition-transform duration-200" />
+            <ChevronDown className="pointer-events-none size-4 shrink-0 text-muted-foreground transition-transform duration-200" />
           </AccordionPrimitive.Trigger>
-          <div className="flex items-center gap-1 ml-2">
+          <div className="flex items-center gap-0.5 shrink-0 sm:opacity-60 sm:group-hover/proj:opacity-100 sm:focus-within:opacity-100 transition-opacity">
             <Button
               variant="ghost"
-              size="icon"
+              size="icon-xs"
               onClick={() => toggleProjectIgnored(project)}
-              title={project.ignored ? "Include project in future projections" : "Hide project from future projections"}
+              title={project.ignored ? 'Include project in future projections' : 'Hide project from future projections'}
             >
               {project.ignored ? (
-                <Eye className="h-4 w-4 text-muted-foreground hover:text-foreground" />
+                <Eye className="h-3.5 w-3.5 text-muted-foreground hover:text-foreground" />
               ) : (
-                <EyeOff className="h-4 w-4 text-muted-foreground hover:text-foreground" />
+                <EyeOff className="h-3.5 w-3.5 text-muted-foreground hover:text-foreground" />
               )}
             </Button>
             {!project.archived && canArchive && (
-              <Button variant="ghost" size="icon" onClick={() => toggleProjectArchived(project)} title="Archive project">
-                <Archive className="h-4 w-4 text-muted-foreground hover:text-foreground" />
+              <Button variant="ghost" size="icon-xs" onClick={() => toggleProjectArchived(project)} title="Archive project">
+                <Archive className="h-3.5 w-3.5 text-muted-foreground hover:text-foreground" />
               </Button>
             )}
             {project.archived && (
-              <Button variant="ghost" size="icon" onClick={() => toggleProjectArchived(project)} title="Restore project">
-                <ArchiveRestore className="h-4 w-4 text-muted-foreground hover:text-foreground" />
+              <Button variant="ghost" size="icon-xs" onClick={() => toggleProjectArchived(project)} title="Restore project">
+                <ArchiveRestore className="h-3.5 w-3.5 text-muted-foreground hover:text-foreground" />
               </Button>
             )}
-            <Button variant="ghost" size="icon" onClick={() => openEditProject(project)}>
-              <Pencil className="h-4 w-4" />
+            <Button variant="ghost" size="icon-xs" onClick={() => openEditProject(project)} title="Edit project">
+              <Pencil className="h-3.5 w-3.5" />
             </Button>
-            <Button variant="ghost" size="icon" onClick={() => { setProjectToDelete(project); setDeleteProjectDialogOpen(true); }}>
-              <Trash2 className="h-4 w-4 text-destructive" />
+            <Button variant="ghost" size="icon-xs" onClick={() => { setProjectToDelete(project); setDeleteProjectDialogOpen(true); }} title="Delete project">
+              <Trash2 className="h-3.5 w-3.5 text-destructive" />
             </Button>
           </div>
         </AccordionPrimitive.Header>
-        <AccordionContent>
-          <div className="space-y-4 pt-2">
-            {/* Summary stats */}
-            <div className="grid grid-cols-3 gap-3 px-2">
-              <div className="rounded-lg border border-border/60 bg-muted/40 px-3 py-2 text-center">
-                <p className="text-xs text-muted-foreground">
-                  Total{hasEmergency ? ` (+${emergencyPct}% emergency)` : ''}
-                </p>
-                <p className="text-sm font-semibold tabular-nums">
-                  {formatCurrency(stats.total, baseCurrency)}
-                  {hasEmergency && (
-                    <span className="text-red-600 dark:text-red-400">
-                      {' '}+ {formatCurrency(emergencyAmount, baseCurrency)}
+
+        <AccordionContent className="px-5 sm:px-6 pb-5 pt-0">
+          <div className="space-y-4 pt-1">
+            {/* Editorial Summary Strip + Proportional Paid vs Remaining Bar (zero nested cards) */}
+            <div className="space-y-2.5 pb-1">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
+                <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1.5">
+                  <div>
+                    <span className="text-[11px] font-medium uppercase tracking-wider text-foreground/60 block">
+                      Total{hasEmergency ? ` (+${emergencyPct}% buffer)` : ''}
                     </span>
-                  )}
-                  {isLocked && baselineInBase != null && (
-                    <span
-                      className="ml-1.5 text-xs font-normal text-muted-foreground"
-                      title={`Locked plan: ${formatCurrency(baselineInBase, baseCurrency)}${project.budgetLockedAt ? ` on ${formatDisplayDate(project.budgetLockedAt)}` : ''}`}
-                    >
-                      (Plan: {formatCurrency(baselineInBase, baseCurrency)}
-                      {hasMeaningfulDelta && (
-                        <span
-                          className={cn(
-                            'ml-1 font-medium',
-                            baselineDelta > 0
-                              ? 'text-red-600 dark:text-red-400'
-                              : 'text-emerald-600 dark:text-emerald-400',
-                          )}
-                        >
-                          {baselineDelta > 0 ? '+' : ''}
-                          {baselinePctDiff.toFixed(0)}%
+                    <span className="text-base font-bold tabular-nums text-foreground">
+                      {formatCurrency(stats.total, baseCurrency)}
+                      {hasEmergency && (
+                        <span className="text-rose-700 font-semibold">
+                          {' '}+ {formatCurrency(emergencyAmount, baseCurrency)}
                         </span>
                       )}
-                      )
+                      {isLocked && baselineInBase != null && (
+                        <span
+                          className="ml-2 text-xs font-normal text-foreground/65"
+                          title={`Locked plan: ${formatCurrency(baselineInBase, baseCurrency)}${project.budgetLockedAt ? ` on ${formatDisplayDate(project.budgetLockedAt)}` : ''}`}
+                        >
+                          Plan {formatCurrency(baselineInBase, baseCurrency)}
+                          {hasMeaningfulDelta && (
+                            <span
+                              className={cn(
+                                'ml-1 font-semibold',
+                                baselineDelta > 0 ? 'text-rose-700' : 'text-emerald-700',
+                              )}
+                            >
+                              ({baselineDelta > 0 ? '+' : ''}{baselinePctDiff.toFixed(0)}%)
+                            </span>
+                          )}
+                        </span>
+                      )}
                     </span>
-                  )}
-                </p>
+                  </div>
+
+                  <div>
+                    <span className="text-[11px] font-medium uppercase tracking-wider text-emerald-800/80 block">
+                      Paid
+                    </span>
+                    <span className="text-base font-semibold tabular-nums text-emerald-800">
+                      {formatCurrency(stats.paid, baseCurrency)}
+                    </span>
+                  </div>
+
+                  <div>
+                    <span className="text-[11px] font-medium uppercase tracking-wider text-amber-800/80 block">
+                      Unpaid
+                    </span>
+                    <span className="text-base font-semibold tabular-nums text-amber-800">
+                      {formatCurrency(stats.unpaid, baseCurrency)}
+                    </span>
+                  </div>
+                </div>
+
+                {currentEffectiveTotal > 0 && (
+                  <span className="text-xs font-medium tabular-nums text-foreground/65">
+                    {paidPct.toFixed(0)}% settled
+                  </span>
+                )}
               </div>
-              <div className="rounded-lg border border-emerald-200/70 dark:border-emerald-900/60 bg-emerald-50/75 dark:bg-emerald-950/40 px-3 py-2 text-center">
-                <p className="text-xs text-emerald-700 dark:text-emerald-400">Paid</p>
-                <p className="text-sm font-semibold tabular-nums text-emerald-800 dark:text-emerald-300">{formatCurrency(stats.paid, baseCurrency)}</p>
-              </div>
-              <div className="rounded-lg border border-amber-200/70 dark:border-amber-900/60 bg-amber-50/75 dark:bg-amber-950/40 px-3 py-2 text-center">
-                <p className="text-xs text-amber-700 dark:text-amber-400">Unpaid</p>
-                <p className="text-sm font-semibold tabular-nums text-amber-800 dark:text-amber-300">{formatCurrency(stats.unpaid, baseCurrency)}</p>
-              </div>
+
+              {currentEffectiveTotal > 0 && (
+                <div className="h-1.5 w-full rounded-full bg-black/[0.06] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-emerald-600 transition-all duration-500 ease-out"
+                    style={{ width: `${paidPct}%` }}
+                  />
+                </div>
+              )}
             </div>
 
-            {/* Inline Date Range & Action Buttons */}
-            <div className="flex flex-wrap items-center justify-between gap-2 px-2">
+            {/* Inline Date Range & Action Pills */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               {!isWishlist ? (
                 <ProjectDateRange
                   startDate={project.startDate}
@@ -1434,7 +1459,7 @@ export function ProjectsManager() {
                         : 'Lock current total as your reference budget baseline'
                     }
                   >
-                    <Lock className="h-3.5 w-3.5 mr-1" />
+                    <Lock className="h-3.5 w-3.5" />
                     {isLocked ? 'Locked' : 'Lock Plan'}
                   </Button>
                 )}
@@ -1442,221 +1467,212 @@ export function ProjectsManager() {
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="h-8 text-xs text-red-600/80 hover:text-red-700 hover:bg-red-50/80 dark:text-red-400/80 dark:hover:text-red-300 dark:hover:bg-red-950/50"
+                    className="h-8 text-xs text-rose-700 hover:text-rose-800 hover:bg-rose-100/70"
                     onClick={() => handleEmergencyButtonClick(project)}
                     title="Add a 10% Emergency estimate row to this project"
                   >
-                    <ShieldAlert className="h-3.5 w-3.5 mr-1" />
+                    <ShieldAlert className="h-3.5 w-3.5" />
                     10% Emergency
                   </Button>
                 )}
                 <Button
                   size="sm"
-                  variant="outline"
-                  className="h-8 text-xs"
+                  variant="secondary"
+                  className="h-8 text-xs bg-white/85 hover:bg-white"
                   onClick={() => openAddEstimate(project.id)}
                 >
-                  <Plus className="h-3.5 w-3.5 mr-1" /> Add Estimate
+                  <Plus className="h-3.5 w-3.5" /> Add Estimate
                 </Button>
                 <Button size="sm" className="h-8 text-xs" onClick={() => openAddItem(project.id)}>
-                  <Plus className="h-3.5 w-3.5 mr-1" /> Add Item
+                  <Plus className="h-3.5 w-3.5" /> Add Item
                 </Button>
               </div>
             </div>
 
             {hasAnyRows ? (
-              <div className="pr-2">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-11 pl-4 pr-1 text-center"></TableHead>
-                    <TableHead>Description</TableHead>
-                    {projectCategoriesEnabled && <TableHead>Category</TableHead>}
-                    <TableHead className="text-right">Amount</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {[...nonEmergencyTopLevelItems, ...emergencyTopLevelItems].map((item, idx) => {
-                    const isFirstEmergency = Boolean(item.isEmergency) && idx === nonEmergencyTopLevelItems.length;
-                    const renderRecurringBeforeEmergency =
-                      isFirstEmergency && topLevelRecurringSummaries.length > 0;
-                    const recurringRowsBlock = renderRecurringBeforeEmergency ? (
-                      <>
-                        {topLevelRecurringSummaries.map(summary => (
-                          <ProjectRecurringRow
-                            key={`rt-${summary.rt.id}`}
-                            summary={summary}
-                            isExpanded={expandedRecurring.has(summary.rt.id)}
-                            onToggleExpand={() => toggleExpandRecurring(summary.rt.id)}
-                            projectCategoriesEnabled={projectCategoriesEnabled}
-                            existingCategories={existingCategories}
-                            onUpdateCategory={(rt, cat) => updateRecurringTransaction({ ...rt, category: cat })}
-                            onPayToday={handlePayRecurringToday}
-                            onToggleIgnored={handleToggleRecurringIgnored}
-                            onEdit={openEditRecurring}
-                            onRemove={(rt) => setRecurringToRemove(rt)}
-                            onTogglePaidItemIgnored={toggleItemIgnored}
-                            onEditPaidItem={openEditItem}
-                            onDeletePaidItem={(pi) => { setItemToDelete(pi); setDeleteItemDialogOpen(true); }}
-                          />
-                        ))}
-                      </>
-                    ) : null;
+              <div className="space-y-1.5 pt-1">
+                {[...nonEmergencyTopLevelItems, ...emergencyTopLevelItems].map((item, idx) => {
+                  const isFirstEmergency = Boolean(item.isEmergency) && idx === nonEmergencyTopLevelItems.length;
+                  const renderRecurringBeforeEmergency =
+                    isFirstEmergency && topLevelRecurringSummaries.length > 0;
+                  const recurringRowsBlock = renderRecurringBeforeEmergency ? (
+                    <>
+                      {topLevelRecurringSummaries.map(summary => (
+                        <ProjectRecurringRow
+                          key={`rt-${summary.rt.id}`}
+                          summary={summary}
+                          isExpanded={expandedRecurring.has(summary.rt.id)}
+                          onToggleExpand={() => toggleExpandRecurring(summary.rt.id)}
+                          projectCategoriesEnabled={projectCategoriesEnabled}
+                          existingCategories={existingCategories}
+                          onUpdateCategory={(rt, cat) => updateRecurringTransaction({ ...rt, category: cat })}
+                          onPayToday={handlePayRecurringToday}
+                          onToggleIgnored={handleToggleRecurringIgnored}
+                          onEdit={openEditRecurring}
+                          onRemove={(rt) => setRecurringToRemove(rt)}
+                          onTogglePaidItemIgnored={toggleItemIgnored}
+                          onEditPaidItem={openEditItem}
+                          onDeletePaidItem={(pi) => { setItemToDelete(pi); setDeleteItemDialogOpen(true); }}
+                        />
+                      ))}
+                    </>
+                  ) : null;
 
-                    if (item.isEstimate) {
-                      const calc = getEstimateBudgetCalculations(item, projectItems, baseCurrency, recurringContext);
-                      const isExpanded = expandedEstimates.has(item.id);
-                      const isEmergencyEst = Boolean(item.isEmergency);
-                      const visual = getEstimateVisualState(item, calc, isExpanded);
-                      const showEmergencyDivider =
-                        isEmergencyEst && (idx > 0 || topLevelRecurringSummaries.length > 0) && !topLevelItems[idx - 1]?.isEmergency;
+                  if (item.isEstimate) {
+                    const calc = getEstimateBudgetCalculations(item, projectItems, baseCurrency, recurringContext);
+                    const isExpanded = expandedEstimates.has(item.id);
+                    const isEmergencyEst = Boolean(item.isEmergency);
+                    const visual = getEstimateVisualState(item, calc, isExpanded);
+                    const showEmergencyDivider =
+                      isEmergencyEst && (idx > 0 || topLevelRecurringSummaries.length > 0) && !topLevelItems[idx - 1]?.isEmergency;
 
-                      // For non-emergency overbudget expense estimates when an active emergency buffer exists
-                      const canToggleEmergencyAbsorption =
-                        !isEmergencyEst &&
-                        !item.ignored &&
-                        item.type === 'expense' &&
-                        calc.isOverBudget &&
-                        Boolean(activeEmergencyEstimate && activeEmergencyCalc);
+                    const canToggleEmergencyAbsorption =
+                      !isEmergencyEst &&
+                      !item.ignored &&
+                      item.type === 'expense' &&
+                      calc.isOverBudget &&
+                      Boolean(activeEmergencyEstimate && activeEmergencyCalc);
 
-                      const emergencyCoverageLabel = (() => {
-                        if (!activeEmergencyCalc || item.excludeFromEmergency) return '';
-                        if (!activeEmergencyCalc.isOverBudget) return 'covered by emergency';
-                        if (activeEmergencyCalc.subItemsSumCHF < activeEmergencyCalc.originalAmountCHF) {
-                          return 'partially in emergency';
-                        }
-                        return 'in emergency (buffer full)';
-                      })();
+                    const emergencyCoverageLabel = (() => {
+                      if (!activeEmergencyCalc || item.excludeFromEmergency) return '';
+                      if (!activeEmergencyCalc.isOverBudget) return 'covered by emergency';
+                      if (activeEmergencyCalc.subItemsSumCHF < activeEmergencyCalc.originalAmountCHF) {
+                        return 'partially in emergency';
+                      }
+                      return 'in emergency (buffer full)';
+                    })();
 
-                      return (
-                        <Fragment key={item.id}>
-                          {recurringRowsBlock}
-                          {showEmergencyDivider && (
-                            <TableRow className="h-2.5 border-0 hover:bg-transparent pointer-events-none">
-                              <TableCell colSpan={projectCategoriesEnabled ? 5 : 4} className="p-0" />
-                            </TableRow>
-                          )}
-                          <TableRow
+                    return (
+                      <Fragment key={item.id}>
+                        {recurringRowsBlock}
+                        {showEmergencyDivider && <div className="h-2" />}
+                        <div className="rounded-2xl overflow-hidden">
+                          {/* Estimate Parent Row */}
+                          <div
                             id={`project-item-${item.id}`}
                             style={visual.washStyle}
                             className={cn(
-                              'cursor-pointer transition-colors duration-200',
+                              'group/row flex flex-wrap sm:flex-nowrap items-center gap-3 px-3.5 py-3 cursor-pointer transition-colors duration-200',
                               visual.washStyle && (visual.useDualWash ? 'estimate-progress-row-dual' : 'estimate-progress-row'),
                               visual.parentRowClass,
-                              isEmergencyEst && !item.ignored && 'border-t-2 border-dashed border-amber-500/45 dark:border-amber-400/35',
-                              isExpanded ? 'border-b border-border/40' : '',
                             )}
                             onClick={() => toggleExpandEstimate(item.id)}
                           >
-                            <TableCell
-                              className={cn('w-11 pl-4 pr-1 text-center', visual.railClass)}
+                            <div
+                              className="flex items-center gap-2 shrink-0"
                               onClick={(e) => { e.stopPropagation(); toggleExpandEstimate(item.id); }}
                             >
+                              <span className={cn('h-2 w-2 rounded-full shrink-0', visual.dotClass)} />
                               <Button
                                 variant="ghost"
-                                size="icon"
-                                className={cn('h-6 w-6 p-0 transition-colors', visual.chevronClass)}
+                                size="icon-xs"
+                                className={cn('rounded-full transition-colors', visual.chevronClass)}
                                 title={isExpanded ? 'Collapse sub-items' : 'Expand sub-items'}
                               >
-                                <ChevronDown className={cn('h-4 w-4 transition-transform duration-200', isExpanded ? 'rotate-180' : '')} />
+                                <ChevronDown className={cn('h-4 w-4 transition-transform duration-200', isExpanded && 'rotate-180')} />
                               </Button>
-                            </TableCell>
-                            <TableCell>
-                              <div className="flex flex-col">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  {item.ignored && <EyeOff className="h-3 w-3 text-muted-foreground shrink-0" />}
-                                  {isEmergencyEst ? (
-                                    <Badge
-                                      variant="outline"
-                                      className={cn(
-                                        'text-[10px] font-semibold tracking-wide px-1.5 py-0 h-4 inline-flex items-center gap-1',
-                                        calc.isOverBudget && !calc.isClosed
-                                          ? 'bg-red-100/90 text-red-700 border-red-300 dark:bg-red-950/80 dark:text-red-300 dark:border-red-700'
-                                          : 'bg-amber-100/90 text-amber-800 border-amber-300/90 dark:bg-amber-950/75 dark:text-amber-300 dark:border-amber-700/70',
-                                      )}
-                                    >
-                                      <ShieldAlert className="h-2.5 w-2.5 shrink-0" />
-                                      Emergency Buffer
-                                    </Badge>
-                                  ) : (
-                                    <Badge variant="outline" className="text-[10px] font-semibold bg-primary/10 text-primary border-primary/30 tracking-wide px-1.5 py-0 h-4">
-                                      Estimate
-                                    </Badge>
-                                  )}
-                                  {item.closed && (
-                                    <Badge variant="secondary" className="text-[10px] font-medium text-muted-foreground px-1.5 py-0 h-4">
-                                      Closed
-                                    </Badge>
-                                  )}
+                            </div>
+
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                {item.ignored && <EyeOff className="h-3.5 w-3.5 text-muted-foreground shrink-0" />}
+                                {isEmergencyEst ? (
                                   <span
                                     className={cn(
-                                      'font-semibold',
-                                      isEmergencyEst
-                                        ? calc.isOverBudget && !calc.isClosed
-                                          ? 'text-red-800 dark:text-red-200'
-                                          : 'text-amber-950 dark:text-amber-100'
-                                        : 'text-foreground',
+                                      'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold',
+                                      calc.isOverBudget && !calc.isClosed
+                                        ? 'bg-rose-100/90 text-rose-800'
+                                        : 'bg-amber-100/90 text-amber-800',
                                     )}
                                   >
-                                    {item.description}
+                                    <ShieldAlert className="h-3 w-3 shrink-0" />
+                                    Emergency Buffer
                                   </span>
-                                </div>
-                                <div className="flex items-center gap-2 text-[11px] text-muted-foreground mt-0.5 flex-wrap">
-                                  {isEmergencyEst ? (
-                                    calc.subItemsCount === 0 && calc.absorbedOverdrafts.length === 0 ? (
-                                      <span>Buffer ready · catches expenses &amp; overbudgets</span>
-                                    ) : (
-                                      <>
-                                        {calc.subItemsCount > 0 && (
-                                          <span>
-                                            {calc.activeSubItemsCount !== calc.subItemsCount
-                                              ? `${calc.activeSubItemsCount} of ${calc.subItemsCount} expenses active`
-                                              : `${calc.subItemsCount} expense${calc.subItemsCount !== 1 ? 's' : ''}`}
-                                          </span>
-                                        )}
-                                        {calc.subItemsCount > 0 && calc.absorbedOverdrafts.length > 0 && (
-                                          <span>•</span>
-                                        )}
-                                        {calc.absorbedOverdrafts.length > 0 && (
-                                          <span className="text-amber-700 dark:text-amber-400 font-medium">
-                                            {calc.absorbedOverdrafts.length} overbudget{calc.absorbedOverdrafts.length !== 1 ? 's' : ''} absorbed
-                                          </span>
-                                        )}
-                                      </>
-                                    )
-                                  ) : (
-                                    <span>
-                                      {calc.subItemsCount > 0 || calc.nestedRecurringSummaries.length === 0
-                                        ? calc.activeSubItemsCount !== calc.subItemsCount
-                                          ? `${calc.activeSubItemsCount} of ${calc.subItemsCount} sub-items active`
-                                          : `${calc.subItemsCount} sub-item${calc.subItemsCount !== 1 ? 's' : ''}`
-                                        : null}
-                                      {calc.subItemsCount > 0 && calc.nestedRecurringSummaries.length > 0 && ' · '}
-                                      {calc.nestedRecurringSummaries.length > 0 && (
-                                        `${calc.nestedRecurringSummaries.length} recurring`
-                                      )}
-                                    </span>
+                                ) : (
+                                  <span className="inline-flex items-center rounded-full bg-sky-100/90 text-sky-800 px-2 py-0.5 text-[11px] font-semibold">
+                                    Estimate
+                                  </span>
+                                )}
+                                {item.closed && (
+                                  <span className="inline-flex items-center rounded-full bg-emerald-100/90 text-emerald-800 px-2 py-0.5 text-[11px] font-medium">
+                                    Closed
+                                  </span>
+                                )}
+                                <span
+                                  className={cn(
+                                    'font-semibold text-sm truncate',
+                                    isEmergencyEst
+                                      ? calc.isOverBudget && !calc.isClosed
+                                        ? 'text-rose-900'
+                                        : 'text-amber-950'
+                                      : 'text-foreground',
                                   )}
-                                  {item.date && (
-                                    <>
-                                      <span>•</span>
-                                      <span>Expected: {formatDisplayDate(item.date)}</span>
-                                    </>
-                                  )}
-                                  {item.amountFormula && (
-                                    <>
-                                      <span>•</span>
-                                      <span className="font-mono text-[10.5px]" title={`Calculated from: ${item.amountFormula}`}>
-                                        {formatMathFormulaDisplay(item.amountFormula)}
-                                      </span>
-                                    </>
-                                  )}
-                                </div>
+                                >
+                                  {item.description}
+                                </span>
                               </div>
-                            </TableCell>
+
+                              <div className="flex items-center gap-1.5 text-[11px] text-foreground/65 mt-0.5 flex-wrap">
+                                {isEmergencyEst ? (
+                                  calc.subItemsCount === 0 && calc.absorbedOverdrafts.length === 0 ? (
+                                    <span>Buffer ready · catches expenses &amp; overbudgets</span>
+                                  ) : (
+                                    <>
+                                      {calc.subItemsCount > 0 && (
+                                        <span>
+                                          {calc.activeSubItemsCount !== calc.subItemsCount
+                                            ? `${calc.activeSubItemsCount} of ${calc.subItemsCount} expenses active`
+                                            : `${calc.subItemsCount} expense${calc.subItemsCount !== 1 ? 's' : ''}`}
+                                        </span>
+                                      )}
+                                      {calc.subItemsCount > 0 && calc.absorbedOverdrafts.length > 0 && (
+                                        <span>·</span>
+                                      )}
+                                      {calc.absorbedOverdrafts.length > 0 && (
+                                        <span className="text-amber-800 font-medium">
+                                          {calc.absorbedOverdrafts.length} overbudget{calc.absorbedOverdrafts.length !== 1 ? 's' : ''} absorbed
+                                        </span>
+                                      )}
+                                    </>
+                                  )
+                                ) : (
+                                  <span>
+                                    {calc.subItemsCount > 0 || calc.nestedRecurringSummaries.length === 0
+                                      ? calc.activeSubItemsCount !== calc.subItemsCount
+                                        ? `${calc.activeSubItemsCount} of ${calc.subItemsCount} sub-items active`
+                                        : `${calc.subItemsCount} sub-item${calc.subItemsCount !== 1 ? 's' : ''}`
+                                      : null}
+                                    {calc.subItemsCount > 0 && calc.nestedRecurringSummaries.length > 0 && ' · '}
+                                    {calc.nestedRecurringSummaries.length > 0 && (
+                                      `${calc.nestedRecurringSummaries.length} recurring`
+                                    )}
+                                  </span>
+                                )}
+                                {item.date && (
+                                  <>
+                                    <span>·</span>
+                                    <span className="tabular-nums">Expected {formatDisplayDate(item.date)}</span>
+                                  </>
+                                )}
+                                {item.amountFormula && (
+                                  <>
+                                    <span>·</span>
+                                    <span className="font-mono text-[11px]" title={`Calculated from: ${item.amountFormula}`}>
+                                      {formatMathFormulaDisplay(item.amountFormula)}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+
                             {projectCategoriesEnabled && (
-                              <TableCell onClick={(e) => e.stopPropagation()}>
+                              <div
+                                className={cn(
+                                  'shrink-0',
+                                  !item.category && 'sm:opacity-0 sm:group-hover/row:opacity-100 sm:focus-within:opacity-100 transition-opacity',
+                                )}
+                                onClick={(e) => e.stopPropagation()}
+                              >
                                 <CategoryCell
                                   category={item.category}
                                   onSelect={(cat) => updateProjectItem({ ...item, category: cat })}
@@ -1664,125 +1680,127 @@ export function ProjectsManager() {
                                   allowProjectLink={false}
                                   disabled={item.ignored}
                                 />
-                              </TableCell>
+                              </div>
                             )}
-                            <TableCell className="text-right tabular-nums">
-                              <div className="flex flex-col items-end gap-0.5">
-                                <div className="flex items-center justify-end gap-2">
-                                  {calc.isOverBudget ? (
-                                    <div className="flex items-baseline gap-1.5">
-                                      <span
-                                        className="font-bold text-destructive text-sm"
-                                        title={
-                                          isEmergencyEst && calc.absorbedOverdraftSum > 0
-                                            ? `Direct expenses: ${formatCurrency(calc.subItemsSum, item.currency)} + Absorbed overbudgets: ${formatCurrency(calc.absorbedOverdraftSum, item.currency)}`
-                                            : undefined
-                                        }
-                                      >
-                                        {isEmergencyEst
+
+                            <div className="shrink-0 text-right tabular-nums ml-auto">
+                              <div className="flex items-baseline justify-end gap-1.5">
+                                {calc.isOverBudget ? (
+                                  <>
+                                    <span
+                                      className="font-bold text-rose-700 text-sm"
+                                      title={
+                                        isEmergencyEst && calc.absorbedOverdraftSum > 0
+                                          ? `Direct expenses: ${formatCurrency(calc.subItemsSum, item.currency)} + Absorbed overbudgets: ${formatCurrency(calc.absorbedOverdraftSum, item.currency)}`
+                                          : undefined
+                                      }
+                                    >
+                                      {isEmergencyEst
+                                        ? formatCurrency(calc.totalUsedAmount, item.currency)
+                                        : calc.activeSubItemsCount > 1 && calc.breakdownFormula
+                                          ? `${calc.breakdownFormula}`
+                                          : formatCurrency(calc.subItemsSum, item.currency)}
+                                    </span>
+                                    <span className="text-xs text-foreground/55 line-through">
+                                      (est. {formatCurrency(item.amount, item.currency)})
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <span
+                                      className="font-semibold text-foreground text-sm"
+                                      title={
+                                        isEmergencyEst && calc.absorbedOverdraftSum > 0
+                                          ? `Direct expenses: ${formatCurrency(calc.subItemsSum, item.currency)} + Absorbed overbudgets: ${formatCurrency(calc.absorbedOverdraftSum, item.currency)}`
+                                          : undefined
+                                      }
+                                    >
+                                      {isEmergencyEst
+                                        ? calc.absorbedOverdraftSum > 0
                                           ? formatCurrency(calc.totalUsedAmount, item.currency)
-                                          : calc.activeSubItemsCount > 1 && calc.breakdownFormula
-                                            ? `${calc.breakdownFormula}`
-                                            : formatCurrency(calc.subItemsSum, item.currency)}
-                                      </span>
-                                      <span className="text-xs text-muted-foreground line-through">
-                                        (est. {formatCurrency(item.amount, item.currency)})
-                                      </span>
-                                    </div>
-                                  ) : (
-                                    <div className="flex items-baseline gap-1.5">
-                                      <span
-                                        className="font-semibold text-foreground text-sm"
-                                        title={
-                                          isEmergencyEst && calc.absorbedOverdraftSum > 0
-                                            ? `Direct expenses: ${formatCurrency(calc.subItemsSum, item.currency)} + Absorbed overbudgets: ${formatCurrency(calc.absorbedOverdraftSum, item.currency)}`
-                                            : undefined
-                                        }
-                                      >
-                                        {isEmergencyEst
-                                          ? calc.absorbedOverdraftSum > 0
-                                            ? formatCurrency(calc.totalUsedAmount, item.currency)
-                                            : (calc.activeSubItemsCount > 0 || calc.activeNestedRecurringCount > 0) && calc.breakdownFormula
-                                              ? `${calc.breakdownFormula}`
-                                              : formatCurrency(0, item.currency)
                                           : (calc.activeSubItemsCount > 0 || calc.activeNestedRecurringCount > 0) && calc.breakdownFormula
                                             ? `${calc.breakdownFormula}`
-                                            : formatCurrency(0, item.currency)}
-                                      </span>
-                                      <span className="text-xs text-muted-foreground">
-                                        / {formatCurrency(item.amount, item.currency)}
-                                      </span>
-                                    </div>
-                                  )}
-                                  <TypeBadge type={item.type} showIcon={false} className="text-[10px] px-1 h-4" />
-                                </div>
-
-                                <div className="text-[10px] flex items-center justify-end gap-1.5 flex-wrap">
-                                  {calc.isOverBudget ? (
-                                    <>
-                                      <span className="text-destructive font-semibold bg-destructive/10 px-1.5 py-0.5 rounded">
-                                        {isEmergencyEst ? 'Buffer exceeded by' : 'Over budget by'} +{formatCurrency(calc.overdraftAmount, item.currency)}
-                                      </span>
-                                      {canToggleEmergencyAbsorption && (
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            handleToggleExcludeFromEmergency(item);
-                                          }}
-                                          title={
-                                            item.excludeFromEmergency
-                                              ? 'Excluded from Emergency buffer — click to absorb'
-                                              : 'Absorbed by Emergency buffer — click to stop absorbing'
-                                          }
-                                          className={cn(
-                                            'inline-flex items-center gap-1 px-1.5 py-0.5 rounded border transition-colors cursor-pointer font-medium',
-                                            item.excludeFromEmergency
-                                              ? 'border-dashed border-muted-foreground/40 text-muted-foreground hover:text-foreground hover:border-amber-500/60 hover:bg-amber-50/50 dark:hover:bg-amber-950/30'
-                                              : 'border-amber-400/50 bg-amber-100/70 text-amber-800 hover:bg-amber-100 dark:border-amber-600/40 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-950/80',
-                                          )}
-                                        >
-                                          {item.excludeFromEmergency ? (
-                                            <>
-                                              <ShieldOff className="h-2.5 w-2.5 shrink-0" />
-                                              <span>not in emergency</span>
-                                            </>
-                                          ) : (
-                                            <>
-                                              <ShieldAlert className="h-2.5 w-2.5 shrink-0" />
-                                              <span>{emergencyCoverageLabel}</span>
-                                            </>
-                                          )}
-                                        </button>
-                                      )}
-                                    </>
-                                  ) : calc.isClosed ? (
-                                    <span className="text-emerald-700 dark:text-emerald-400 font-medium">
-                                      {calc.savedAmount > 0
-                                        ? `Closed · saved ${formatCurrency(calc.savedAmount, item.currency)}`
-                                        : 'Closed'}
+                                            : formatCurrency(0, item.currency)
+                                        : (calc.activeSubItemsCount > 0 || calc.activeNestedRecurringCount > 0) && calc.breakdownFormula
+                                          ? `${calc.breakdownFormula}`
+                                          : formatCurrency(0, item.currency)}
                                     </span>
-                                  ) : (
-                                    <span className="text-muted-foreground">
-                                      {formatCurrency(calc.remainingAmount, item.currency)} {isEmergencyEst ? 'buffer left' : 'remaining'}
+                                    <span className="text-xs text-foreground/60">
+                                      / {formatCurrency(item.amount, item.currency)}
                                     </span>
-                                  )}
-                                </div>
+                                  </>
+                                )}
                               </div>
-                            </TableCell>
-                            <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
+
+                              <div className="text-[11px] flex items-center justify-end gap-1.5 flex-wrap mt-0.5">
+                                {calc.isOverBudget ? (
+                                  <>
+                                    <span className="text-rose-800 font-semibold bg-rose-100/90 px-2 py-0.5 rounded-full">
+                                      {isEmergencyEst ? 'Exceeded' : 'Over'} +{formatCurrency(calc.overdraftAmount, item.currency)}
+                                    </span>
+                                    {canToggleEmergencyAbsorption && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleToggleExcludeFromEmergency(item);
+                                        }}
+                                        title={
+                                          item.excludeFromEmergency
+                                            ? 'Excluded from Emergency buffer — click to absorb'
+                                            : 'Absorbed by Emergency buffer — click to stop absorbing'
+                                        }
+                                        className={cn(
+                                          'inline-flex items-center gap-1 px-2 py-0.5 rounded-full transition-colors cursor-pointer font-medium',
+                                          item.excludeFromEmergency
+                                            ? 'bg-white/75 text-muted-foreground hover:text-foreground hover:bg-amber-50'
+                                            : 'bg-amber-100/90 text-amber-800 hover:bg-amber-200/80',
+                                        )}
+                                      >
+                                        {item.excludeFromEmergency ? (
+                                          <>
+                                            <ShieldOff className="h-3 w-3 shrink-0" />
+                                            <span>not in emergency</span>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <ShieldAlert className="h-3 w-3 shrink-0" />
+                                            <span>{emergencyCoverageLabel}</span>
+                                          </>
+                                        )}
+                                      </button>
+                                    )}
+                                  </>
+                                ) : calc.isClosed ? (
+                                  <span className="text-emerald-800 font-medium">
+                                    {calc.savedAmount > 0
+                                      ? `Closed · saved ${formatCurrency(calc.savedAmount, item.currency)}`
+                                      : 'Closed'}
+                                  </span>
+                                ) : (
+                                  <span className="text-foreground/65">
+                                    {formatCurrency(calc.remainingAmount, item.currency)} {isEmergencyEst ? 'buffer left' : 'remaining'}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div
+                              className="flex items-center gap-0.5 shrink-0 sm:opacity-0 sm:group-hover/row:opacity-100 sm:focus-within:opacity-100 transition-opacity"
+                              onClick={(e) => e.stopPropagation()}
+                            >
                               <Button
                                 variant="ghost"
-                                size="icon"
+                                size="icon-xs"
                                 onClick={() => openAddSubItem(project.id, item.id)}
                                 title={isEmergencyEst ? 'Add Emergency Expense' : 'Add Sub-item to this estimate'}
                               >
-                                <Plus className="h-4 w-4" />
+                                <Plus className="h-3.5 w-3.5" />
                               </Button>
                               {!item.ignored && (calc.isClosed || calc.remainingAmount > 0) && (
                                 <Button
                                   variant="ghost"
-                                  size="icon"
+                                  size="icon-xs"
                                   onClick={() => handleToggleEstimateClosed(item)}
                                   title={
                                     calc.isClosed
@@ -1791,92 +1809,73 @@ export function ProjectsManager() {
                                   }
                                 >
                                   {calc.isClosed ? (
-                                    <RotateCcw className="h-4 w-4 text-muted-foreground hover:text-foreground" />
+                                    <RotateCcw className="h-3.5 w-3.5 text-muted-foreground hover:text-foreground" />
                                   ) : (
-                                    <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
                                   )}
                                 </Button>
                               )}
-                              <Button variant="ghost" size="icon" onClick={() => toggleItemIgnored(item.id)} title={item.ignored ? "Unhide" : "Hide from calculations"}>
-                                {item.ignored ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+                              <Button variant="ghost" size="icon-xs" onClick={() => toggleItemIgnored(item.id)} title={item.ignored ? 'Unhide' : 'Hide from calculations'}>
+                                {item.ignored ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
                               </Button>
-                              <Button variant="ghost" size="icon" onClick={() => openEditEstimate(item)} title={isEmergencyEst ? 'Edit Emergency Buffer' : 'Edit Estimate Budget'}>
-                                <Pencil className="h-4 w-4" />
+                              <Button variant="ghost" size="icon-xs" onClick={() => openEditEstimate(item)} title={isEmergencyEst ? 'Edit Emergency Buffer' : 'Edit Estimate Budget'}>
+                                <Pencil className="h-3.5 w-3.5" />
                               </Button>
-                              <Button variant="ghost" size="icon" onClick={() => { setItemToDelete(item); setDeleteItemDialogOpen(true); }} title={isEmergencyEst ? 'Delete Emergency Buffer' : 'Delete Estimate Budget'}>
-                                <Trash2 className="h-4 w-4 text-destructive" />
+                              <Button variant="ghost" size="icon-xs" onClick={() => { setItemToDelete(item); setDeleteItemDialogOpen(true); }} title={isEmergencyEst ? 'Delete Emergency Buffer' : 'Delete Estimate Budget'}>
+                                <Trash2 className="h-3.5 w-3.5 text-destructive" />
                               </Button>
-                            </TableCell>
-                          </TableRow>
+                            </div>
+                          </div>
 
-                          {/* Expanded native same-size sub-item rows */}
+                          {/* Expanded sub-items container */}
                           {isExpanded && (
-                            <>
+                            <div className={cn('border-t border-black/[0.05] px-2.5 py-2 space-y-0.5', visual.childContainerClass)}>
                               {/* Virtual absorbed overbudget rows for Emergency Buffer */}
                               {isEmergencyEst && calc.absorbedOverdrafts.map(ov => {
                                 const sourceEst = allProjectItems.find(i => i.id === ov.estimateId);
                                 return (
-                                  <TableRow
+                                  <div
                                     key={`${item.id}-overdraft-${ov.estimateId}`}
                                     onClick={() => handleJumpToEstimate(ov.estimateId)}
                                     title={`Jump to "${ov.description}"`}
-                                    className={cn(
-                                      'cursor-pointer transition-colors duration-200 border-b border-border/40',
-                                      'bg-amber-50/40 hover:bg-amber-100/50 dark:bg-amber-950/20 dark:hover:bg-amber-950/35',
-                                    )}
+                                    className="group/sub flex items-center gap-3 rounded-xl px-3 py-2 pl-7 cursor-pointer bg-amber-50/70 hover:bg-amber-100/70 transition-colors"
                                   >
-                                    <TableCell className={cn('w-11 pl-4 pr-1 text-center', visual.railClass)}>
-                                      <ArrowUpRight className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 mx-auto" />
-                                    </TableCell>
-                                    <TableCell className="pl-5">
-                                      <div className="flex flex-col min-w-0">
-                                        <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                                          <Badge
-                                            variant="outline"
-                                            className="text-[10px] font-medium bg-amber-100/80 text-amber-800 border-amber-300/80 dark:bg-amber-950/70 dark:text-amber-300 dark:border-amber-700/60 px-1.5 py-0 h-4 shrink-0"
-                                          >
-                                            Overbudget
-                                          </Badge>
-                                          <span className="font-medium text-foreground truncate">
-                                            {ov.description}
-                                          </span>
-                                        </div>
-                                        <span className="text-[11px] text-muted-foreground mt-0.5">
-                                          Auto-absorbed from estimate
-                                          {ov.currency !== item.currency && (
-                                            <> · +{formatCurrency(ov.overdraftAmount, ov.currency)}</>
-                                          )}
+                                    <ArrowUpRight className="h-3.5 w-3.5 text-amber-800 shrink-0" />
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                                        <span className="inline-flex items-center rounded-full bg-amber-100/90 text-amber-800 px-2 py-0.5 text-[11px] font-medium shrink-0">
+                                          Overbudget
+                                        </span>
+                                        <span className="font-medium text-sm text-foreground truncate">
+                                          {ov.description}
                                         </span>
                                       </div>
-                                    </TableCell>
-                                    {projectCategoriesEnabled && (
-                                      <TableCell>
-                                        <span className="text-xs text-muted-foreground/60">—</span>
-                                      </TableCell>
-                                    )}
-                                    <TableCell className="text-right tabular-nums">
-                                      <div className="flex items-center justify-end gap-2">
-                                        <span className="font-medium text-amber-700 dark:text-amber-400 text-sm">
-                                          -{formatCurrency(ov.overdraftInEmergencyCur, item.currency)}
-                                        </span>
-                                        <Badge variant="outline" className="text-[10px] px-1 h-4 text-amber-700 dark:text-amber-400 border-amber-300/70 dark:border-amber-700/60">
-                                          overrun
-                                        </Badge>
-                                      </div>
-                                    </TableCell>
-                                    <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
-                                      {sourceEst && (
+                                      <span className="text-[11px] text-foreground/65 mt-0.5 block">
+                                        Auto-absorbed from estimate
+                                        {ov.currency !== item.currency && (
+                                          <> · +{formatCurrency(ov.overdraftAmount, ov.currency)}</>
+                                        )}
+                                      </span>
+                                    </div>
+                                    <span className="font-semibold text-amber-800 text-sm tabular-nums shrink-0">
+                                      -{formatCurrency(ov.overdraftInEmergencyCur, item.currency)}
+                                    </span>
+                                    {sourceEst && (
+                                      <div
+                                        className="shrink-0 sm:opacity-0 sm:group-hover/sub:opacity-100 transition-opacity"
+                                        onClick={(e) => e.stopPropagation()}
+                                      >
                                         <Button
                                           variant="ghost"
-                                          size="icon"
+                                          size="icon-xs"
                                           onClick={() => handleToggleExcludeFromEmergency(sourceEst)}
                                           title={`Stop absorbing "${ov.description}" overbudget in Emergency`}
                                         >
-                                          <ShieldOff className="h-4 w-4 text-muted-foreground hover:text-foreground" />
+                                          <ShieldOff className="h-3.5 w-3.5 text-muted-foreground hover:text-foreground" />
                                         </Button>
-                                      )}
-                                    </TableCell>
-                                  </TableRow>
+                                      </div>
+                                    )}
+                                  </div>
                                 );
                               })}
 
@@ -1888,7 +1887,6 @@ export function ProjectsManager() {
                                   isExpanded={expandedRecurring.has(summary.rt.id)}
                                   onToggleExpand={() => toggleExpandRecurring(summary.rt.id)}
                                   nested
-                                  parentRailClass={visual.railClass}
                                   projectCategoriesEnabled={projectCategoriesEnabled}
                                   existingCategories={existingCategories}
                                   onUpdateCategory={(rt, cat) => updateRecurringTransaction({ ...rt, category: cat })}
@@ -1904,11 +1902,10 @@ export function ProjectsManager() {
 
                               {/* Regular sub-item rows */}
                               {calc.subItems.map(sub => (
-                                <TableRow
+                                <div
                                   key={sub.id}
                                   className={cn(
-                                    'transition-[background-color,opacity] duration-200 border-b border-border/40',
-                                    visual.childRowClass,
+                                    'group/sub flex flex-wrap sm:flex-nowrap items-center gap-3 rounded-xl px-3 py-2 pl-7 hover:bg-white/80 transition-[background-color,opacity] duration-200',
                                     getExpenseRowStatusClasses({
                                       paid: sub.paid,
                                       date: sub.date,
@@ -1916,10 +1913,10 @@ export function ProjectsManager() {
                                       justSettled: settledIds.has(sub.id),
                                       skipLeftAccent: true,
                                     }),
-                                    sub.ignored && 'opacity-40 grayscale-[0.8]',
+                                    sub.ignored && 'opacity-45 grayscale-[0.7]',
                                   )}
                                 >
-                                  <TableCell className={cn('w-11 pl-4 pr-1 text-center', visual.railClass)}>
+                                  <div className="shrink-0">
                                     <PaidStatusToggle
                                       paid={sub.paid}
                                       date={sub.date}
@@ -1930,35 +1927,41 @@ export function ProjectsManager() {
                                         toggleItemPaid(sub.id);
                                       }}
                                     />
-                                  </TableCell>
-                                  <TableCell className="pl-5">
-                                    <div className="flex flex-col min-w-0">
-                                      <div className="flex items-center gap-2 min-w-0">
-                                        {sub.ignored && <EyeOff className="h-3 w-3 text-muted-foreground shrink-0" />}
-                                        {sub.linkedTransactionId && (
-                                          <span title="Linked to transaction">
-                                            <Link2 className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                                          </span>
-                                        )}
-                                        <ExpenseDescription
-                                          description={sub.description}
-                                          originalDescription={sub.originalDescription}
-                                          paid={sub.paid}
-                                          ignored={sub.ignored}
-                                          className="font-medium"
-                                        />
-                                      </div>
-                                      {(sub.date || (sub.paid && sub.paidDate)) && (
-                                        <span className="text-[11px] text-muted-foreground mt-0.5">
-                                          {sub.date && `Expected: ${formatDisplayDate(sub.date)}`}
-                                          {sub.date && sub.paid && sub.paidDate && ' • '}
-                                          {sub.paid && sub.paidDate && `Paid: ${formatDisplayDate(sub.paidDate)}`}
+                                  </div>
+
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      {sub.ignored && <EyeOff className="h-3 w-3 text-muted-foreground shrink-0" />}
+                                      {sub.linkedTransactionId && (
+                                        <span title="Linked to transaction">
+                                          <Link2 className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                                         </span>
                                       )}
+                                      <ExpenseDescription
+                                        description={sub.description}
+                                        originalDescription={sub.originalDescription}
+                                        paid={sub.paid}
+                                        ignored={sub.ignored}
+                                        className="font-medium text-sm"
+                                      />
                                     </div>
-                                  </TableCell>
+                                    {(sub.date || (sub.paid && sub.paidDate)) && (
+                                      <span className="text-[11px] text-muted-foreground mt-0.5 block tabular-nums">
+                                        {sub.date && `Expected ${formatDisplayDate(sub.date)}`}
+                                        {sub.date && sub.paid && sub.paidDate && ' · '}
+                                        {sub.paid && sub.paidDate && `Paid ${formatDisplayDate(sub.paidDate)}`}
+                                      </span>
+                                    )}
+                                  </div>
+
                                   {projectCategoriesEnabled && (
-                                    <TableCell onClick={(e) => e.stopPropagation()}>
+                                    <div
+                                      className={cn(
+                                        'shrink-0',
+                                        !(sub.category || item.category) && 'sm:opacity-0 sm:group-hover/sub:opacity-100 sm:focus-within:opacity-100 transition-opacity',
+                                      )}
+                                      onClick={(e) => e.stopPropagation()}
+                                    >
                                       <div
                                         className={cn(!sub.category && item.category ? 'opacity-75' : '')}
                                         title={!sub.category && item.category ? `Inherited from "${item.description}" — click to override` : undefined}
@@ -1971,192 +1974,188 @@ export function ProjectsManager() {
                                           disabled={sub.ignored}
                                         />
                                       </div>
-                                    </TableCell>
-                                  )}
-                                  <TableCell className="text-right tabular-nums">
-                                    <div className="flex items-center justify-end gap-2">
-                                      <span
-                                        className={getExpenseAmountClasses({
-                                          paid: sub.paid,
-                                          ignored: sub.ignored,
-                                          colorClass: sub.ignored
-                                            ? 'line-through text-muted-foreground'
-                                            : sub.type === 'revenue'
-                                              ? 'text-emerald-600 dark:text-emerald-400'
-                                              : sub.type === 'investment'
-                                                ? 'text-amber-600 dark:text-amber-400'
-                                                : 'text-red-600 dark:text-red-400',
-                                        })}
-                                      >
-                                        {sub.type === 'revenue' ? '+' : '-'}{formatCurrency(sub.amount, sub.currency)}
-                                      </span>
-                                      <TypeBadge type={sub.type} showIcon={false} className="text-[10px] px-1 h-4" />
                                     </div>
-                                  </TableCell>
-                                  <TableCell className="text-right">
-                                    <Button variant="ghost" size="icon" onClick={() => toggleItemIgnored(sub.id)} title={sub.ignored ? 'Unhide' : 'Hide from calculations'}>
-                                      {sub.ignored ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+                                  )}
+
+                                  <span
+                                    className={cn(
+                                      'shrink-0 tabular-nums text-sm ml-auto',
+                                      getExpenseAmountClasses({
+                                        paid: sub.paid,
+                                        ignored: sub.ignored,
+                                        colorClass: sub.ignored
+                                          ? 'line-through text-muted-foreground'
+                                          : sub.type === 'revenue'
+                                            ? 'text-emerald-700'
+                                            : sub.type === 'investment'
+                                              ? 'text-amber-700'
+                                              : 'text-rose-700',
+                                      }),
+                                    )}
+                                  >
+                                    {sub.type === 'revenue' ? '+' : '-'}{formatCurrency(sub.amount, sub.currency)}
+                                  </span>
+
+                                  <div className="flex items-center gap-0.5 shrink-0 sm:opacity-0 sm:group-hover/sub:opacity-100 sm:focus-within:opacity-100 transition-opacity">
+                                    <Button variant="ghost" size="icon-xs" onClick={() => toggleItemIgnored(sub.id)} title={sub.ignored ? 'Unhide' : 'Hide from calculations'}>
+                                      {sub.ignored ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
                                     </Button>
-                                    <Button variant="ghost" size="icon" onClick={() => openEditItem(sub)} title="Edit">
-                                      <Pencil className="h-4 w-4" />
+                                    <Button variant="ghost" size="icon-xs" onClick={() => openEditItem(sub)} title="Edit">
+                                      <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" onClick={() => { setItemToDelete(sub); setDeleteItemDialogOpen(true); }} title="Delete">
-                                      <Trash2 className="h-4 w-4 text-destructive" />
+                                    <Button variant="ghost" size="icon-xs" onClick={() => { setItemToDelete(sub); setDeleteItemDialogOpen(true); }} title="Delete">
+                                      <Trash2 className="h-3.5 w-3.5 text-destructive" />
                                     </Button>
-                                  </TableCell>
-                                </TableRow>
+                                  </div>
+                                </div>
                               ))}
 
                               {/* Sleek ghost footer row */}
-                              <TableRow
-                                key={`${item.id}-footer`}
-                                className={cn(
-                                  'transition-colors border-b border-border',
-                                  visual.childRowClass,
+                              <div className="flex flex-wrap items-center justify-between gap-3 pl-7 pr-3 py-1.5">
+                                <Button
+                                  variant="ghost"
+                                  size="xs"
+                                  className="text-xs text-muted-foreground hover:text-foreground gap-1.5 -ml-2"
+                                  onClick={() => openAddSubItem(project.id, item.id)}
+                                >
+                                  <Plus className="h-3.5 w-3.5" />
+                                  {isEmergencyEst ? 'Add emergency expense' : 'Add sub-item'}
+                                </Button>
+                                {calc.subItems.length === 0 && calc.nestedRecurringSummaries.length === 0 && (!isEmergencyEst || calc.absorbedOverdrafts.length === 0) && (
+                                  <span className="text-xs text-muted-foreground">
+                                    {isEmergencyEst
+                                      ? 'Overbudgets will appear here automatically'
+                                      : 'Add one or link from Transactions'}
+                                  </span>
                                 )}
-                              >
-                                <TableCell className={cn('w-11 py-1.5 pl-4 pr-1', visual.railClass)} />
-                                <TableCell colSpan={projectCategoriesEnabled ? 4 : 3} className="py-1.5 pl-5">
-                                  <div className="flex items-center justify-between gap-3">
-                                    <Button
-                                      variant="ghost"
-                                      size="sm"
-                                      className="h-7 px-2 -ml-2 text-xs text-muted-foreground hover:text-foreground gap-1.5"
-                                      onClick={() => openAddSubItem(project.id, item.id)}
-                                    >
-                                      <Plus className="h-3.5 w-3.5" />
-                                      {isEmergencyEst ? 'Add emergency expense' : 'Add sub-item'}
-                                    </Button>
-                                    {calc.subItems.length === 0 && calc.nestedRecurringSummaries.length === 0 && (!isEmergencyEst || calc.absorbedOverdrafts.length === 0) && (
-                                      <span className="text-xs text-muted-foreground">
-                                        {isEmergencyEst
-                                          ? 'No expenses or overbudgets yet — add one or overbudgets will appear here automatically'
-                                          : 'No sub-items yet — add one or link from Transactions'}
-                                      </span>
-                                    )}
-                                  </div>
-                                </TableCell>
-                              </TableRow>
-                            </>
+                              </div>
+                            </div>
                           )}
-                        </Fragment>
-                      );
-                    }
+                        </div>
+                      </Fragment>
+                    );
+                  }
 
-                    // Regular standalone item
-                    return (
-                      <TableRow
-                        key={item.id}
+                  // Regular standalone item
+                  return (
+                    <div
+                      key={item.id}
+                      className={cn(
+                        'group/row flex flex-wrap sm:flex-nowrap items-center gap-3 rounded-2xl px-3.5 py-2.5 bg-white/65 hover:bg-white/95 transition-[background-color,opacity] duration-200',
+                        getExpenseRowStatusClasses({
+                          paid: item.paid,
+                          date: item.date,
+                          ignored: item.ignored,
+                          justSettled: settledIds.has(item.id),
+                        }),
+                        item.ignored && 'opacity-45 grayscale-[0.7] bg-black/[0.02]',
+                      )}
+                    >
+                      <div className="shrink-0">
+                        <PaidStatusToggle
+                          paid={item.paid}
+                          date={item.date}
+                          ignored={item.ignored}
+                          disabled={item.ignored}
+                          onToggle={() => {
+                            triggerIfSettling(item.id, item.paid);
+                            toggleItemPaid(item.id);
+                          }}
+                        />
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {item.ignored && <EyeOff className="h-3 w-3 text-muted-foreground shrink-0" />}
+                          <ExpenseDescription
+                            description={item.description}
+                            originalDescription={item.originalDescription}
+                            paid={item.paid}
+                            ignored={item.ignored}
+                            className="font-medium text-sm"
+                          />
+                        </div>
+                        {(item.date || (item.paid && item.paidDate)) && (
+                          <span className="text-[11px] text-muted-foreground mt-0.5 block tabular-nums">
+                            {item.date && `Expected ${formatDisplayDate(item.date)}`}
+                            {item.date && item.paid && item.paidDate && ' · '}
+                            {item.paid && item.paidDate && `Paid ${formatDisplayDate(item.paidDate)}`}
+                          </span>
+                        )}
+                      </div>
+
+                      {projectCategoriesEnabled && (
+                        <div
+                          className={cn(
+                            'shrink-0',
+                            !item.category && 'sm:opacity-0 sm:group-hover/row:opacity-100 sm:focus-within:opacity-100 transition-opacity',
+                          )}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <CategoryCell
+                            category={item.category}
+                            onSelect={(cat) => updateProjectItem({ ...item, category: cat })}
+                            existingCategories={existingCategories}
+                            allowProjectLink={false}
+                            disabled={item.ignored}
+                          />
+                        </div>
+                      )}
+
+                      <span
                         className={cn(
-                          'transition-all',
-                          getExpenseRowStatusClasses({
+                          'shrink-0 tabular-nums text-sm ml-auto',
+                          getExpenseAmountClasses({
                             paid: item.paid,
-                            date: item.date,
                             ignored: item.ignored,
-                            justSettled: settledIds.has(item.id),
+                            colorClass: item.type === 'revenue'
+                              ? 'text-emerald-700'
+                              : item.type === 'investment'
+                                ? 'text-amber-700'
+                                : 'text-rose-700',
                           }),
-                          item.ignored && 'opacity-40 grayscale-[0.8] bg-muted/20',
                         )}
                       >
-                        <TableCell className="w-11 pl-4 pr-1 text-center">
-                          <PaidStatusToggle
-                            paid={item.paid}
-                            date={item.date}
-                            ignored={item.ignored}
-                            disabled={item.ignored}
-                            onToggle={() => {
-                              triggerIfSettling(item.id, item.paid);
-                              toggleItemPaid(item.id);
-                            }}
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-col min-w-0">
-                            <div className="flex items-center gap-2 min-w-0">
-                              {item.ignored && <EyeOff className="h-3 w-3 text-muted-foreground shrink-0" />}
-                              <ExpenseDescription
-                                description={item.description}
-                                originalDescription={item.originalDescription}
-                                paid={item.paid}
-                                ignored={item.ignored}
-                                className="font-medium"
-                              />
-                            </div>
-                            {(item.date || (item.paid && item.paidDate)) && (
-                              <span className="text-[11px] text-muted-foreground mt-0.5">
-                                {item.date && `Expected: ${formatDisplayDate(item.date)}`}
-                                {item.date && item.paid && item.paidDate && ' • '}
-                                {item.paid && item.paidDate && `Paid: ${formatDisplayDate(item.paidDate)}`}
-                              </span>
-                            )}
-                          </div>
-                        </TableCell>
-                        {projectCategoriesEnabled && (
-                          <TableCell onClick={(e) => e.stopPropagation()}>
-                            <CategoryCell
-                              category={item.category}
-                              onSelect={(cat) => updateProjectItem({ ...item, category: cat })}
-                              existingCategories={existingCategories}
-                              allowProjectLink={false}
-                              disabled={item.ignored}
-                            />
-                          </TableCell>
-                        )}
-                        <TableCell className="text-right tabular-nums">
-                          <div className="flex items-center justify-end gap-2">
-                            <span
-                              className={getExpenseAmountClasses({
-                                paid: item.paid,
-                                ignored: item.ignored,
-                                colorClass: item.type === 'revenue'
-                                  ? 'text-emerald-600 dark:text-emerald-400'
-                                  : item.type === 'investment'
-                                    ? 'text-amber-600 dark:text-amber-400'
-                                    : 'text-red-600 dark:text-red-400',
-                              })}
-                            >
-                              {item.type === 'revenue' ? '+' : '-'}{formatCurrency(item.amount, item.currency)}
-                            </span>
-                            <TypeBadge type={item.type} showIcon={false} className="text-[10px] px-1 h-4" />
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <Button variant="ghost" size="icon" onClick={() => toggleItemIgnored(item.id)} title={item.ignored ? "Unhide" : "Hide from calculations"}>
-                            {item.ignored ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
-                          </Button>
-                          <Button variant="ghost" size="icon" onClick={() => openEditItem(item)}>
-                            <Pencil className="h-4 w-4" />
-                          </Button>
-                          <Button variant="ghost" size="icon" onClick={() => { setItemToDelete(item); setDeleteItemDialogOpen(true); }}>
-                            <Trash2 className="h-4 w-4 text-destructive" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                  {emergencyTopLevelItems.length === 0 && topLevelRecurringSummaries.map(summary => (
-                    <ProjectRecurringRow
-                      key={`rt-${summary.rt.id}`}
-                      summary={summary}
-                      isExpanded={expandedRecurring.has(summary.rt.id)}
-                      onToggleExpand={() => toggleExpandRecurring(summary.rt.id)}
-                      projectCategoriesEnabled={projectCategoriesEnabled}
-                      existingCategories={existingCategories}
-                      onUpdateCategory={(rt, cat) => updateRecurringTransaction({ ...rt, category: cat })}
-                      onPayToday={handlePayRecurringToday}
-                      onToggleIgnored={handleToggleRecurringIgnored}
-                      onEdit={openEditRecurring}
-                      onRemove={(rt) => setRecurringToRemove(rt)}
-                      onTogglePaidItemIgnored={toggleItemIgnored}
-                      onEditPaidItem={openEditItem}
-                      onDeletePaidItem={(pi) => { setItemToDelete(pi); setDeleteItemDialogOpen(true); }}
-                    />
-                  ))}
-                </TableBody>
-              </Table>
+                        {item.type === 'revenue' ? '+' : '-'}{formatCurrency(item.amount, item.currency)}
+                      </span>
+
+                      <div className="flex items-center gap-0.5 shrink-0 sm:opacity-0 sm:group-hover/row:opacity-100 sm:focus-within:opacity-100 transition-opacity">
+                        <Button variant="ghost" size="icon-xs" onClick={() => toggleItemIgnored(item.id)} title={item.ignored ? 'Unhide' : 'Hide from calculations'}>
+                          {item.ignored ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                        </Button>
+                        <Button variant="ghost" size="icon-xs" onClick={() => openEditItem(item)} title="Edit">
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button variant="ghost" size="icon-xs" onClick={() => { setItemToDelete(item); setDeleteItemDialogOpen(true); }} title="Delete">
+                          <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
+                {emergencyTopLevelItems.length === 0 && topLevelRecurringSummaries.map(summary => (
+                  <ProjectRecurringRow
+                    key={`rt-${summary.rt.id}`}
+                    summary={summary}
+                    isExpanded={expandedRecurring.has(summary.rt.id)}
+                    onToggleExpand={() => toggleExpandRecurring(summary.rt.id)}
+                    projectCategoriesEnabled={projectCategoriesEnabled}
+                    existingCategories={existingCategories}
+                    onUpdateCategory={(rt, cat) => updateRecurringTransaction({ ...rt, category: cat })}
+                    onPayToday={handlePayRecurringToday}
+                    onToggleIgnored={handleToggleRecurringIgnored}
+                    onEdit={openEditRecurring}
+                    onRemove={(rt) => setRecurringToRemove(rt)}
+                    onTogglePaidItemIgnored={toggleItemIgnored}
+                    onEditPaidItem={openEditItem}
+                    onDeletePaidItem={(pi) => { setItemToDelete(pi); setDeleteItemDialogOpen(true); }}
+                  />
+                ))}
               </div>
             ) : (
-              <p className="text-sm text-muted-foreground text-center py-4">No items in this project yet.</p>
+              <p className="text-sm text-muted-foreground text-center py-6">
+                No items in this {isWishlist ? 'wishlist' : 'project'} yet.
+              </p>
             )}
           </div>
         </AccordionContent>
@@ -2165,39 +2164,50 @@ export function ProjectsManager() {
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-10">
       {/* Page Header + Active Projects */}
-      <section className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight">Projects</h1>
-            <p className="text-sm text-muted-foreground">Manage projects, budgets, and wishlists</p>
+      <section className="space-y-5">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-1">
+            <h1 className="text-3xl font-bold tracking-tight text-foreground">Projects</h1>
+            <p className="text-sm text-muted-foreground">
+              Planned budgets, multi-item estimates, and wishlists
+            </p>
           </div>
           <div className="flex items-center gap-2">
             <Button
-              variant="outline"
+              variant="secondary"
               size="sm"
               onClick={() => setQuickCalcOpen(true)}
               title="Open ephemeral quick calculation & comparison scratchpad"
             >
-              <Calculator className="h-4 w-4 mr-1.5" />
+              <Calculator className="h-4 w-4" />
               <span>Quick Calc</span>
               {quickCalcHasContent && (
                 <span
-                  className="ml-1.5 h-1.5 w-1.5 rounded-full bg-primary"
+                  className="ml-0.5 h-1.5 w-1.5 rounded-full bg-sky-600"
                   aria-label="Active scratchpad in memory"
                 />
               )}
             </Button>
             <Button size="sm" onClick={openAddProject}>
-              <Plus className="h-4 w-4 mr-1.5" /> Add Project
+              <Plus className="h-4 w-4" /> Add Project
             </Button>
           </div>
         </div>
 
         {activeProjects.length === 0 ? (
-          <div className="rounded-xl border border-dashed bg-card/50 py-10 text-center text-sm text-muted-foreground">
-            No active projects yet. Click &ldquo;Add Project&rdquo; to create one.
+          <div className="rounded-3xl bg-card px-6 py-12 text-center flex flex-col items-center gap-3">
+            <EmptyProjectsArt className="h-24 w-auto" />
+            <div className="space-y-1">
+              <p className="text-sm font-semibold text-foreground">No active projects yet</p>
+              <p className="text-xs text-muted-foreground max-w-sm">
+                Create a project to group planned expenses, set estimate budgets, and track what is paid vs. remaining.
+              </p>
+            </div>
+            <Button size="sm" className="mt-1" onClick={openAddProject}>
+              <Plus className="h-4 w-4" /> Add Project
+            </Button>
           </div>
         ) : (
           <Accordion type="multiple" className="w-full">
@@ -2207,26 +2217,30 @@ export function ProjectsManager() {
       </section>
 
       {/* Wishlists */}
-      <section className="space-y-3">
+      <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-base font-semibold tracking-tight flex items-center gap-2">
-            <Gift className="h-4 w-4 text-muted-foreground" />
-            <span>Wishlists</span>
-          </h2>
+          <div className="flex items-center gap-2.5">
+            <h2 className="text-xl font-semibold tracking-tight text-foreground">Wishlists</h2>
+            {wishlistProjects.length > 0 && (
+              <span className="inline-flex items-center rounded-full bg-violet-100/80 text-violet-800 px-2.5 py-0.5 text-xs font-medium tabular-nums">
+                {wishlistProjects.length}
+              </span>
+            )}
+          </div>
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={handleSyncTodoist} disabled={isSyncingTodoist}>
-              {isSyncingTodoist ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> : <Download className="h-4 w-4 mr-1.5" />}
+            <Button variant="secondary" size="sm" onClick={handleSyncTodoist} disabled={isSyncingTodoist}>
+              {isSyncingTodoist ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
               Sync Todoist
             </Button>
-            <Button size="sm" variant="outline" onClick={openAddWishlist}>
-              <Plus className="h-4 w-4 mr-1.5" /> Add Wishlist
+            <Button size="sm" variant="secondary" onClick={openAddWishlist}>
+              <Plus className="h-4 w-4" /> Add Wishlist
             </Button>
           </div>
         </div>
 
         {wishlistProjects.length === 0 ? (
-          <div className="rounded-xl border border-dashed bg-card/50 py-8 text-center text-sm text-muted-foreground">
-            No wishlists yet.
+          <div className="rounded-3xl bg-violet-50/55 px-6 py-10 text-center text-sm text-foreground/70">
+            No wishlists yet. Add one or sync from Todoist.
           </div>
         ) : (
           <Accordion type="multiple" className="w-full">
@@ -2237,11 +2251,12 @@ export function ProjectsManager() {
 
       {/* Archived Projects */}
       {archivedProjects.length > 0 && (
-        <section className="space-y-3 opacity-75 hover:opacity-100 transition-opacity duration-200">
-          <div className="flex items-center gap-2 text-muted-foreground">
-            <Archive className="h-4 w-4" />
-            <h2 className="text-base font-semibold tracking-tight">Archived Projects</h2>
-            <Badge variant="secondary" className="text-xs font-normal tabular-nums">{archivedProjects.length}</Badge>
+        <section className="space-y-4 opacity-80 hover:opacity-100 transition-opacity duration-200">
+          <div className="flex items-center gap-2.5">
+            <h2 className="text-xl font-semibold tracking-tight text-muted-foreground">Archived Projects</h2>
+            <span className="inline-flex items-center rounded-full bg-card px-2.5 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
+              {archivedProjects.length}
+            </span>
           </div>
           <Accordion type="multiple" className="w-full">
             {archivedProjects.map(renderProject)}
@@ -2479,7 +2494,7 @@ export function ProjectsManager() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              {itemDialogMode === 'recurring' && <Repeat className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />}
+              {itemDialogMode === 'recurring' && <Repeat className="h-4 w-4 text-violet-700" />}
               <span>
                 {editingRecurring
                   ? 'Edit Recurring Expense'
@@ -2534,8 +2549,8 @@ export function ProjectsManager() {
                 )}
 
                 {itemForm.parentEstimateId && (
-                  <div className="p-2 rounded bg-primary/10 text-xs font-medium text-primary flex items-center gap-1.5">
-                    <Tag className="h-3.5 w-3.5" />
+                  <div className="px-3 py-2 rounded-2xl bg-sky-50 text-xs font-medium text-sky-900 flex items-center gap-1.5">
+                    <Tag className="h-3.5 w-3.5 text-sky-700 shrink-0" />
                     <span>
                       Adding under estimate: <strong>{projectItems.find(i => i.id === itemForm.parentEstimateId)?.description}</strong>
                     </span>
@@ -2643,8 +2658,8 @@ export function ProjectsManager() {
                 )}
 
                 {recurringForm.estimateBudgetId && (
-                  <div className="p-2 rounded bg-primary/10 text-xs font-medium text-primary flex items-center gap-1.5">
-                    <Tag className="h-3.5 w-3.5" />
+                  <div className="px-3 py-2 rounded-2xl bg-sky-50 text-xs font-medium text-sky-900 flex items-center gap-1.5">
+                    <Tag className="h-3.5 w-3.5 text-sky-700 shrink-0" />
                     <span>
                       Linked under estimate: <strong>{projectItems.find(i => i.id === recurringForm.estimateBudgetId)?.description}</strong>
                     </span>
@@ -2790,7 +2805,7 @@ export function ProjectsManager() {
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <ShieldAlert className="h-5 w-5 text-red-600 dark:text-red-400" />
+              <ShieldAlert className="h-5 w-5 text-rose-700" />
               Emergency Buffer Percentage
             </DialogTitle>
           </DialogHeader>
@@ -2835,12 +2850,12 @@ export function ProjectsManager() {
                   />
                 </div>
                 {previewPct > 0 && (
-                  <div className="rounded-lg bg-muted/50 px-3 py-2 text-xs space-y-1">
+                  <div className="rounded-2xl bg-card px-3.5 py-2.5 text-xs space-y-1 tabular-nums">
                     <div className="flex items-center justify-between">
                       <span className="text-muted-foreground">Total display</span>
                       <span className="font-semibold">
                         {formatCurrency(dialogStats.total, baseCurrency)}
-                        <span className="text-red-600 dark:text-red-400">
+                        <span className="text-rose-700">
                           {' '}+ {formatCurrency(previewEmergency, baseCurrency)}
                         </span>
                       </span>

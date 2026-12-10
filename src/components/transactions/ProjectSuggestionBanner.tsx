@@ -34,15 +34,15 @@ export function ProjectSuggestionBanner({
     <div
       className={
         isEmergencyFallback
-          ? 'mt-1 inline-flex flex-wrap items-center gap-1.5 rounded-md border border-red-200 bg-red-50/90 px-2 py-0.5 text-[11px] text-red-900 dark:border-red-800 dark:bg-red-950/50 dark:text-red-200'
-          : 'mt-1 inline-flex flex-wrap items-center gap-1.5 rounded-md border border-teal-200 bg-teal-50/90 px-2 py-0.5 text-[11px] text-teal-900 dark:border-teal-800 dark:bg-teal-950/50 dark:text-teal-200'
+          ? 'mt-1 inline-flex flex-wrap items-center gap-1.5 rounded-xl bg-rose-50/95 px-2.5 py-1 text-xs text-rose-900'
+          : 'mt-1 inline-flex flex-wrap items-center gap-1.5 rounded-xl bg-teal-50/95 px-2.5 py-1 text-xs text-teal-900'
       }
       onClick={(e) => e.stopPropagation()}
     >
       {isEmergencyFallback ? (
-        <ShieldAlert className="h-3 w-3 shrink-0 text-red-600 dark:text-red-400" />
+        <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-rose-700" />
       ) : (
-        <FolderOpen className="h-3 w-3 shrink-0 text-teal-600 dark:text-teal-400" />
+        <FolderOpen className="h-3.5 w-3.5 shrink-0 text-teal-700" />
       )}
 
       {recommendedEstimate ? (
@@ -65,8 +65,8 @@ export function ProjectSuggestionBanner({
             onClick={() => onApply(project.id, recommendedEstimate.id)}
             className={
               isEmergencyFallback
-                ? 'rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-medium text-white hover:bg-red-700 dark:bg-red-500 dark:hover:bg-red-400 transition-colors cursor-pointer'
-                : 'rounded bg-teal-600 px-1.5 py-0.5 text-[10px] font-medium text-white hover:bg-teal-700 dark:bg-teal-500 dark:hover:bg-teal-400 transition-colors cursor-pointer'
+                ? 'rounded-full bg-rose-700 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-rose-800 transition-colors cursor-pointer'
+                : 'rounded-full bg-teal-700 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-teal-800 transition-colors cursor-pointer'
             }
           >
             Assign to {recommendedEstimate.description}
@@ -76,8 +76,8 @@ export function ProjectSuggestionBanner({
             onClick={() => onApply(project.id, undefined)}
             className={
               isEmergencyFallback
-                ? 'rounded border border-red-300 bg-white/80 px-1.5 py-0.5 text-[10px] font-medium text-red-800 hover:bg-red-100 dark:border-red-700 dark:bg-red-900/50 dark:text-red-200 dark:hover:bg-red-900 transition-colors cursor-pointer'
-                : 'rounded border border-teal-300 bg-white/80 px-1.5 py-0.5 text-[10px] font-medium text-teal-800 hover:bg-teal-100 dark:border-teal-700 dark:bg-teal-900/50 dark:text-teal-200 dark:hover:bg-teal-900 transition-colors cursor-pointer'
+                ? 'rounded-full bg-white/85 px-2.5 py-0.5 text-[11px] font-medium text-rose-800 hover:bg-white transition-colors cursor-pointer'
+                : 'rounded-full bg-white/85 px-2.5 py-0.5 text-[11px] font-medium text-teal-800 hover:bg-white transition-colors cursor-pointer'
             }
           >
             Project only
@@ -88,9 +88,9 @@ export function ProjectSuggestionBanner({
               type="button"
               onClick={() => onApply(project.id, est.id)}
               title={`Assign to "${project.name} > ${est.description}"`}
-              className="inline-flex items-center gap-0.5 rounded border border-red-200 bg-white/80 px-1.5 py-0.5 text-[10px] font-medium text-red-800 hover:bg-red-100 dark:border-red-800 dark:bg-red-950/60 dark:text-red-200 dark:hover:bg-red-900 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-full bg-white/85 px-2 py-0.5 text-[11px] font-medium text-rose-800 hover:bg-white transition-colors cursor-pointer"
             >
-              <Tag className="h-2.5 w-2.5 opacity-70" />
+              <Tag className="h-3 w-3 opacity-70" />
               {est.description}
             </button>
           ))}
@@ -107,7 +107,7 @@ export function ProjectSuggestionBanner({
           <button
             type="button"
             onClick={() => onApply(project.id, undefined)}
-            className="rounded bg-teal-600 px-1.5 py-0.5 text-[10px] font-medium text-white hover:bg-teal-700 dark:bg-teal-500 dark:hover:bg-teal-400 transition-colors cursor-pointer"
+            className="rounded-full bg-teal-700 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-teal-800 transition-colors cursor-pointer"
           >
             Assign
           </button>
@@ -117,9 +117,9 @@ export function ProjectSuggestionBanner({
               type="button"
               onClick={() => onApply(project.id, est.id)}
               title={`Assign to "${project.name} > ${est.description}"`}
-              className="inline-flex items-center gap-0.5 rounded border border-teal-300 bg-white/80 px-1.5 py-0.5 text-[10px] font-medium text-teal-800 hover:bg-teal-100 dark:border-teal-700 dark:bg-teal-900/50 dark:text-teal-200 dark:hover:bg-teal-900 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-full bg-white/85 px-2 py-0.5 text-[11px] font-medium text-teal-800 hover:bg-white transition-colors cursor-pointer"
             >
-              <Tag className="h-2.5 w-2.5 opacity-70" />
+              <Tag className="h-3 w-3 opacity-70" />
               {est.description}
             </button>
           ))}
@@ -133,11 +133,11 @@ export function ProjectSuggestionBanner({
         aria-label="Dismiss project suggestion"
         className={
           isEmergencyFallback
-            ? 'rounded p-0.5 text-red-600 hover:bg-red-200/70 dark:text-red-300 dark:hover:bg-red-800/70 transition-colors cursor-pointer'
-            : 'rounded p-0.5 text-teal-600 hover:bg-teal-200/70 dark:text-teal-300 dark:hover:bg-teal-800/70 transition-colors cursor-pointer'
+            ? 'rounded-full p-0.5 text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer'
+            : 'rounded-full p-0.5 text-teal-700 hover:bg-teal-100 transition-colors cursor-pointer'
         }
       >
-        <X className="h-3 w-3" />
+        <X className="h-3.5 w-3.5" />
       </button>
     </div>
   );

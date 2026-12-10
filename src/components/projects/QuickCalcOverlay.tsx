@@ -900,7 +900,7 @@ export function QuickCalcOverlay({
                     <Bookmark className="h-3.5 w-3.5 mr-1 text-muted-foreground" />
                     <span>Saved</span>
                     {totalSavedCount > 0 && (
-                      <span className="ml-1.5 inline-flex items-center justify-center rounded-full bg-secondary px-1.5 text-[10px] font-mono tabular-nums text-foreground">
+                      <span className="ml-1.5 inline-flex items-center justify-center rounded-full bg-secondary px-1.5 text-[11px] font-mono tabular-nums text-foreground">
                         {totalSavedCount}
                       </span>
                     )}
@@ -923,7 +923,7 @@ export function QuickCalcOverlay({
                     <>
                       {savedLibrary.computations.length > 0 && (
                         <div className="space-y-1">
-                          <div className="px-2 pt-0.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                          <div className="px-2 pt-0.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                             Computations
                           </div>
                           <div className="space-y-0.5">
@@ -980,9 +980,9 @@ export function QuickCalcOverlay({
 
                       {savedLibrary.flows.length > 0 && (
                         <div className="space-y-1">
-                          <div className="px-2 pt-0.5 flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                          <div className="px-2 pt-0.5 flex items-center justify-between text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                             <span>Flows</span>
-                            <span className="normal-case font-normal tracking-normal text-[10px]">
+                            <span className="normal-case font-normal tracking-normal text-[11px]">
                               {isBlankState ? 'Click to load' : 'Click to add'}
                             </span>
                           </div>

@@ -90,9 +90,9 @@ export function BulkActionBar({
 
   return (
     <>
-      <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 animate-in fade-in slide-in-from-bottom-5 duration-200">
-        <div className="flex items-center gap-2 px-3.5 py-2 bg-card/95 dark:bg-card/90 backdrop-blur-md border border-border shadow-2xl rounded-2xl ring-1 ring-black/5 dark:ring-white/10">
-          <Badge variant="secondary" className="font-semibold text-xs px-2.5 py-1 shrink-0 select-none">
+      <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 animate-in fade-in slide-in-from-bottom-5 duration-200 max-w-[calc(100vw-2rem)]">
+        <div className="flex flex-wrap items-center justify-center gap-1.5 px-3 py-2 bg-white/95 backdrop-blur-md border border-border/70 shadow-[0_16px_40px_-12px_rgba(22,24,29,0.2)] rounded-full">
+          <Badge className="font-semibold text-xs px-3 py-1 shrink-0 select-none tabular-nums">
             {selectedCount} selected
           </Badge>
 
@@ -289,7 +289,7 @@ export function BulkActionBar({
                           <Landmark className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                           <span className="truncate">{acc.name}</span>
                         </div>
-                        <span className="text-[10px] text-muted-foreground shrink-0">({acc.currency})</span>
+                        <span className="font-mono text-[11px] text-muted-foreground shrink-0">{acc.currency}</span>
                       </button>
                     ))}
 
@@ -314,7 +314,7 @@ export function BulkActionBar({
             onClick={() => onApplyPaid(true)}
             title="Mark selected as paid"
           >
-            <CheckCircle2 className="h-3.5 w-3.5 text-green-600 dark:text-green-500" />
+            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
             <span>Mark Paid</span>
           </Button>
 

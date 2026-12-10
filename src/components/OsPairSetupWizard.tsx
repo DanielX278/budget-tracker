@@ -93,14 +93,14 @@ export function OsPairSetupWizard({
   const iosTodoistJson = buildIosShortcutPayloadTemplate(todoistInboxId);
 
   return (
-    <div className="rounded-xl border bg-card p-4 space-y-4">
+    <div className="rounded-3xl bg-card p-5 space-y-4">
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold text-sm flex items-center gap-1.5">
             <Smartphone className="h-4 w-4 text-primary" />
             2-Minute Automatic Capture Setup (By Device Pair)
           </h3>
-          <Badge variant="outline" className="text-[10px]">
+          <Badge variant="secondary" className="text-[11px] bg-white/85 border-0">
             Zero Server · $0 Forever
           </Badge>
         </div>

@@ -115,7 +115,7 @@ export function PhonePairingCard({
   };
 
   return (
-    <div className="rounded-xl border bg-card p-4 space-y-4">
+    <div className="rounded-3xl bg-card p-5 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="space-y-0.5">
           <div className="flex items-center gap-2 flex-wrap">
@@ -123,7 +123,7 @@ export function PhonePairingCard({
               <Smartphone className="h-4 w-4 text-primary" />
               Pair Your Phone (Zero Accounts)
             </h3>
-            <Badge variant="secondary" className="text-[10px] font-medium">
+            <Badge variant="secondary" className="text-[11px] font-medium bg-white/85 border-0">
               Recommended
             </Badge>
           </div>
@@ -133,13 +133,13 @@ export function PhonePairingCard({
         </div>
 
         <Badge
-          variant="outline"
-          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium shrink-0 ${
+          variant="secondary"
+          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium shrink-0 border-0 ${
             connectedPhones > 0
-              ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30'
+              ? 'bg-emerald-100/90 text-emerald-800'
               : connectionState === 'listening'
-                ? 'bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-500/30'
-                : 'bg-muted text-muted-foreground border-border'
+                ? 'bg-sky-100/90 text-sky-800'
+                : 'bg-white/80 text-muted-foreground'
           }`}
         >
           {connectedPhones > 0 ? (
@@ -163,7 +163,7 @@ export function PhonePairingCard({
 
       <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4">
         {/* QR Code Box */}
-        <div className="rounded-xl border bg-white p-2.5 shadow-xs shrink-0">
+        <div className="rounded-2xl bg-white p-3 shadow-xs shrink-0">
           {qrSvg ? (
             <div
               className="leading-none"
@@ -210,15 +210,15 @@ export function PhonePairingCard({
 
       {/* Smart Localhost Companion URL Helper */}
       {runningOnLocalhost && (
-        <div className="rounded-lg border bg-muted/40 p-3 space-y-2 text-xs">
+        <div className="rounded-2xl bg-white/75 p-3.5 space-y-2 text-xs">
           <div className="flex items-start gap-2">
             <AlertCircle
               className={`h-4 w-4 shrink-0 mt-0.5 ${
                 pairingPointsToLocalhost
-                  ? 'text-amber-500'
+                  ? 'text-amber-700'
                   : pairingPointsToLanHttp
-                    ? 'text-sky-500'
-                    : 'text-emerald-500'
+                    ? 'text-sky-700'
+                    : 'text-emerald-700'
               }`}
             />
             <div className="space-y-1 flex-1 min-w-0">

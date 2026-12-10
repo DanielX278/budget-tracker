@@ -1,7 +1,6 @@
 import { useState, useMemo } from 'react';
-import { X, Check, Landmark } from 'lucide-react';
+import { X, Check, Landmark, ArrowLeftRight, TrendingUp } from 'lucide-react';
 import type { Account, TransactionType } from '@/lib/types';
-import { TypeBadge } from '@/components/ui/TypeBadge';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { identifyAccountForTransaction } from '@/lib/account-matcher';
@@ -37,7 +36,6 @@ export function TypeAccountCell({
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
 
-  // Always run hooks unconditionally at top level
   const accountById = useMemo(() => new Map(accounts.map(a => [a.id, a])), [accounts]);
 
   const identifiedAccount = useMemo(() => {
@@ -51,20 +49,47 @@ export function TypeAccountCell({
     return accounts.filter(a => a.name.toLowerCase().includes(q) || a.currency.toLowerCase().includes(q));
   }, [accounts, search]);
 
-  // 1. Investments show optional From/To route when linked to accounts, or 'Investment' when external
   if (type === 'investment') {
     const label = formatInvestmentAccounts({ accountId, toAccountId }, accountById);
-    return <TypeBadge type="investment" label={label} className={className} />;
+    return (
+      <span
+        className={cn(
+          'inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800 max-w-[160px]',
+          className,
+        )}
+        title={label}
+      >
+        <TrendingUp className="h-3 w-3 shrink-0 text-amber-700" />
+        <span className="truncate">{label}</span>
+      </span>
+    );
   }
 
-  // 2. Transfers show From -> To with effective cashflow color (red/green for cross-visibility, grey for neutral)
   if (type === 'transfer') {
     const eff = getEffectiveCashflowType({ type, accountId, toAccountId }, accountById);
     const label = formatTransferAccounts({ accountId, toAccountId }, accountById);
-    return <TypeBadge type={eff ?? 'transfer'} label={label} className={className} />;
+    const toneClass =
+      eff === 'revenue'
+        ? 'bg-emerald-50 text-emerald-800'
+        : eff === 'expense'
+          ? 'bg-rose-50 text-rose-800'
+          : 'bg-white/80 text-muted-foreground';
+    return (
+      <span
+        className={cn(
+          'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium max-w-[160px]',
+          toneClass,
+          className,
+        )}
+        title={label}
+      >
+        <ArrowLeftRight className="h-3 w-3 shrink-0 opacity-75" />
+        <span className="truncate">{label}</span>
+      </span>
+    );
   }
 
-  const label = identifiedAccount ? identifiedAccount.name : undefined;
+  const label = identifiedAccount?.name;
 
   const handleSelect = (acc: Account) => {
     if (onSelectAccount) {
@@ -85,8 +110,29 @@ export function TypeAccountCell({
     setSearch('');
   };
 
+  const quietLabel = (
+    <span
+      className={cn(
+        'inline-flex items-center gap-1.5 rounded-full text-xs transition-colors max-w-[140px]',
+        label
+          ? 'text-muted-foreground hover:text-foreground px-2 py-0.5 hover:bg-white/90'
+          : 'text-muted-foreground/75 hover:text-foreground px-2 py-0.5 hover:bg-white/90',
+        className,
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          'h-1.5 w-1.5 rounded-full shrink-0',
+          type === 'revenue' ? 'bg-emerald-600' : 'bg-foreground/30',
+        )}
+      />
+      <span className="truncate">{label ?? (type === 'revenue' ? 'Income' : 'Account')}</span>
+    </span>
+  );
+
   if (disabled || !onSelectAccount) {
-    return <TypeBadge type={type} label={label} className={className} />;
+    return quietLabel;
   }
 
   return (
@@ -100,28 +146,24 @@ export function TypeAccountCell({
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="inline-flex items-center rounded cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          title={identifiedAccount ? 'Account: ' + identifiedAccount.name + ' (Click to change)' : 'Click to assign account'}
+          className="inline-flex items-center rounded-full cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          title={identifiedAccount ? `Account: ${identifiedAccount.name} (click to change)` : 'Click to assign account'}
         >
-          <TypeBadge
-            type={type}
-            label={label}
-            className={cn('cursor-pointer hover:opacity-85 transition-opacity', className)}
-          />
+          {quietLabel}
         </button>
       </PopoverTrigger>
-      <PopoverContent className="w-56 p-2" align="start">
+      <PopoverContent className="w-56 p-2" align="end">
         <div className="space-y-2">
-          <div className="flex items-center justify-between px-1 py-0.5">
+          <div className="flex items-center justify-between px-1.5 py-0.5">
             <span className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
               <Landmark className="h-3.5 w-3.5" />
               Assign Account
             </span>
-            <span className="text-[10px] text-muted-foreground uppercase">{type}</span>
+            <span className="text-[11px] text-muted-foreground capitalize">{type}</span>
           </div>
 
           {isMultiSelected && !!selectedCount && selectedCount > 1 && (
-            <div className="px-2 py-1 bg-primary/10 rounded text-[11px] font-medium text-primary">
+            <div className="px-2 py-1 bg-sky-50 rounded-lg text-[11px] font-medium text-sky-800">
               Applying to {selectedCount} selected items
             </div>
           )}
@@ -140,7 +182,7 @@ export function TypeAccountCell({
             <button
               type="button"
               onClick={handleRemove}
-              className="w-full flex items-center gap-2 px-2 py-1.5 text-xs text-destructive hover:bg-destructive/10 rounded cursor-pointer transition-colors font-medium text-left"
+              className="w-full flex items-center gap-2 px-2 py-1.5 text-xs text-rose-700 hover:bg-rose-50 rounded-lg cursor-pointer transition-colors font-medium text-left"
             >
               <X className="h-3.5 w-3.5" />
               Remove account link
@@ -155,18 +197,19 @@ export function TypeAccountCell({
                   key={acc.id}
                   type="button"
                   onClick={() => handleSelect(acc)}
-                  className={'w-full flex items-center justify-between px-2 py-1.5 text-xs rounded cursor-pointer transition-colors text-left ' + (
+                  className={cn(
+                    'w-full flex items-center justify-between px-2 py-1.5 text-xs rounded-lg cursor-pointer transition-colors text-left',
                     isSelected
                       ? 'bg-accent font-medium text-accent-foreground'
-                      : 'hover:bg-muted text-foreground'
+                      : 'hover:bg-muted text-foreground',
                   )}
                 >
                   <div className="flex items-center gap-1.5 truncate">
                     <Landmark className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                     <span className="truncate">{acc.name}</span>
-                    <span className="text-[10px] text-muted-foreground/80 shrink-0">({acc.currency})</span>
+                    <span className="font-mono text-[11px] text-muted-foreground shrink-0">{acc.currency}</span>
                   </div>
-                  {isSelected && <Check className="h-3.5 w-3.5 text-primary shrink-0 ml-1" />}
+                  {isSelected && <Check className="h-3.5 w-3.5 text-foreground shrink-0 ml-1" />}
                 </button>
               );
             })}

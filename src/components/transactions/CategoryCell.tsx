@@ -2,7 +2,6 @@ import { CategoryIcon } from '@/components/ui/CategoryIcon';
 import { useState, useMemo } from 'react';
 import { Plus, X, Check, Settings2, FolderOpen, ArrowLeft, ChevronRight, ChevronDown } from 'lucide-react';
 import type { Project } from '@/lib/types';
-import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useData } from '@/contexts/DataContext';
@@ -148,16 +147,16 @@ export function CategoryCell({
 
   if (disabled) {
     return category ? (
-      <Badge
-        variant="outline"
-        className="opacity-70 font-normal text-xs inline-flex items-center gap-1.5 py-0.5 px-2 bg-transparent"
+      <span
+        className="opacity-70 font-medium text-xs inline-flex items-center gap-1.5 py-0.5 px-2.5 rounded-full"
         style={{
-          borderColor: badgeStyles.borderColor,
+          backgroundColor: `${meta.color}16`,
+          color: badgeStyles.iconColor,
         }}
       >
         <CategoryIcon icon={meta.icon} className="h-3 w-3 shrink-0" style={{ color: badgeStyles.iconColor }} />
-        <span style={{ color: badgeStyles.iconColor }}>{category}</span>
-      </Badge>
+        <span>{category}</span>
+      </span>
     ) : (
       <span className="text-xs text-muted-foreground/40">—</span>
     );
@@ -180,15 +179,15 @@ export function CategoryCell({
           {triggerVariant === 'field' ? (
             <button
               type="button"
-              className="flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer dark:bg-input/30"
+              className="flex h-10 w-full items-center justify-between gap-2 rounded-xl border border-transparent bg-muted/85 px-3.5 py-2 text-sm transition-colors hover:bg-accent/70 focus-visible:outline-none focus-visible:border-border focus-visible:bg-white focus-visible:ring-[3px] focus-visible:ring-ring/25 cursor-pointer"
               title="Click to assign or edit category"
             >
               {category ? (
-                <Badge
-                  variant="outline"
-                  className="bg-transparent inline-flex items-center gap-1.5 py-0.5 px-2 font-normal text-xs max-w-[calc(100%-1.5rem)]"
+                <span
+                  className="inline-flex items-center gap-1.5 py-0.5 px-2.5 rounded-full font-medium text-xs max-w-[calc(100%-1.5rem)]"
                   style={{
-                    borderColor: badgeStyles.borderColor,
+                    backgroundColor: `${meta.color}18`,
+                    color: badgeStyles.iconColor,
                   }}
                 >
                   <CategoryIcon
@@ -196,8 +195,8 @@ export function CategoryCell({
                     className="h-3 w-3 shrink-0"
                     style={{ color: badgeStyles.iconColor }}
                   />
-                  <span className="truncate" style={{ color: badgeStyles.iconColor }}>{category}</span>
-                </Badge>
+                  <span className="truncate">{category}</span>
+                </span>
               ) : (
                 <span className="text-muted-foreground truncate">{placeholder}</span>
               )}
@@ -206,29 +205,29 @@ export function CategoryCell({
           ) : (
             <button
               type="button"
-              className="inline-flex items-center rounded cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring text-left"
+              className="inline-flex items-center rounded-full cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring text-left"
               title="Click to assign or edit category"
             >
               {category ? (
-                <Badge
-                  variant="outline"
+                <span
                   className={cn(
-                    "cursor-pointer bg-transparent hover:bg-muted/40 transition-all inline-flex items-center gap-1.5 py-0.5 px-2 font-normal text-xs group"
+                    "cursor-pointer hover:brightness-95 transition-all inline-flex items-center gap-1.5 py-0.5 px-2.5 rounded-full font-medium text-xs group/cat"
                   )}
                   style={{
-                    borderColor: badgeStyles.borderColor,
+                    backgroundColor: `${meta.color}18`,
+                    color: badgeStyles.iconColor,
                   }}
                 >
                   <CategoryIcon
                     icon={meta.icon}
-                    className="h-3 w-3 shrink-0 group-hover:scale-110 transition-transform"
+                    className="h-3 w-3 shrink-0"
                     style={{ color: badgeStyles.iconColor }}
                   />
-                  <span style={{ color: badgeStyles.iconColor }}>{category}</span>
-                </Badge>
+                  <span className="truncate max-w-[120px]">{category}</span>
+                </span>
               ) : (
-                <span className="text-xs text-muted-foreground/60 hover:text-foreground hover:bg-muted/50 rounded px-1.5 py-0.5 border border-dashed border-border/60 hover:border-border transition-colors inline-flex items-center gap-1 select-none">
-                  <Plus className="h-3 w-3 opacity-60" /> Category
+                <span className="text-xs text-muted-foreground hover:text-foreground hover:bg-white/90 rounded-full px-2 py-0.5 transition-colors inline-flex items-center gap-1 select-none">
+                  <Plus className="h-3 w-3 opacity-70" /> Category
                 </span>
               )}
             </button>

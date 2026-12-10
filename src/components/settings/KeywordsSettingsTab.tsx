@@ -171,8 +171,8 @@ export function KeywordsSettingsTab({
                   className={cn(
                     'inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-sm font-medium transition-colors cursor-pointer',
                     selected
-                      ? 'bg-amber-600 text-white dark:bg-amber-500 dark:text-amber-950 shadow-2xs'
-                      : 'bg-muted/60 text-foreground/80 hover:bg-muted hover:text-foreground',
+                      ? 'bg-amber-700 text-white shadow-2xs'
+                      : 'bg-muted/70 text-foreground/80 hover:bg-muted hover:text-foreground',
                   )}
                 >
                   <CategoryIcon

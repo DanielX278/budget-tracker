@@ -342,143 +342,69 @@ function DesktopAppContent() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-background">
-      {/* Header */}
-      <header className="sticky top-0 z-50 w-full border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-        <div className="container mx-auto px-4 flex h-14 items-center justify-between">
-          {/* Left side: Title or CashSummary */}
-          <div className="flex items-center">
+    <div className="min-h-screen flex flex-col bg-background text-foreground">
+      {/* Airy Translucent Top Chrome: Spacious 2-zone layout (Brand / CashSummary left, Pill Nav right) */}
+      <header className="sticky top-0 z-50 w-full bg-background/88 backdrop-blur-md">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex h-16 items-center justify-between gap-4">
+          {/* Left zone: Brand or spacious CashSummary capsule */}
+          <div className="flex items-center min-w-0">
             {currentView === 'dashboard' || currentView === 'guide' ? (
-              <h1 className="text-lg font-semibold tracking-tight">Budget Tracker</h1>
+              <button
+                type="button"
+                onClick={() => setCurrentView('dashboard')}
+                className="inline-flex items-center gap-2.5 rounded-full py-1 pr-2 text-left transition-opacity hover:opacity-80 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span
+                  aria-hidden="true"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-foreground text-background shrink-0"
+                >
+                  <Wallet className="h-3.5 w-3.5" />
+                </span>
+                <span className="text-[15px] font-semibold tracking-[-0.02em] text-foreground whitespace-nowrap">
+                  Budget Tracker
+                </span>
+              </button>
             ) : (
               <CashSummary />
             )}
           </div>
 
-          {/* Right side: Navigation */}
-          <nav className="flex items-center gap-1">
+          {/* Right zone: Apple-HIG Floating Pill Navigation Capsule */}
+          <nav
+            aria-label="Primary navigation"
+            className="inline-flex items-center gap-0.5 rounded-full bg-muted p-1 shrink-0"
+          >
             {NAV_ITEMS.map(item => {
               const active = currentView === item.id;
               return (
-                <Button
+                <button
                   key={item.id}
-                  variant={active ? 'secondary' : 'ghost'}
-                  size="sm"
+                  type="button"
                   onClick={() => setCurrentView(item.id)}
-                  className={
-                    active
-                      ? 'gap-1.5 hidden sm:flex font-medium text-foreground'
-                      : 'gap-1.5 hidden sm:flex text-muted-foreground hover:text-foreground'
-                  }
-                >
-                  {item.icon}
-                  <span>{item.label}</span>
-                </Button>
-              );
-            })}
-            {/* Mobile View Icons Only */}
-            {NAV_ITEMS.map(item => {
-              const active = currentView === item.id;
-              return (
-                <Button
-                  key={`mobile-${item.id}`}
-                  variant={active ? 'secondary' : 'ghost'}
-                  size="icon"
-                  onClick={() => setCurrentView(item.id)}
-                  className={
-                    active
-                      ? 'sm:hidden text-foreground'
-                      : 'sm:hidden text-muted-foreground hover:text-foreground'
-                  }
+                  aria-current={active ? 'page' : undefined}
                   title={item.label}
                   aria-label={item.label}
+                  className={
+                    active
+                      ? 'inline-flex items-center justify-center gap-1.5 rounded-full bg-white px-2.5 sm:px-3.5 py-1.5 text-[13px] font-semibold text-foreground shadow-[0_1px_3px_rgba(22,24,29,0.08)] transition-[color,background-color,box-shadow] duration-150 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring'
+                      : 'inline-flex items-center justify-center gap-1.5 rounded-full px-2.5 sm:px-3.5 py-1.5 text-[13px] font-medium text-muted-foreground hover:text-foreground transition-colors duration-150 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring'
+                  }
                 >
                   {item.icon}
-                </Button>
+                  <span className="hidden md:inline">{item.label}</span>
+                </button>
               );
             })}
-            <div className="w-px h-5 bg-border mx-1" />
-            {sync.vaultStatus === 'needs_permission' && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => void sync.reconnectVault()}
-                className="h-8 gap-1.5 text-xs text-amber-600 dark:text-amber-400 px-2"
-                title={`Click to reconnect Vault folder "${sync.vaultFolderName ?? ''}"`}
-              >
-                <FolderOpen className="h-3.5 w-3.5" />
-                <span className="hidden md:inline">Reconnect Vault</span>
-              </Button>
-            )}
-            {sync.vaultStatus === 'connected' && (
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={sync.isSyncing}
-                onClick={() => void sync.syncNow(true)}
-                className="h-8 gap-1.5 text-xs text-muted-foreground hover:text-foreground px-2"
-                title={`Vault folder "${sync.vaultFolderName ?? ''}" connected — click to sync inbox now`}
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${sync.isSyncing ? 'animate-spin text-primary' : ''}`} />
-                <span className="hidden lg:inline">{sync.isSyncing ? 'Syncing…' : 'Sync'}</span>
-              </Button>
-            )}
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => openSettingsTab('sync')}
-              className={
-                connectedPhones > 0
-                  ? 'h-8 gap-1.5 text-xs text-emerald-600 dark:text-emerald-400 px-2'
-                  : 'h-8 gap-1.5 text-xs text-muted-foreground hover:text-foreground px-2'
-              }
-              title={
-                connectedPhones > 0
-                  ? `${connectedPhones} paired phone connected via P2P`
-                  : hasPairedPhone
-                    ? 'Phone paired, not live right now — click to open Sync settings'
-                    : 'No phone paired yet — click to pair your phone in Sync settings'
-              }
-            >
-              <Smartphone className="h-3.5 w-3.5" />
-              <span className="hidden md:inline">
-                {connectedPhones > 0
-                  ? 'Phone live'
-                  : hasPairedPhone
-                    ? 'Phone offline'
-                    : 'Phone unpaired'}
-              </span>
-            </Button>
-            <Button
-              variant={currentView === 'guide' ? 'secondary' : 'ghost'}
-              size="icon"
-              onClick={toggleGuideView}
-              className={currentView === 'guide' ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'}
-              title="Guide & Phone Sync Info"
-              aria-label="Guide & Phone Sync Info"
-            >
-              <Info className="h-4 w-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => openSettingsTab('general')}
-              className="text-muted-foreground hover:text-foreground"
-              title="Settings"
-              aria-label="Settings"
-            >
-              <Settings className="h-4 w-4" />
-            </Button>
           </nav>
         </div>
       </header>
 
-      {/* Newer Disk Vault Banner (when opening a browser pointing to an existing newer vault/budget.sqlite) */}
+      {/* Newer Disk Vault Banner (borderless amber pastel strip) */}
       {sync.pendingDiskVault && (
-        <div className="border-b border-amber-500/30 bg-amber-500/10">
-          <div className="container mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200">
-              <AlertTriangle className="h-4 w-4 shrink-0" />
+        <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-2">
+          <div className="rounded-2xl bg-amber-50/95 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2.5 text-amber-900">
+              <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0" />
               <span>
                 Newer vault database found in <strong>{sync.pendingDiskVault.folderName}/vault/budget.sqlite</strong> (updated{' '}
                 {new Date(sync.pendingDiskVault.diskUpdatedAt).toLocaleString()}).
@@ -488,7 +414,7 @@ function DesktopAppContent() {
               <Button
                 type="button"
                 size="sm"
-                className="h-7 text-xs gap-1.5"
+                className="h-8 text-xs gap-1.5"
                 onClick={() => void sync.restoreFromDiskVault()}
               >
                 <Download className="h-3.5 w-3.5" />
@@ -498,7 +424,7 @@ function DesktopAppContent() {
                 type="button"
                 size="sm"
                 variant="outline"
-                className="h-7 text-xs"
+                className="h-8 text-xs"
                 onClick={() => void sync.overwriteDiskVault()}
               >
                 Keep Browser DB
@@ -509,7 +435,7 @@ function DesktopAppContent() {
       )}
 
       {/* Main content */}
-      <main className="flex-1 container mx-auto px-4 py-8">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-16">
         {currentView === 'dashboard' && <Dashboard />}
         {currentView === 'analytics' && (
           <Suspense fallback={<div className="py-12 text-center text-sm text-muted-foreground">Loading analytics…</div>}>
@@ -536,18 +462,28 @@ function DesktopAppContent() {
         )}
       </main>
 
-      {/* Footer */}
-      <footer className="border-t py-4">
-        <div className="container mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-muted-foreground">
-          <p>
-            {sync.vaultStatus === 'connected'
-              ? `Local SQLite Vault (${sync.vaultFolderName}/vault) · Base: ${baseCurrency}`
-              : `Local SQLite persistence (IndexedDB) · Base: ${baseCurrency}`}
+      {/* Quiet Borderless Footer (extra bottom space so floating bottom-right dock never obscures footer controls) */}
+      <footer className="pt-6 pb-20 sm:pb-16">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 border-t border-border/50 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-muted-foreground">
+          <p className="inline-flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className={
+                sync.vaultStatus === 'connected'
+                  ? 'h-2 w-2 rounded-full bg-teal-600'
+                  : 'h-2 w-2 rounded-full bg-foreground/25'
+              }
+            />
+            <span>
+              {sync.vaultStatus === 'connected'
+                ? `Local SQLite Vault (${sync.vaultFolderName}/vault) · Base ${baseCurrency}`
+                : `Local SQLite (IndexedDB) · Base ${baseCurrency}`}
+            </span>
           </p>
           <div className="flex items-center gap-3">
-            <p className="tabular-nums">1 {refCurrency} = {displayRate} {baseCurrency}</p>
+            <p className="font-mono text-xs tabular-nums">1 {refCurrency} = {displayRate} {baseCurrency}</p>
             <Button
-              variant="outline"
+              variant="secondary"
               size="sm"
               onClick={toggleCurrencyMode}
               className="text-xs h-7 gap-1.5"
@@ -568,7 +504,95 @@ function DesktopAppContent() {
         </div>
       </footer>
 
-      <Toaster position="bottom-right" richColors expand={true} />
+      {/* Bottom-Right Floating Utility Dock: Sync, Phone, Info & Settings */}
+      <aside
+        aria-label="Sync, phone, info, and settings"
+        className="fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-40 inline-flex items-center gap-1 rounded-full bg-white/92 backdrop-blur-md p-1.5 shadow-[0_8px_28px_-6px_rgba(22,24,29,0.14),0_2px_6px_-2px_rgba(22,24,29,0.06)] ring-1 ring-black/[0.06]"
+      >
+        {sync.vaultStatus === 'needs_permission' && (
+          <button
+            type="button"
+            onClick={() => void sync.reconnectVault()}
+            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-amber-50 px-3 text-xs font-medium text-amber-800 hover:bg-amber-100/80 transition-colors cursor-pointer"
+            title={`Click to reconnect Vault folder "${sync.vaultFolderName ?? ''}"`}
+          >
+            <FolderOpen className="h-3.5 w-3.5 shrink-0" />
+            <span className="hidden sm:inline">Reconnect Vault</span>
+          </button>
+        )}
+        {sync.vaultStatus === 'connected' && (
+          <button
+            type="button"
+            disabled={sync.isSyncing}
+            onClick={() => void sync.syncNow(true)}
+            className="inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer disabled:opacity-50"
+            title={`Vault folder "${sync.vaultFolderName ?? ''}" connected — click to sync inbox now`}
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${sync.isSyncing ? 'animate-spin text-foreground' : ''}`} />
+            <span className="hidden sm:inline">{sync.isSyncing ? 'Syncing…' : 'Sync'}</span>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => openSettingsTab('sync')}
+          className={
+            connectedPhones > 0
+              ? 'inline-flex h-8 items-center gap-2 rounded-full bg-emerald-50/90 px-3 text-xs font-medium text-emerald-800 hover:bg-emerald-100/80 transition-colors cursor-pointer'
+              : 'inline-flex h-8 items-center gap-2 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer'
+          }
+          title={
+            connectedPhones > 0
+              ? `${connectedPhones} paired phone connected via P2P`
+              : hasPairedPhone
+                ? 'Phone paired, not live right now — click to open Sync settings'
+                : 'No phone paired yet — click to pair your phone in Sync settings'
+          }
+        >
+          <span
+            aria-hidden="true"
+            className={
+              connectedPhones > 0
+                ? 'h-2 w-2 rounded-full bg-emerald-600 shrink-0'
+                : hasPairedPhone
+                  ? 'h-2 w-2 rounded-full bg-foreground/30 shrink-0'
+                  : 'h-2 w-2 rounded-full bg-foreground/20 shrink-0'
+            }
+          />
+          <Smartphone className="h-3.5 w-3.5 shrink-0" />
+          <span className="hidden sm:inline">
+            {connectedPhones > 0
+              ? 'Phone live'
+              : hasPairedPhone
+                ? 'Phone offline'
+                : 'Pair phone'}
+          </span>
+        </button>
+
+        <span className="h-4 w-px bg-border/70 mx-0.5 shrink-0" aria-hidden="true" />
+
+        <Button
+          variant={currentView === 'guide' ? 'default' : 'ghost'}
+          size="icon-sm"
+          onClick={toggleGuideView}
+          className={currentView === 'guide' ? '' : 'text-muted-foreground hover:text-foreground'}
+          title="Help & Setup"
+          aria-label="Help & Setup"
+        >
+          <Info className="h-4 w-4" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onClick={() => openSettingsTab('general')}
+          className="text-muted-foreground hover:text-foreground"
+          title="Settings"
+          aria-label="Settings"
+        >
+          <Settings className="h-4 w-4" />
+        </Button>
+      </aside>
+
+      <Toaster position="top-center" richColors expand={true} />
 
       <SettingsDialog
         open={settingsOpen}

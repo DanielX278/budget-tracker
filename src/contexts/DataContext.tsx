@@ -45,6 +45,9 @@ interface DataContextType {
   projectCategoriesEnabled: boolean;
   setProjectCategoriesEnabled: (enabled: boolean) => void;
 
+  transactionsLayout: 'feed' | 'table';
+  setTransactionsLayout: (layout: 'feed' | 'table') => void;
+
   showOnboarding: boolean;
   completeOnboarding: () => void;
   openOnboarding: () => void;
@@ -253,6 +256,14 @@ function readStoredProjectCategoriesEnabled(): boolean {
   return true;
 }
 
+function readStoredTransactionsLayout(): 'feed' | 'table' {
+  try {
+    const stored = localStorage.getItem('budgetTracker_transactionsLayout');
+    if (stored === 'table' || stored === 'feed') return stored;
+  } catch { /* ignore */ }
+  return 'feed';
+}
+
 function readStoredLastReconciliationAt(): string | null {
   try {
     const stored = localStorage.getItem(LAST_RECONCILIATION_AT_KEY);
@@ -278,6 +289,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [projectionMonths, setProjectionMonthsState] = useState<number>(readStoredProjectionMonths);
   const [projectionDate, setProjectionDateState] = useState<string | null>(readStoredProjectionDate);
   const [projectCategoriesEnabled, setProjectCategoriesEnabledState] = useState<boolean>(readStoredProjectCategoriesEnabled);
+  const [transactionsLayout, setTransactionsLayoutState] = useState<'feed' | 'table'>(readStoredTransactionsLayout);
   const [storedLastReconciliationAt, setStoredLastReconciliationAt] = useState<string | null>(readStoredLastReconciliationAt);
   const [showOnboarding, setShowOnboarding] = useState(false);
 
@@ -616,6 +628,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setProjectCategoriesEnabledState(enabled);
     try {
       localStorage.setItem('budgetTracker_projectCategoriesEnabled', enabled ? 'true' : 'false');
+    } catch { /* ignore */ }
+  }, []);
+
+  const setTransactionsLayout = useCallback((layout: 'feed' | 'table') => {
+    setTransactionsLayoutState(layout);
+    try {
+      localStorage.setItem('budgetTracker_transactionsLayout', layout);
     } catch { /* ignore */ }
   }, []);
 
@@ -1675,6 +1694,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     projectionMonths, setProjectionMonths,
     projectionDate, setProjectionDate,
     projectCategoriesEnabled, setProjectCategoriesEnabled,
+    transactionsLayout, setTransactionsLayout,
     showOnboarding, completeOnboarding, openOnboarding,
     restoreFromBackup, restoreFromSqliteBytes, resetAllLocalData,
     accounts, addAccount, updateAccount, deleteAccount,

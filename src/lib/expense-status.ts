@@ -20,7 +20,7 @@ export function isExpenseOverdue(paid: boolean, date?: string, ignored?: boolean
 
 /**
  * Row-level visual differentiation for Paid (Settled) vs. Unpaid (Provisional / Overdue).
- * Uses inset left-edge accents so it never shifts table column widths.
+ * Uses subtle full-row tonal wash instead of one-sided accent stripes.
  */
 export function getExpenseRowStatusClasses(opts: {
   paid: boolean;
@@ -34,9 +34,7 @@ export function getExpenseRowStatusClasses(opts: {
   if (justSettled) return 'animate-paid-settle';
   if (paid || skipLeftAccent) return '';
   const overdue = isExpenseOverdue(paid, date, ignored);
-  return overdue
-    ? 'shadow-[inset_3px_0_0_0_var(--status-overdue-accent)]'
-    : 'shadow-[inset_3px_0_0_0_var(--status-planned-accent)]';
+  return overdue ? 'bg-rose-50/70' : '';
 }
 
 /**

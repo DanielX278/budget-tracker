@@ -173,7 +173,7 @@ function MiniCalendarPopover({
             type="button"
             onClick={goPrevMonth}
             aria-label="Previous month"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
@@ -184,7 +184,7 @@ function MiniCalendarPopover({
             type="button"
             onClick={goNextMonth}
             aria-label="Next month"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
           >
             <ChevronRight className="h-4 w-4" />
           </button>
@@ -195,7 +195,7 @@ function MiniCalendarPopover({
           {WEEKDAY_SHORT.map(wd => (
             <div
               key={wd}
-              className="text-center text-[10px] font-medium text-muted-foreground/80 py-0.5 select-none"
+              className="text-center text-[11px] font-medium text-muted-foreground py-0.5 select-none"
             >
               {wd}
             </div>
@@ -227,16 +227,16 @@ function MiniCalendarPopover({
                 disabled={isDisabled}
                 onClick={() => handleSelectDay(cell.iso)}
                 className={cn(
-                  'h-7 w-full rounded-md text-xs transition-colors flex items-center justify-center select-none',
+                  'h-7 w-full rounded-full text-xs tabular-nums transition-colors flex items-center justify-center select-none',
                   isDisabled
                     ? 'text-muted-foreground/30 cursor-not-allowed'
                     : 'cursor-pointer',
                   isSelected
                     ? 'bg-primary text-primary-foreground font-semibold hover:bg-primary/90'
                     : isInRange
-                      ? 'bg-primary/10 text-foreground hover:bg-primary/20'
-                      : !isDisabled && 'hover:bg-muted text-foreground',
-                  isRangeEndpoint && !isSelected && 'ring-1 ring-primary/40 font-medium',
+                      ? 'bg-sky-100/80 text-sky-900 hover:bg-sky-100'
+                      : !isDisabled && 'hover:bg-accent text-foreground',
+                  isRangeEndpoint && !isSelected && 'ring-1 ring-primary/30 font-medium',
                   isToday && !isSelected && 'font-semibold underline decoration-primary/70 underline-offset-2'
                 )}
               >
@@ -247,7 +247,7 @@ function MiniCalendarPopover({
         </div>
 
         {/* Footer actions */}
-        <div className="flex items-center justify-between mt-2.5 pt-2 border-t border-border/60">
+        <div className="flex items-center justify-between mt-2.5 pt-2 border-t border-border/50">
           <button
             type="button"
             onClick={handleToday}
@@ -265,7 +265,7 @@ function MiniCalendarPopover({
               <X className="h-3 w-3" /> Clear
             </button>
           ) : (
-            <span className="text-[10px] text-muted-foreground/70">Pick a date</span>
+            <span className="text-[11px] text-muted-foreground">Pick a date</span>
           )}
         </div>
       </PopoverContent>

@@ -1,22 +1,29 @@
 import { useState, useRef, type ChangeEvent } from 'react';
-import { Wallet, Sparkles, Smartphone, Upload, ArrowRight, Plus, CheckCircle2, Info } from 'lucide-react';
+import { Sparkles, Smartphone, Upload, ArrowRight, Plus, CheckCircle2, Info } from 'lucide-react';
 import { toast } from 'sonner';
 import { useData } from '@/contexts/DataContext';
 import { SUPPORTED_CURRENCIES, CURRENCY_NAMES, type Currency } from '@/lib/types';
 import { formatCurrency } from '@/lib/currency-service';
-import { evaluateMathExpression } from '@/lib/utils';
+import { cn, evaluateMathExpression } from '@/lib/utils';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { MathInput } from '@/components/ui/MathInput';
+import { OnboardingWelcomeArt } from '@/components/ui/SpotIllustrations';
 
 interface OnboardingDialogProps {
   open: boolean;
   onOpenSettingsIntegrations: () => void;
   onOpenGuide: () => void;
 }
+
+const STEPS: Array<{ num: 1 | 2 | 3; label: string; activeTone: string }> = [
+  { num: 1, label: 'Currency', activeTone: 'bg-sky-100 text-sky-900' },
+  { num: 2, label: 'Accounts', activeTone: 'bg-emerald-100 text-emerald-900' },
+  { num: 3, label: 'Ready', activeTone: 'bg-violet-100 text-violet-900' },
+];
 
 export function OnboardingDialog({ open, onOpenSettingsIntegrations, onOpenGuide }: OnboardingDialogProps) {
   const {
@@ -166,34 +173,61 @@ export function OnboardingDialog({ open, onOpenSettingsIntegrations, onOpenGuide
 
   return (
     <Dialog open={open} onOpenChange={(isOpen) => { if (!isOpen) handleClose(); }}>
-      <DialogContent className="max-w-lg">
-        <DialogHeader>
-          <div className="flex items-start justify-between gap-2 pr-6">
-            <div>
-              <DialogTitle className="flex items-center gap-2">
-                <Wallet className="h-5 w-5 text-primary" />
+      <DialogContent className="max-w-lg rounded-3xl">
+        <DialogHeader className="space-y-3">
+          <div className="flex items-start justify-between gap-2 pr-7">
+            <div className="space-y-1">
+              <DialogTitle className="text-xl font-bold tracking-tight">
                 Welcome to Budget Tracker
               </DialogTitle>
-              <DialogDescription className="mt-1">
-                Step {step} of 3 — All your financial data stays privately in this browser.
+              <DialogDescription className="text-sm text-muted-foreground">
+                Your financial data stays privately on this device.
               </DialogDescription>
             </div>
             <Button
               type="button"
-              variant="outline"
-              size="sm"
-              className="gap-1.5 shrink-0 h-8 text-xs"
+              variant="secondary"
+              size="xs"
+              className="gap-1.5 shrink-0"
               onClick={onOpenGuide}
               title="Open full Guide & Phone Sync Info"
             >
               <Info className="h-3.5 w-3.5" />
-              Guide & Phone Info
+              Guide
             </Button>
+          </div>
+
+          {/* Pastel Step Pills */}
+          <div className="flex items-center gap-1.5 pt-0.5">
+            {STEPS.map((s) => {
+              const isCurrent = step === s.num;
+              const isDone = step > s.num;
+              return (
+                <span
+                  key={s.num}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors',
+                    isCurrent
+                      ? s.activeTone
+                      : isDone
+                        ? 'bg-card text-foreground'
+                        : 'bg-card/60 text-muted-foreground',
+                  )}
+                >
+                  <span className="tabular-nums font-semibold">{s.num}.</span>
+                  <span>{s.label}</span>
+                </span>
+              );
+            })}
           </div>
         </DialogHeader>
 
         {step === 1 && (
-          <div className="space-y-4 py-2">
+          <div className="space-y-5 py-2">
+            <div className="rounded-3xl bg-sky-50/75 px-5 py-4 flex items-center justify-center">
+              <OnboardingWelcomeArt className="h-24 w-auto" />
+            </div>
+
             <div className="space-y-2">
               <Label htmlFor="onboard-currency">Choose your main (base) currency</Label>
               <Select value={baseCurrency} onValueChange={(v) => handleCurrencyPick(v as Currency)}>
@@ -206,12 +240,12 @@ export function OnboardingDialog({ open, onOpenSettingsIntegrations, onOpenGuide
                   ))}
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground">
-                You can still track accounts and transactions in any currency — totals and forecasts will convert into {baseCurrency} using live exchange rates.
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                You can track accounts and transactions in any currency — totals and forecasts convert into {baseCurrency} using live exchange rates.
               </p>
             </div>
 
-            <div className="border-t pt-3 flex items-center justify-between text-xs text-muted-foreground">
+            <div className="rounded-2xl bg-card px-4 py-3 flex items-center justify-between gap-3 text-xs text-muted-foreground">
               <span>Already have a backup file?</span>
               <input
                 ref={fileInputRef}
@@ -220,7 +254,7 @@ export function OnboardingDialog({ open, onOpenSettingsIntegrations, onOpenGuide
                 onChange={handleRestoreFile}
                 className="hidden"
               />
-              <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={() => fileInputRef.current?.click()}>
+              <Button type="button" variant="secondary" size="xs" className="bg-white/90 hover:bg-white gap-1.5 shrink-0" onClick={() => fileInputRef.current?.click()}>
                 <Upload className="h-3.5 w-3.5" /> Restore Backup
               </Button>
             </div>
@@ -230,7 +264,7 @@ export function OnboardingDialog({ open, onOpenSettingsIntegrations, onOpenGuide
         {step === 2 && (
           <div className="space-y-4 py-2">
             <div className="space-y-3">
-              <Label className="text-sm font-medium">Add your starting account(s)</Label>
+              <Label className="text-sm font-semibold">Add your starting accounts</Label>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <Input
                   placeholder="Account name (e.g. Revolut)"
@@ -257,12 +291,12 @@ export function OnboardingDialog({ open, onOpenSettingsIntegrations, onOpenGuide
             </div>
 
             {accounts.length > 0 && (
-              <div className="space-y-1.5 pt-2 border-t border-border/60">
-                <p className="text-xs font-medium text-muted-foreground">Added accounts ({accounts.length}):</p>
+              <div className="space-y-2 pt-1">
+                <p className="text-xs font-medium text-muted-foreground">Added accounts ({accounts.length})</p>
                 <div className="flex flex-wrap gap-1.5">
                   {accounts.map(a => (
-                    <span key={a.id} className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs tabular-nums">
-                      <CheckCircle2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                    <span key={a.id} className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-900 tabular-nums">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
                       {a.name} ({formatCurrency(a.balance, a.currency)})
                     </span>
                   ))}
@@ -270,9 +304,9 @@ export function OnboardingDialog({ open, onOpenSettingsIntegrations, onOpenGuide
               </div>
             )}
 
-            <div className="border-t pt-3 flex items-center justify-between">
+            <div className="rounded-2xl bg-card px-4 py-3 flex items-center justify-between gap-3">
               <span className="text-xs text-muted-foreground">Want to explore with realistic numbers first?</span>
-              <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={handleLoadSampleData}>
+              <Button type="button" variant="secondary" size="xs" className="bg-white/90 hover:bg-white gap-1.5 shrink-0" onClick={handleLoadSampleData}>
                 <Sparkles className="h-3.5 w-3.5" /> Load Sample Data
               </Button>
             </div>
@@ -280,22 +314,22 @@ export function OnboardingDialog({ open, onOpenSettingsIntegrations, onOpenGuide
         )}
 
         {step === 3 && (
-          <div className="divide-y divide-border/60 py-2 text-sm">
-            <div className="pb-3 flex gap-3 items-start">
-              <Smartphone className="h-5 w-5 text-primary shrink-0 mt-0.5" />
+          <div className="space-y-3 py-2 text-sm">
+            <div className="rounded-2xl bg-sky-50/80 p-4 flex gap-3 items-start">
+              <Smartphone className="h-5 w-5 text-sky-800 shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <p className="font-medium">Automatic Phone Sync (Android &amp; iOS)</p>
-                <p className="text-xs text-muted-foreground">
-                  Forward Google Wallet / bank notifications via <strong>MacroDroid (Android)</strong> or <strong>Apple Shortcuts (iOS)</strong> to Todoist, and Budget Tracker will import, categorize, and match them to your accounts.
+                <p className="font-semibold text-foreground">Automatic Phone Sync (Android &amp; iOS)</p>
+                <p className="text-xs text-foreground/75 leading-relaxed">
+                  Pair your phone in one QR scan or forward bank notifications via <strong>MacroDroid</strong> or <strong>Apple Shortcuts</strong> — expenses arrive ready for one-tap review.
                 </p>
               </div>
             </div>
-            <div className="pt-3 flex gap-3 items-start">
-              <Upload className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+            <div className="rounded-2xl bg-emerald-50/80 p-4 flex gap-3 items-start">
+              <Upload className="h-5 w-5 text-emerald-800 shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <p className="font-medium">Keep Backups Safe</p>
-                <p className="text-xs text-muted-foreground">
-                  Because data is stored locally in this browser, use <strong>Settings → Data &amp; Backup</strong> anytime to export a <code>.json</code> backup or CSV.
+                <p className="font-semibold text-foreground">Keep Backups Safe</p>
+                <p className="text-xs text-foreground/75 leading-relaxed">
+                  Connect a synced folder or open <strong>Settings → Data &amp; Backups</strong> anytime to export a <code>.json</code> backup, SQLite database, or CSV.
                 </p>
               </div>
             </div>
@@ -325,7 +359,7 @@ export function OnboardingDialog({ open, onOpenSettingsIntegrations, onOpenGuide
             <>
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 onClick={() => {
                   handleClose();
                   onOpenSettingsIntegrations();

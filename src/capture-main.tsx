@@ -1,9 +1,10 @@
 /* eslint-disable react-refresh/only-export-components */
 import { StrictMode, useState, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Wallet, ClipboardPaste, ArrowRight, Monitor } from 'lucide-react';
+import { ClipboardPaste, ArrowRight, Monitor } from 'lucide-react';
 import './index.css';
 import { MobileCaptureView } from '@/components/MobileCaptureView';
+import { MobilePairArt } from '@/components/ui/SpotIllustrations';
 import {
   parsePairingFragment,
   saveMobilePairing,
@@ -13,22 +14,10 @@ import {
 } from '@/lib/pairingStorage';
 import { extractImportPayloadFromUrl } from '@/lib/receiptImport';
 
-// Sync light/dark theme automatically with system preference
-function syncSystemTheme(): () => void {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-    return () => {};
-  }
-  const mq = window.matchMedia('(prefers-color-scheme: dark)');
-  const apply = (dark: boolean) => {
-    document.documentElement.classList.toggle('dark', dark);
-  };
-  apply(mq.matches);
-  const onChange = (e: MediaQueryListEvent) => apply(e.matches);
-  mq.addEventListener('change', onChange);
-  return () => mq.removeEventListener('change', onChange);
+// Bright mode only: ensure dark class is never left active on Mobile Quick Capture
+if (typeof document !== 'undefined') {
+  document.documentElement.classList.remove('dark');
 }
-
-syncSystemTheme();
 
 function getInitialPairing(): PairingConfig | null {
   if (typeof window === 'undefined') return null;
@@ -71,8 +60,6 @@ function CaptureApp() {
   const [linkInput, setLinkInput] = useState('');
   const [error, setError] = useState('');
 
-  useEffect(() => syncSystemTheme(), []);
-
   useEffect(() => {
     if (pairing) {
       syncCompanionInstallMetadata(pairing);
@@ -107,7 +94,7 @@ function CaptureApp() {
   const handleConnect = (raw: string) => {
     const parsed = parsePairingFragment(raw.trim());
     if (!parsed) {
-      setError('Invalid pairing link. Scan the QR code from Desktop → Settings → Sync & AI.');
+      setError('Invalid pairing link. Scan the QR code from Desktop → Settings → Sync.');
       return;
     }
     saveMobilePairing(parsed);
@@ -128,16 +115,14 @@ function CaptureApp() {
   };
 
   return (
-    <div className="min-h-dvh bg-background text-foreground flex flex-col justify-between px-5 py-8 pb-[max(2rem,env(safe-area-inset-bottom))] touch-manipulation">
+    <div className="min-h-dvh bg-background text-foreground flex flex-col justify-between px-5 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] touch-manipulation">
       <div className="flex-1 flex items-center justify-center">
         <div className="max-w-sm w-full space-y-6">
-          <div className="space-y-3 text-center">
-            <div className="h-12 w-12 rounded-2xl bg-foreground text-background flex items-center justify-center mx-auto shadow-sm">
-              <Wallet className="h-5 w-5" />
-            </div>
+          <div className="space-y-3 text-center flex flex-col items-center">
+            <MobilePairArt className="h-24 w-auto" />
             <div className="space-y-1">
-              <h1 className="text-lg font-semibold tracking-tight">Quick Capture</h1>
-              <p className="text-xs text-muted-foreground leading-relaxed max-w-[280px] mx-auto">
+              <h1 className="text-2xl font-bold tracking-tight text-foreground">Quick Capture</h1>
+              <p className="text-sm text-muted-foreground leading-relaxed max-w-[290px] mx-auto">
                 Scan the pairing QR code from your desktop Budget Tracker, or paste your pairing link below.
               </p>
             </div>
@@ -148,7 +133,7 @@ function CaptureApp() {
               e.preventDefault();
               handleConnect(linkInput);
             }}
-            className="rounded-2xl border border-border/80 bg-card p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-3"
+            className="rounded-3xl bg-card p-5 space-y-3.5"
           >
             <input
               type="text"
@@ -159,25 +144,25 @@ function CaptureApp() {
               }}
               placeholder="Paste pairing link (#pair=…)"
               autoComplete="off"
-              className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-base outline-none placeholder:text-muted-foreground/60 focus:border-foreground/40 transition-colors"
+              className="w-full min-h-11 rounded-2xl bg-white px-4 py-2.5 text-base outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring/30 transition-all"
             />
             {error && <p className="text-xs text-destructive leading-snug">{error}</p>}
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={() => void handlePaste()}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-secondary/70 hover:bg-secondary px-3 py-2.5 text-xs font-medium text-secondary-foreground transition-colors"
+                className="min-h-11 inline-flex items-center justify-center gap-1.5 rounded-full bg-white hover:bg-white/80 px-4 py-2.5 text-xs font-semibold text-foreground transition-colors active:scale-[0.98]"
               >
-                <ClipboardPaste className="h-3.5 w-3.5" />
+                <ClipboardPaste className="h-4 w-4" />
                 <span>Paste Link</span>
               </button>
               <button
                 type="submit"
                 disabled={!linkInput.trim()}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-foreground text-background hover:bg-foreground/90 px-3 py-2.5 text-xs font-medium transition-colors disabled:opacity-40"
+                className="min-h-11 inline-flex items-center justify-center gap-1.5 rounded-full bg-foreground text-background hover:bg-foreground/90 px-4 py-2.5 text-xs font-semibold transition-all active:scale-[0.98] disabled:opacity-40"
               >
                 <span>Connect</span>
-                <ArrowRight className="h-3.5 w-3.5" />
+                <ArrowRight className="h-4 w-4" />
               </button>
             </div>
           </form>
@@ -190,9 +175,9 @@ function CaptureApp() {
           onClick={() => {
             window.location.href = './';
           }}
-          className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
+          className="min-h-11 px-4 inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
         >
-          <Monitor className="h-3.5 w-3.5" />
+          <Monitor className="h-4 w-4" />
           <span>Open Full Budget App</span>
         </button>
       </div>

@@ -102,11 +102,11 @@ function CategoryIconPicker({
           <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground px-0.5">
             <span>Select an icon</span>
             {searchQuery.trim() ? (
-              <span className="text-[10px] font-normal text-muted-foreground">
+              <span className="text-[11px] font-normal text-muted-foreground">
                 {totalMatchingIcons} found
               </span>
             ) : (
-              <span className="text-[10px] font-normal text-muted-foreground">
+              <span className="text-[11px] font-normal text-muted-foreground">
                 Current: {value}
               </span>
             )}

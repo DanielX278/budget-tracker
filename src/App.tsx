@@ -1,4 +1,5 @@
 import { useState, useEffect, lazy, Suspense } from 'react';
+import { MobilePairArt } from '@/components/ui/SpotIllustrations';
 import {
   parsePairingFragment,
   saveMobilePairing,
@@ -89,13 +90,16 @@ function StandalonePairRecovery({
   };
 
   return (
-    <div className="min-h-dvh bg-background text-foreground flex items-center justify-center p-5">
-      <div className="max-w-sm w-full space-y-5 rounded-2xl border bg-card p-5 shadow-sm">
-        <div className="space-y-1.5">
-          <h1 className="text-base font-semibold">Pair Quick Capture</h1>
-          <p className="text-xs text-muted-foreground leading-relaxed">
-            Your Home Screen app needs to be linked once to your desktop Budget Tracker. Scan the QR code again (then re-add to Home Screen), or paste your pairing link below:
-          </p>
+    <div className="min-h-dvh bg-background text-foreground flex items-center justify-center px-5 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]">
+      <div className="max-w-sm w-full space-y-6">
+        <div className="space-y-3 text-center flex flex-col items-center">
+          <MobilePairArt className="h-24 w-auto" />
+          <div className="space-y-1">
+            <h1 className="text-2xl font-bold tracking-tight">Pair Quick Capture</h1>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              Link this Home Screen app once to your desktop Budget Tracker by scanning the QR code or pasting your pairing link below.
+            </p>
+          </div>
         </div>
 
         <form
@@ -103,7 +107,7 @@ function StandalonePairRecovery({
             e.preventDefault();
             handleConnect(linkInput);
           }}
-          className="space-y-2.5"
+          className="rounded-3xl bg-card p-5 space-y-3.5"
         >
           <input
             type="text"
@@ -113,32 +117,32 @@ function StandalonePairRecovery({
               if (error) setError('');
             }}
             placeholder="Paste pairing link (#pair=...)"
-            className="w-full rounded-xl border bg-background px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-primary/40"
+            className="w-full min-h-11 rounded-2xl bg-white px-4 py-2.5 text-base outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring/30 transition-all"
           />
           {error && <p className="text-xs text-destructive">{error}</p>}
-          <div className="flex gap-2">
+          <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
               onClick={() => void handlePaste()}
-              className="flex-1 rounded-xl border bg-secondary px-3 py-2 text-xs font-medium text-secondary-foreground"
+              className="min-h-11 rounded-full bg-white hover:bg-white/80 px-4 py-2.5 text-xs font-semibold text-foreground transition-colors"
             >
               Paste Link
             </button>
             <button
               type="submit"
               disabled={!linkInput.trim()}
-              className="flex-1 rounded-xl bg-primary px-3 py-2 text-xs font-medium text-primary-foreground disabled:opacity-50"
+              className="min-h-11 rounded-full bg-foreground text-background hover:bg-foreground/90 px-4 py-2.5 text-xs font-semibold disabled:opacity-40 transition-colors"
             >
               Connect
             </button>
           </div>
         </form>
 
-        <div className="pt-2 border-t text-center">
+        <div className="text-center">
           <button
             type="button"
             onClick={onOpenFullApp}
-            className="text-xs text-muted-foreground hover:text-foreground underline-offset-2 hover:underline"
+            className="min-h-11 px-4 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
           >
             Open Full Budget App instead
           </button>

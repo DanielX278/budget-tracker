@@ -604,7 +604,7 @@ function LinkRecurringDialogInner({
                           <div className="flex items-center gap-1.5">
                             <span className="font-medium text-sm truncate">{rt.description}</span>
                             {rt.type !== transaction.type && (
-                              <Badge variant="outline" className="text-[10px] capitalize">{rt.type}</Badge>
+                              <Badge variant="outline" className="text-[11px] capitalize">{rt.type}</Badge>
                             )}
                           </div>
                           <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-x-2">
@@ -616,8 +616,8 @@ function LinkRecurringDialogInner({
                           </div>
                         </div>
                         <span className={cn(
-                          'text-sm font-medium whitespace-nowrap',
-                          rt.type === 'revenue' ? 'text-green-600' : rt.type === 'investment' ? 'text-yellow-600' : 'text-red-600',
+                          'text-sm font-medium whitespace-nowrap tabular-nums',
+                          rt.type === 'revenue' ? 'text-emerald-700' : rt.type === 'investment' ? 'text-amber-700' : 'text-rose-700',
                         )}>
                           {rt.type === 'revenue' ? '+' : '-'}{formatCurrency(rt.amount, rt.currency)}
                         </span>

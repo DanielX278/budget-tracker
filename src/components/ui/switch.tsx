@@ -65,10 +65,10 @@ export function SwitchPill({
       disabled={disabled}
       onClick={() => onCheckedChange(!checked)}
       className={cn(
-        'inline-flex items-center gap-2 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
+        'inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
         checked
-          ? 'border-border/80 bg-background text-foreground shadow-xs'
-          : 'border-border/60 bg-muted/40 text-muted-foreground hover:text-foreground',
+          ? 'bg-white text-foreground shadow-[0_1px_3px_rgba(22,24,29,0.08)]'
+          : 'bg-muted text-muted-foreground hover:text-foreground hover:bg-accent/70',
         className,
       )}
       {...props}

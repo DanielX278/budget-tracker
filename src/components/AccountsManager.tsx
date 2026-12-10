@@ -5,17 +5,15 @@ import { useProjection } from '@/hooks/useProjection';
 import { formatCurrency, convertCurrency } from '@/lib/currency-service';
 import type { Account, Currency } from '@/lib/types';
 import { SUPPORTED_CURRENCIES, CURRENCY_NAMES } from '@/lib/types';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardAction } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { EmptyLedgerArt } from '@/components/ui/SpotIllustrations';
 import { toast } from 'sonner';
-import { evaluateMathExpression } from '@/lib/utils';
+import { cn, evaluateMathExpression } from '@/lib/utils';
 import { MathInput } from '@/components/ui/MathInput';
 import { AccountsBreakdown } from './AccountsBreakdown';
 
@@ -50,7 +48,6 @@ export function AccountsManager() {
   }, [accounts]);
 
   const handleUpdateAllSubmit = useCallback(() => {
-    // Calculate new total actual cash in baseCurrency (visible accounts only)
     let newActualCashBase = 0;
     const newBalances: Record<string, number> = {};
 
@@ -69,7 +66,6 @@ export function AccountsManager() {
 
     const discrepancy = newActualCashBase - projection.currentCash;
 
-    // 1. Record discrepancy if non-zero
     if (Math.abs(discrepancy) > 0.01) {
       addTransaction({
         description: 'Balance Reconciliation',
@@ -84,7 +80,6 @@ export function AccountsManager() {
       });
     }
 
-    // 2. Update all accounts
     accounts.forEach(account => {
       const newVal = newBalances[account.id];
       if (newVal !== account.balance) {
@@ -92,7 +87,6 @@ export function AccountsManager() {
       }
     });
 
-    // 3. Mark past paid items as reconciled
     reconcileAllPaid();
 
     toast.success('Accounts updated and cash reconciled');
@@ -165,85 +159,124 @@ export function AccountsManager() {
   }, [accountToDelete, deleteAccount]);
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Accounts</h1>
-          <p className="text-muted-foreground">Manage your bank accounts and balances</p>
+    <div className="space-y-8">
+      {/* Open Editorial Header */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="space-y-1">
+          <h1 className="text-3xl font-bold tracking-tight text-foreground">Accounts</h1>
+          <p className="text-sm text-muted-foreground">
+            Bank balances, multi-currency holdings, and cash reconciliation
+          </p>
         </div>
-        {accounts.length > 0 && (
-          <Button variant="outline" onClick={openUpdateAll}>
-            <RefreshCw className="h-4 w-4 mr-2" /> Reconcile Balances
+        <div className="flex items-center gap-2">
+          {accounts.length > 0 && (
+            <Button variant="secondary" size="sm" onClick={openUpdateAll}>
+              <RefreshCw className="h-4 w-4" /> Reconcile Balances
+            </Button>
+          )}
+          <Button size="sm" onClick={openAdd}>
+            <Plus className="h-4 w-4" /> Add Account
           </Button>
-        )}
+        </div>
       </div>
 
       <AccountsBreakdown />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>All Accounts</CardTitle>
-          <CardDescription>{accounts.length} account{accounts.length !== 1 ? 's' : ''} total</CardDescription>
-          <CardAction>
-            <Button onClick={openAdd}>
-              <Plus className="h-4 w-4 mr-2" /> Add Account
+      {/* Editorial Accounts Sheet */}
+      <section className="rounded-3xl bg-card p-6 space-y-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div className="space-y-0.5">
+            <h2 className="text-lg font-semibold tracking-tight text-foreground">All accounts</h2>
+            <p className="text-xs text-muted-foreground tabular-nums">
+              {accounts.length} account{accounts.length !== 1 ? 's' : ''} tracked
+            </p>
+          </div>
+        </div>
+
+        {sortedAccounts.length === 0 ? (
+          <div className="py-10 text-center flex flex-col items-center gap-3">
+            <EmptyLedgerArt className="h-24 w-auto" />
+            <div className="space-y-1">
+              <p className="text-sm font-semibold text-foreground">No accounts yet</p>
+              <p className="text-xs text-muted-foreground max-w-sm">
+                Add your checking, savings, or cash accounts to establish your starting balance.
+              </p>
+            </div>
+            <Button size="sm" className="mt-1" onClick={openAdd}>
+              <Plus className="h-4 w-4" /> Add Account
             </Button>
-          </CardAction>
-        </CardHeader>
-        <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Account Name</TableHead>
-                <TableHead>Currency</TableHead>
-                <TableHead className="text-right">Balance</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {sortedAccounts.map(account => (
-                <TableRow key={account.id} className={account.excludeFromProjection ? 'opacity-75' : ''}>
-                  <TableCell className="font-medium">
-                    <div className="flex items-center gap-2">
-                      <span>{account.name}</span>
-                      {account.excludeFromProjection && (
-                        <Badge variant="secondary" className="text-[11px] font-normal gap-1 px-1.5 py-0">
-                          <EyeOff className="h-3 w-3" /> Excluded
-                        </Badge>
+          </div>
+        ) : (
+          <div className="divide-y divide-black/[0.05]">
+            {sortedAccounts.map(account => {
+              const inBase = convertCurrency(account.balance, account.currency, baseCurrency);
+              const showBaseConversion = account.currency !== baseCurrency;
+              return (
+                <div
+                  key={account.id}
+                  className={cn(
+                    'group/row flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 py-3.5 first:pt-1 last:pb-1 transition-opacity',
+                    account.excludeFromProjection && 'opacity-70',
+                  )}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <span className="font-semibold text-sm sm:text-base text-foreground truncate">
+                      {account.name}
+                    </span>
+                    <span className="inline-flex items-center rounded-full bg-white/85 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-foreground/80 shrink-0">
+                      {account.currency}
+                    </span>
+                    {account.excludeFromProjection && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-black/[0.05] px-2.5 py-0.5 text-[11px] font-medium text-foreground/70 shrink-0">
+                        <EyeOff className="h-3 w-3" /> Excluded
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-4 shrink-0 ml-auto">
+                    <div className="text-right tabular-nums">
+                      <div className="text-base font-semibold text-foreground">
+                        {formatCurrency(account.balance, account.currency)}
+                      </div>
+                      {showBaseConversion && (
+                        <div className="text-[11px] text-muted-foreground">
+                          ≈ {formatCurrency(inBase, baseCurrency)}
+                        </div>
                       )}
                     </div>
-                  </TableCell>
-                  <TableCell className="font-mono text-xs">{account.currency}</TableCell>
-                  <TableCell className="text-right tabular-nums font-medium">{formatCurrency(account.balance, account.currency)}</TableCell>
-                  <TableCell className="text-right">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => toggleExcludeAccount(account)}
-                      title={account.excludeFromProjection ? 'Include in cash flow & Dashboard' : 'Exclude from cash flow & Dashboard'}
-                    >
-                      {account.excludeFromProjection ? <Eye className="h-4 w-4 text-muted-foreground" /> : <EyeOff className="h-4 w-4 text-muted-foreground" />}
-                    </Button>
-                    <Button variant="ghost" size="icon" onClick={() => openEdit(account)}>
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    <Button variant="ghost" size="icon" onClick={() => { setAccountToDelete(account); setDeleteDialogOpen(true); }}>
-                      <Trash2 className="h-4 w-4 text-destructive" />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-              {accounts.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={4} className="text-center text-muted-foreground py-8">
-                    No accounts yet. Click "Add Account" to create one.
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+
+                    <div className="flex items-center gap-0.5 sm:opacity-0 sm:group-hover/row:opacity-100 sm:focus-within:opacity-100 transition-opacity">
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        onClick={() => toggleExcludeAccount(account)}
+                        title={account.excludeFromProjection ? 'Include in cash flow & Dashboard' : 'Exclude from cash flow & Dashboard'}
+                      >
+                        {account.excludeFromProjection ? (
+                          <Eye className="h-3.5 w-3.5 text-muted-foreground" />
+                        ) : (
+                          <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />
+                        )}
+                      </Button>
+                      <Button variant="ghost" size="icon-xs" onClick={() => openEdit(account)} title="Edit account">
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        onClick={() => { setAccountToDelete(account); setDeleteDialogOpen(true); }}
+                        title="Delete account"
+                      >
+                        <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {/* Add/Edit Dialog */}
       <Dialog open={dialogOpen} onOpenChange={(open) => {
@@ -258,11 +291,11 @@ export function AccountsManager() {
             <DialogTitle>{editingAccount ? 'Edit Account' : 'Add Account'}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
-            <div>
+            <div className="space-y-1.5">
               <Label htmlFor="account-name">Account Name</Label>
               <Input id="account-name" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="e.g. Main Checking" />
             </div>
-            <div>
+            <div className="space-y-1.5">
               <Label htmlFor="account-currency">Currency</Label>
               <Select value={form.currency} onValueChange={(v) => setForm(f => ({ ...f, currency: v as Currency }))}>
                 <SelectTrigger id="account-currency"><SelectValue /></SelectTrigger>
@@ -271,11 +304,11 @@ export function AccountsManager() {
                 </SelectContent>
               </Select>
             </div>
-            <div>
+            <div className="space-y-1.5">
               <Label htmlFor="account-balance">Current Balance</Label>
               <MathInput id="account-balance" value={form.balance} onValueChange={val => setForm(f => ({ ...f, balance: val }))} placeholder="0.00 or e.g. 100+50" />
             </div>
-            <div className="flex items-start space-x-2 pt-1">
+            <div className="flex items-start space-x-2.5 pt-1">
               <Checkbox
                 id="account-exclude"
                 checked={form.excludeFromProjection}
@@ -304,7 +337,7 @@ export function AccountsManager() {
           <DialogHeader>
             <DialogTitle>Delete Account</DialogTitle>
           </DialogHeader>
-          <p className="text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             Are you sure you want to delete <strong>{accountToDelete?.name}</strong>? This action cannot be undone.
           </p>
           <DialogFooter>
@@ -323,15 +356,15 @@ export function AccountsManager() {
           <p className="text-sm text-muted-foreground mb-2">
             Enter the actual current balances for your accounts. A discrepancy transaction will be recorded for visible cash flow accounts, and past paid transactions will be archived from current cash calculations to reset your baseline. Excluded accounts are updated without affecting cash flow reconciliation.
           </p>
-          <div className="space-y-4 max-h-[60vh] overflow-y-auto pr-2">
+          <div className="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
             {accounts.map(account => (
-              <div key={account.id} className="grid grid-cols-[1fr_120px] items-center gap-4">
+              <div key={account.id} className="grid grid-cols-[1fr_132px] items-center gap-4">
                 <Label htmlFor={`update-${account.id}`} className="flex items-center gap-1.5 min-w-0" title={account.name}>
                   <span className="truncate">{account.name} ({account.currency})</span>
                   {account.excludeFromProjection && (
-                    <Badge variant="secondary" className="text-[10px] font-normal px-1.5 py-0 shrink-0">
+                    <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground shrink-0">
                       Excluded
-                    </Badge>
+                    </span>
                   )}
                 </Label>
                 <MathInput

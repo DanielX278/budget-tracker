@@ -274,16 +274,16 @@ function MergeFutureDialogInner({
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="font-medium text-sm truncate">{cand.description}</span>
                         {matchInfo && (
-                          <Badge variant="secondary" className="text-[10px] px-1.5 py-0 gap-0.5 bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300">
+                          <Badge variant="secondary" className="text-[11px] px-2 py-0 gap-0.5 bg-violet-100 text-violet-800 border-0">
                             <Sparkles className="h-2.5 w-2.5" />
                             Suggested
                           </Badge>
                         )}
-                        <Badge variant="outline" className="text-[10px] px-1.5 py-0">
+                        <Badge variant="outline" className="text-[11px] px-1.5 py-0">
                           {cand.paid ? 'Paid' : 'Unpaid'}
                         </Badge>
                         {cand.type !== transaction.type && (
-                          <Badge variant="outline" className="text-[10px] capitalize">{cand.type}</Badge>
+                          <Badge variant="outline" className="text-[11px] capitalize">{cand.type}</Badge>
                         )}
                       </div>
                       <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
@@ -298,7 +298,7 @@ function MergeFutureDialogInner({
                           {matchInfo.reasons.map(reason => (
                             <span
                               key={reason}
-                              className="text-[10px] px-1.5 py-0 rounded bg-muted text-muted-foreground"
+                              className="text-[11px] px-1.5 py-0 rounded-full bg-muted text-muted-foreground"
                             >
                               {formatFutureMatchReason(reason)}
                             </span>
@@ -307,8 +307,8 @@ function MergeFutureDialogInner({
                       )}
                     </div>
                     <span className={cn(
-                      'text-sm font-medium whitespace-nowrap',
-                      cand.type === 'revenue' ? 'text-green-600' : cand.type === 'investment' ? 'text-yellow-600' : 'text-red-600',
+                      'text-sm font-medium whitespace-nowrap tabular-nums',
+                      cand.type === 'revenue' ? 'text-emerald-700' : cand.type === 'investment' ? 'text-amber-700' : 'text-rose-700',
                     )}>
                       {cand.type === 'revenue' ? '+' : '-'}{formatCurrency(cand.amount, cand.currency)}
                     </span>
@@ -325,9 +325,9 @@ function MergeFutureDialogInner({
             {selectedFutureTx && mergedPreview && (
               <div className="space-y-3 pt-3 border-t border-border/60">
                 {hasCurrencyConflict && (
-                  <div className="space-y-2 rounded-lg border border-amber-300/80 bg-amber-50/80 p-2.5 dark:border-amber-800/70 dark:bg-amber-950/40">
-                    <div className="flex items-center gap-1.5 text-xs font-medium text-amber-900 dark:text-amber-200">
-                      <AlertTriangle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <div className="space-y-2 rounded-2xl bg-amber-50/90 p-3">
+                    <div className="flex items-center gap-1.5 text-xs font-medium text-amber-950">
+                      <AlertTriangle className="h-3.5 w-3.5 text-amber-700 shrink-0" />
                       Currency conflict ({transaction.currency} vs {selectedFutureTx.currency}) — choose which value to keep:
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -335,17 +335,17 @@ function MergeFutureDialogInner({
                         type="button"
                         onClick={() => setCurrencyChoice('incoming')}
                         className={cn(
-                          'min-w-0 text-left rounded-md border p-2 transition-colors bg-background cursor-pointer',
+                          'min-w-0 text-left rounded-xl p-2.5 transition-colors bg-white cursor-pointer',
                           currencyChoice === 'incoming'
-                            ? 'border-primary ring-1 ring-primary bg-primary/5'
-                            : 'hover:bg-muted/50',
+                            ? 'ring-2 ring-primary'
+                            : 'hover:bg-white/80',
                         )}
                       >
                         <div className="flex items-center justify-between gap-1">
-                          <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                          <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                             Incoming
                           </span>
-                          {currencyChoice === 'incoming' && <Check className="h-3 w-3 text-primary shrink-0" />}
+                          {currencyChoice === 'incoming' && <Check className="h-3.5 w-3.5 text-primary shrink-0" />}
                         </div>
                         <div className="text-sm font-semibold tabular-nums">
                           {formatCurrency(transaction.amount, transaction.currency)}
@@ -358,17 +358,17 @@ function MergeFutureDialogInner({
                         type="button"
                         onClick={() => setCurrencyChoice('matched')}
                         className={cn(
-                          'min-w-0 text-left rounded-md border p-2 transition-colors bg-background cursor-pointer',
+                          'min-w-0 text-left rounded-xl p-2.5 transition-colors bg-white cursor-pointer',
                           currencyChoice === 'matched'
-                            ? 'border-primary ring-1 ring-primary bg-primary/5'
-                            : 'hover:bg-muted/50',
+                            ? 'ring-2 ring-primary'
+                            : 'hover:bg-white/80',
                         )}
                       >
                         <div className="flex items-center justify-between gap-1">
-                          <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                          <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                             Matched
                           </span>
-                          {currencyChoice === 'matched' && <Check className="h-3 w-3 text-primary shrink-0" />}
+                          {currencyChoice === 'matched' && <Check className="h-3.5 w-3.5 text-primary shrink-0" />}
                         </div>
                         <div className="text-sm font-semibold tabular-nums">
                           {formatCurrency(selectedFutureTx.amount, selectedFutureTx.currency)}

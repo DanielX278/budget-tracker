@@ -163,7 +163,7 @@ export function SettingsDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="sm:max-w-3xl max-h-[88vh] flex flex-col gap-0 p-0 overflow-hidden rounded-2xl">
+        <DialogContent className="sm:max-w-3xl max-h-[88vh] flex flex-col gap-0 p-0 overflow-hidden rounded-3xl">
           {/* Header + Colored 5-Tab Pill Strip */}
           <div className="px-6 pt-6 pb-4 sm:px-8 sm:pt-7 border-b border-border/60 space-y-5 shrink-0">
             <DialogHeader className="space-y-1 text-left">
@@ -267,7 +267,7 @@ export function SettingsDialog({
               <Check
                 className={cn(
                   'h-4 w-4 transition-colors',
-                  justSaved ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground/60',
+                  justSaved ? 'text-emerald-700' : 'text-muted-foreground/60',
                 )}
               />
               <span className={justSaved ? 'text-foreground font-medium' : undefined}>

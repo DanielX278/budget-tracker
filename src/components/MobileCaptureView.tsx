@@ -11,7 +11,6 @@ import {
   Monitor,
   Unlink,
   Receipt,
-  Wallet,
   Share2,
   Eye,
   EyeOff,
@@ -1214,42 +1213,39 @@ export function MobileCaptureView({
 
   return (
     <div className="min-h-dvh bg-background text-foreground flex flex-col touch-manipulation">
-      {/* Minimal Sticky Header */}
-      <header className="sticky top-0 z-20 border-b border-border/60 bg-background/85 backdrop-blur-md px-4 py-3">
+      {/* Minimal Borderless Sticky Header */}
+      <header className="sticky top-0 z-20 bg-background/85 backdrop-blur-md px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3">
         <div className="max-w-md mx-auto flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="h-7 w-7 rounded-lg bg-foreground text-background flex items-center justify-center shrink-0">
-              <Wallet className="h-3.5 w-3.5" />
-            </div>
-            <span className="text-sm font-semibold tracking-tight truncate">Quick Capture</span>
-          </div>
+          <h1 className="text-lg font-bold tracking-tight text-foreground truncate">
+            Quick Capture
+          </h1>
 
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => clientRef.current?.reconnectNow()}
-              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium border transition-colors ${
+              className={`min-h-9 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
                 connState === 'connected'
-                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25'
+                  ? 'bg-emerald-50 text-emerald-800'
                   : connState === 'connecting'
-                    ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/25'
-                    : 'bg-muted/70 text-muted-foreground border-border'
+                    ? 'bg-amber-50 text-amber-800'
+                    : 'bg-card text-muted-foreground'
               }`}
               title="Tap to reconnect"
             >
               {connState === 'connected' ? (
                 <>
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  <span className="h-2 w-2 rounded-full bg-emerald-600" />
                   <span>Live</span>
                 </>
               ) : connState === 'connecting' ? (
                 <>
-                  <RefreshCw className="h-3 w-3 animate-spin" />
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
                   <span>Connecting</span>
                 </>
               ) : (
                 <>
-                  <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground/60" />
+                  <span className="h-2 w-2 rounded-full bg-muted-foreground/50" />
                   <span>Offline</span>
                 </>
               )}
@@ -1258,7 +1254,7 @@ export function MobileCaptureView({
             <button
               type="button"
               onClick={() => setSetupFilesOpen(true)}
-              className="h-7 w-7 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors"
+              className="h-11 w-11 -mr-1.5 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-card transition-colors"
               aria-label="Setup files and automation downloads"
               title="Setup files & automation downloads"
             >
@@ -1269,18 +1265,18 @@ export function MobileCaptureView({
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 px-4 pt-4 pb-6 max-w-md w-full mx-auto space-y-4">
-        {/* Remaining Balance Card (Visible Accounts) */}
-        <section className="rounded-2xl border border-border/80 bg-card p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+      <main className="flex-1 px-4 pt-2 pb-6 max-w-md w-full mx-auto space-y-4">
+        {/* Pastel Sky Balance Hero (Masked by default for public privacy) */}
+        <section className="rounded-3xl bg-sky-50/85 p-5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 min-w-0">
-              <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+              <span className="text-xs font-semibold uppercase tracking-wider text-foreground/65">
                 Remaining balance
               </span>
               {syncFreshnessLabel && (
                 <>
-                  <span className="text-muted-foreground/40 text-[11px]">·</span>
-                  <span className="text-[11px] text-muted-foreground truncate">{syncFreshnessLabel}</span>
+                  <span className="text-foreground/35 text-xs">·</span>
+                  <span className="text-xs text-foreground/65 truncate">{syncFreshnessLabel}</span>
                 </>
               )}
             </div>
@@ -1289,40 +1285,40 @@ export function MobileCaptureView({
               <button
                 type="button"
                 onClick={() => setBalancesVisible(v => !v)}
-                className="h-7 w-7 -mr-1 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors"
+                className="h-11 w-11 -mr-2 -my-2 rounded-full flex items-center justify-center text-foreground/70 hover:text-foreground hover:bg-white/70 transition-colors"
                 aria-label={balancesVisible ? 'Hide balances' : 'Reveal balances'}
                 title={balancesVisible ? 'Hide balances' : 'Reveal balances'}
               >
-                {balancesVisible ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                {balancesVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             )}
           </div>
 
-          <div className="mt-1.5">
+          <div className="mt-2">
             {hasBalanceData ? (
               <button
                 type="button"
                 onClick={() => setBalancesVisible(v => !v)}
-                className="group text-left focus:outline-none"
+                className="group text-left focus:outline-none min-h-11 flex items-center"
                 title={balancesVisible ? 'Tap to mask' : 'Tap to reveal'}
               >
                 {balancesVisible ? (
                   <p
-                    className={`text-[28px] leading-tight font-semibold tracking-tight tabular-nums ${
-                      visibleTotalInBase < 0 ? 'text-destructive' : 'text-foreground'
+                    className={`text-[30px] leading-tight font-bold tracking-tight tabular-nums ${
+                      visibleTotalInBase < 0 ? 'text-rose-700' : 'text-foreground'
                     }`}
                   >
                     {formatCurrency(visibleTotalInBase, baseCurrency)}
                   </p>
                 ) : (
-                  <p className="text-[28px] leading-tight font-semibold tracking-tight tabular-nums flex items-baseline gap-2">
-                    <span className="tracking-widest text-foreground/80">•••••</span>
-                    <span className="text-sm font-medium text-muted-foreground">{baseCurrency}</span>
+                  <p className="text-[30px] leading-tight font-bold tracking-tight tabular-nums flex items-baseline gap-2">
+                    <span className="tracking-widest text-foreground/85">•••••</span>
+                    <span className="text-sm font-semibold text-foreground/65">{baseCurrency}</span>
                   </p>
                 )}
               </button>
             ) : (
-              <p className="text-sm text-muted-foreground py-1">
+              <p className="text-sm text-foreground/70 py-1">
                 {connState === 'connected' ? 'Syncing balances…' : 'Open desktop to sync balances'}
               </p>
             )}
@@ -1330,7 +1326,7 @@ export function MobileCaptureView({
 
           {/* Visible Account Pills (Balance + 1-Tap Target Account Selector) */}
           {visibleAccounts.length > 0 && (
-            <div className="mt-3.5 pt-3 border-t border-border/50 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <div className="mt-4 pt-3.5 border-t border-black/[0.06] flex items-center gap-2 overflow-x-auto pb-0.5">
               {visibleAccounts.map((acc) => {
                 const active = selectedAccount === acc.name;
                 const hasNativeBalance = typeof acc.balance === 'number';
@@ -1339,18 +1335,18 @@ export function MobileCaptureView({
                     key={acc.id}
                     type="button"
                     onClick={() => setSelectedAccount(active ? '' : acc.name)}
-                    className={`shrink-0 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs transition-all border ${
+                    className={`shrink-0 min-h-9 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs transition-all ${
                       active
-                        ? 'bg-foreground text-background border-foreground shadow-xs'
-                        : 'bg-muted/55 text-foreground border-border/60 hover:bg-muted'
+                        ? 'bg-foreground text-background shadow-xs'
+                        : 'bg-white/85 text-foreground hover:bg-white'
                     }`}
                     title={active ? 'Tap to use automatic account matching' : `Tag next capture to ${acc.name}`}
                   >
-                    <span className="font-medium">{acc.name}</span>
+                    <span className="font-semibold">{acc.name}</span>
                     {hasNativeBalance && (
                       <span
-                        className={`text-[11px] tabular-nums ${
-                          active ? 'text-background/75' : 'text-muted-foreground'
+                        className={`text-xs tabular-nums ${
+                          active ? 'text-background/75' : 'text-foreground/65'
                         }`}
                       >
                         {balancesVisible ? formatCurrency(acc.balance!, acc.currency) : '•••'}
@@ -1369,9 +1365,9 @@ export function MobileCaptureView({
             type="button"
             disabled={processingMedia}
             onClick={() => cameraInputRef.current?.click()}
-            className="min-h-[118px] rounded-2xl bg-foreground text-background hover:bg-foreground/92 active:scale-[0.985] disabled:opacity-60 transition-all p-4 flex flex-col items-start justify-between text-left shadow-sm"
+            className="min-h-[124px] rounded-3xl bg-foreground text-background hover:bg-foreground/92 active:scale-[0.98] disabled:opacity-60 transition-all p-5 flex flex-col items-start justify-between text-left"
           >
-            <div className="h-10 w-10 rounded-xl bg-background/14 flex items-center justify-center">
+            <div className="h-10 w-10 rounded-2xl bg-white/14 flex items-center justify-center">
               {processingMedia ? (
                 <Loader2 className="h-5 w-5 animate-spin" />
               ) : (
@@ -1382,7 +1378,7 @@ export function MobileCaptureView({
               <div className="text-[15px] font-semibold leading-tight">
                 {processingMedia ? 'Working…' : 'Snap Receipt'}
               </div>
-              <div className="text-xs opacity-70 mt-0.5">Camera</div>
+              <div className="text-xs text-background/75 mt-0.5">Camera</div>
             </div>
           </button>
 
@@ -1390,9 +1386,9 @@ export function MobileCaptureView({
             type="button"
             disabled={processingMedia}
             onClick={() => void handlePasteFromClipboard()}
-            className="min-h-[118px] rounded-2xl border border-border bg-card hover:bg-muted/50 active:scale-[0.985] disabled:opacity-60 transition-all p-4 flex flex-col items-start justify-between text-left shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+            className="min-h-[124px] rounded-3xl bg-card hover:bg-accent/70 active:scale-[0.98] disabled:opacity-60 transition-all p-5 flex flex-col items-start justify-between text-left"
           >
-            <div className="h-10 w-10 rounded-xl bg-muted flex items-center justify-center text-foreground">
+            <div className="h-10 w-10 rounded-2xl bg-white flex items-center justify-center text-foreground">
               <ClipboardPaste className="h-5 w-5" />
             </div>
             <div>
@@ -1402,72 +1398,72 @@ export function MobileCaptureView({
           </button>
         </section>
 
-        {/* Smaller Composer Below: Type, Voice Record & Attachments */}
+        {/* Calm Warm-Stone Composer: Type, Voice Record & Attachments */}
         <form onSubmit={(e) => void handleSubmitText(e)} className="space-y-2">
-          <div className="rounded-2xl border border-border/90 bg-card shadow-[0_1px_2px_rgba(0,0,0,0.02)] focus-within:border-foreground/35 transition-colors overflow-hidden">
+          <div className="rounded-3xl bg-card focus-within:ring-2 focus-within:ring-ring/25 transition-all overflow-hidden">
             {/* Active account tag indicator (only when a specific account pill is selected) */}
             {selectedAccount && (
-              <div className="px-3 pt-2 pb-0.5 flex items-center justify-between text-[11px] text-muted-foreground">
+              <div className="px-4 pt-2.5 pb-0.5 flex items-center justify-between text-xs text-muted-foreground">
                 <span>
-                  Logging to <strong className="font-medium text-foreground">{selectedAccount}</strong>
+                  Logging to <strong className="font-semibold text-foreground">{selectedAccount}</strong>
                 </span>
                 <button
                   type="button"
                   onClick={() => setSelectedAccount('')}
-                  className="inline-flex items-center gap-0.5 hover:text-foreground transition-colors"
+                  className="inline-flex items-center gap-0.5 font-medium hover:text-foreground transition-colors"
                 >
                   <span>Auto</span>
-                  <X className="h-3 w-3" />
+                  <X className="h-3.5 w-3.5" />
                 </button>
               </div>
             )}
 
             {/* Live Recording Strip */}
             {voiceMode !== 'idle' && (
-              <div className="px-3 py-1.5 bg-destructive/8 border-b border-destructive/15 flex items-center justify-between text-xs text-destructive">
+              <div className="px-4 py-2 bg-rose-50 flex items-center justify-between text-xs text-rose-800">
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="h-2 w-2 rounded-full bg-destructive animate-pulse shrink-0" />
-                  <span className="font-medium truncate">
+                  <span className="h-2 w-2 rounded-full bg-rose-600 animate-pulse shrink-0" />
+                  <span className="font-semibold truncate">
                     {voiceMode === 'speech' ? 'Listening…' : `Recording ${formatDuration(recordSeconds)}`}
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={stopVoiceCapture}
-                  className="text-[11px] font-semibold uppercase tracking-wide hover:underline shrink-0"
+                  className="text-xs font-semibold uppercase tracking-wide hover:underline shrink-0"
                 >
                   Stop
                 </button>
               </div>
             )}
 
-            <div className="flex items-center gap-1 px-2 py-1.5">
+            <div className="flex items-center gap-1 p-1.5">
               {/* Attachments Popover: Gallery, PDF, EML/Text */}
               <Popover open={attachMenuOpen} onOpenChange={setAttachMenuOpen}>
                 <PopoverTrigger asChild>
                   <button
                     type="button"
                     disabled={processingMedia}
-                    className="h-8 w-8 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors shrink-0 disabled:opacity-50"
+                    className="h-11 w-11 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-white/75 transition-colors shrink-0 disabled:opacity-50"
                     aria-label="Attach photo, PDF, or email file"
                     title="Attach photo, PDF, or email file"
                   >
                     <Paperclip className="h-4 w-4" />
                   </button>
                 </PopoverTrigger>
-                <PopoverContent align="start" side="top" sideOffset={8} className="w-52 p-1.5 rounded-xl">
+                <PopoverContent align="start" side="top" sideOffset={8} className="w-56 p-1.5 rounded-2xl">
                   <button
                     type="button"
                     onClick={() => {
                       setAttachMenuOpen(false);
                       galleryInputRef.current?.click();
                     }}
-                    className="w-full flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium hover:bg-muted transition-colors text-left"
+                    className="w-full min-h-11 flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium hover:bg-card transition-colors text-left"
                   >
                     <ImageIcon className="h-4 w-4 text-muted-foreground shrink-0" />
                     <div>
                       <div>Photo Library</div>
-                      <div className="text-[10px] font-normal text-muted-foreground">Receipt or screenshot</div>
+                      <div className="text-[11px] font-normal text-muted-foreground">Receipt or screenshot</div>
                     </div>
                   </button>
                   <button
@@ -1476,12 +1472,12 @@ export function MobileCaptureView({
                       setAttachMenuOpen(false);
                       pdfInputRef.current?.click();
                     }}
-                    className="w-full flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium hover:bg-muted transition-colors text-left"
+                    className="w-full min-h-11 flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium hover:bg-card transition-colors text-left"
                   >
                     <FileText className="h-4 w-4 text-muted-foreground shrink-0" />
                     <div>
                       <div>PDF Receipt</div>
-                      <div className="text-[10px] font-normal text-muted-foreground">Invoice or bill (.pdf)</div>
+                      <div className="text-[11px] font-normal text-muted-foreground">Invoice or bill (.pdf)</div>
                     </div>
                   </button>
                   <button
@@ -1490,12 +1486,12 @@ export function MobileCaptureView({
                       setAttachMenuOpen(false);
                       emailFileInputRef.current?.click();
                     }}
-                    className="w-full flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium hover:bg-muted transition-colors text-left"
+                    className="w-full min-h-11 flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium hover:bg-card transition-colors text-left"
                   >
                     <Mail className="h-4 w-4 text-muted-foreground shrink-0" />
                     <div>
                       <div>Email / Text File</div>
-                      <div className="text-[10px] font-normal text-muted-foreground">.eml, .txt, or .html</div>
+                      <div className="text-[11px] font-normal text-muted-foreground">.eml, .txt, or .html</div>
                     </div>
                   </button>
                 </PopoverContent>
@@ -1511,7 +1507,7 @@ export function MobileCaptureView({
                   setTextInput(e.target.value);
                 }}
                 placeholder={`12.50 coffee, 45 ${baseCurrency} coop…`}
-                className="flex-1 min-w-0 bg-transparent text-base outline-none placeholder:text-muted-foreground/60 py-1.5 px-1"
+                className="flex-1 min-w-0 bg-transparent text-base outline-none placeholder:text-muted-foreground py-2 px-1"
                 autoComplete="off"
               />
 
@@ -1520,22 +1516,22 @@ export function MobileCaptureView({
                 type="button"
                 disabled={processingMedia}
                 onClick={handleToggleVoice}
-                className={`h-8 w-8 rounded-full flex items-center justify-center transition-colors shrink-0 disabled:opacity-50 ${
+                className={`h-11 w-11 rounded-full flex items-center justify-center transition-colors shrink-0 disabled:opacity-50 ${
                   voiceMode !== 'idle'
-                    ? 'bg-destructive/15 text-destructive'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/80'
+                    ? 'bg-rose-100 text-rose-700'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-white/75'
                 }`}
                 aria-label={voiceMode !== 'idle' ? 'Stop voice recording' : 'Record voice note'}
                 title={voiceMode !== 'idle' ? 'Stop voice recording' : 'Dictate or record voice note'}
               >
-                {voiceMode !== 'idle' ? <Square className="h-3.5 w-3.5 fill-current" /> : <Mic className="h-4 w-4" />}
+                {voiceMode !== 'idle' ? <Square className="h-4 w-4 fill-current" /> : <Mic className="h-4 w-4" />}
               </button>
 
-              {/* Compact Send Button */}
+              {/* Send Button */}
               <button
                 type="submit"
                 disabled={!displayTextValue.trim()}
-                className="h-8 w-8 rounded-full bg-foreground text-background hover:bg-foreground/90 disabled:opacity-25 flex items-center justify-center transition-all shrink-0"
+                className="h-10 w-10 rounded-full bg-foreground text-background hover:bg-foreground/90 active:scale-[0.96] disabled:opacity-25 flex items-center justify-center transition-all shrink-0"
                 aria-label="Send transaction"
               >
                 <ArrowUp className="h-4 w-4" />
@@ -1593,16 +1589,16 @@ export function MobileCaptureView({
 
         {/* Pre-Reconciliation Review Banner */}
         {preReconciliationItems.length > 0 && (
-          <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 space-y-2.5 text-xs text-amber-900 dark:text-amber-200">
-            <div className="flex items-start gap-2">
-              <History className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+          <div className="rounded-3xl bg-amber-50/95 p-4 space-y-3 text-xs text-amber-950">
+            <div className="flex items-start gap-2.5">
+              <History className="h-4 w-4 shrink-0 mt-0.5 text-amber-800" />
               <div className="space-y-0.5 leading-snug">
                 <p className="font-semibold text-foreground">
                   {preReconciliationItems.length}{' '}
                   {preReconciliationItems.length === 1 ? 'capture is' : 'captures are'} from before your last balance reconciliation
                   {preReconciliationLabel ? ` (${preReconciliationLabel})` : ''}
                 </p>
-                <p className="text-muted-foreground">
+                <p className="text-foreground/75">
                   Paused so they won&apos;t change your current cash. Discard them or upload as past (reconciled) history whenever you&apos;re ready.
                 </p>
               </div>
@@ -1612,7 +1608,7 @@ export function MobileCaptureView({
                 type="button"
                 size="sm"
                 variant="default"
-                className="h-7 px-2.5 text-xs gap-1.5"
+                className="min-h-9 text-xs gap-1.5"
                 disabled={connState !== 'connected'}
                 onClick={() => void handleUploadAllPreReconciliation()}
                 title={
@@ -1621,7 +1617,7 @@ export function MobileCaptureView({
                     : 'Connect to desktop to upload'
                 }
               >
-                <Upload className="h-3 w-3" />
+                <Upload className="h-3.5 w-3.5" />
                 <span>
                   {connState === 'connected'
                     ? `Upload ${preReconciliationItems.length > 1 ? 'all ' : ''}as past (no cash impact)`
@@ -1631,11 +1627,11 @@ export function MobileCaptureView({
               <Button
                 type="button"
                 size="sm"
-                variant="outline"
-                className="h-7 px-2.5 text-xs gap-1 text-destructive hover:text-destructive border-destructive/30 hover:bg-destructive/10"
+                variant="secondary"
+                className="min-h-9 text-xs gap-1 bg-white/85 text-rose-700 hover:bg-white hover:text-rose-800"
                 onClick={() => void handleDiscardAllPreReconciliation()}
               >
-                <Trash2 className="h-3 w-3" />
+                <Trash2 className="h-3.5 w-3.5" />
                 <span>Discard {preReconciliationItems.length > 1 ? 'all' : ''}</span>
               </Button>
             </div>
@@ -1644,18 +1640,18 @@ export function MobileCaptureView({
 
         {/* Offline Queue Banner */}
         {pendingCount > 0 && connState !== 'connected' && (
-          <div className="rounded-xl border border-amber-500/25 bg-amber-500/8 px-3 py-2 flex items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-300">
+          <div className="rounded-3xl bg-amber-50/90 px-4 py-3 flex items-center justify-between gap-2 text-xs text-amber-950">
             <div className="flex items-start gap-2 min-w-0">
-              <Clock className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+              <Clock className="h-4 w-4 shrink-0 mt-0.5 text-amber-800" />
               <span className="leading-snug">
                 <strong>{pendingCount}</strong> queued on phone — keep this page open while desktop is open to sync (or tap Share to save to Vault Inbox).
               </span>
             </div>
             <Button
               type="button"
-              size="sm"
-              variant="ghost"
-              className="h-6 px-2 text-xs shrink-0"
+              size="xs"
+              variant="secondary"
+              className="bg-white/85 hover:bg-white shrink-0"
               onClick={() => clientRef.current?.reconnectNow()}
             >
               Retry
@@ -1665,8 +1661,8 @@ export function MobileCaptureView({
 
         {/* Unregistered / Failed OCR Banner */}
         {failedCount > 0 && (
-          <div className="rounded-xl border border-destructive/30 bg-destructive/8 px-3 py-2 flex items-center gap-2 text-xs text-destructive">
-            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+          <div className="rounded-3xl bg-rose-50/95 px-4 py-3 flex items-center gap-2.5 text-xs text-rose-900">
+            <AlertCircle className="h-4 w-4 shrink-0 text-rose-700" />
             <span className="leading-snug">
               <strong>{failedCount}</strong> {failedCount === 1 ? 'capture was' : 'captures were'} not registered — tap the pencil icon to enter the amount.
             </span>
@@ -1674,24 +1670,24 @@ export function MobileCaptureView({
         )}
 
         {/* Recent Captures */}
-        <section className="space-y-2 pt-1">
-          <div className="flex items-center justify-between px-0.5">
+        <section className="space-y-2.5 pt-1">
+          <div className="flex items-center justify-between px-1">
             <div className="flex items-center gap-1.5">
-              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Recent {items.length > 0 ? `(${items.length})` : ''}
               </h2>
               <Popover>
                 <PopoverTrigger asChild>
                   <button
                     type="button"
-                    className="h-5 w-5 rounded-full inline-flex items-center justify-center text-muted-foreground/80 hover:text-foreground hover:bg-muted/70 transition-colors"
+                    className="h-7 w-7 rounded-full inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-card transition-colors"
                     aria-label="How duplicate detection works"
                     title="How duplicate detection works"
                   >
                     <Info className="h-3.5 w-3.5" />
                   </button>
                 </PopoverTrigger>
-                <PopoverContent align="start" side="top" sideOffset={6} className="w-72 p-3 rounded-xl text-xs space-y-2">
+                <PopoverContent align="start" side="top" sideOffset={6} className="w-72 p-4 rounded-2xl text-xs space-y-2">
                   <p className="font-semibold text-foreground">How duplicates are detected</p>
                   <p className="text-muted-foreground leading-relaxed">
                     Desktop automatically skips a capture if it matches an existing logged transaction:
@@ -1702,7 +1698,7 @@ export function MobileCaptureView({
                     <li>Same amount &amp; currency within 15 minutes across channels (e.g. Apple Pay + receipt photo).</li>
                   </ul>
                   <p className="text-muted-foreground leading-relaxed pt-0.5">
-                    If a real repeat purchase was skipped, tap <strong className="text-foreground font-medium">Log anyway</strong> next to the pencil icon.
+                    If a real repeat purchase was skipped, tap <strong className="text-foreground font-semibold">Log anyway</strong> next to the pencil icon.
                   </p>
                 </PopoverContent>
               </Popover>
@@ -1711,7 +1707,7 @@ export function MobileCaptureView({
               <button
                 type="button"
                 onClick={() => void clearSyncedOutboxItems().then(() => refreshItems())}
-                className="text-[11px] text-muted-foreground hover:text-foreground transition-colors"
+                className="text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
               >
                 Clear synced
               </button>
@@ -1719,11 +1715,11 @@ export function MobileCaptureView({
           </div>
 
           {items.length === 0 ? (
-            <p className="text-xs text-muted-foreground/80 px-0.5 py-2">
+            <p className="text-xs text-muted-foreground px-1 py-2 leading-relaxed">
               No recent captures yet. Snap a receipt, paste a screenshot, or type/dictate an expense above.
             </p>
           ) : (
-            <div className="rounded-2xl border border-border/80 bg-card divide-y divide-border/60 overflow-hidden">
+            <div className="rounded-3xl bg-card divide-y divide-black/[0.05] overflow-hidden">
               {items.map((item) => {
                 const effectiveAmount =
                   item.pendingPatch?.amount ?? item.manualOverride?.amount ?? item.loggedAmount;
@@ -1747,42 +1743,42 @@ export function MobileCaptureView({
                 return (
                   <div
                     key={item.id}
-                    className={`px-3 py-2.5 flex items-center justify-between gap-2.5 ${
+                    className={`px-4 py-3 flex items-center justify-between gap-2.5 ${
                       item.status === 'failed'
-                        ? 'bg-destructive/[0.04]'
+                        ? 'bg-rose-50/75'
                         : isHeldPreReconciliation
-                          ? 'bg-amber-500/[0.06]'
+                          ? 'bg-amber-50/75'
                           : ''
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
                       {item.status === 'synced' && item.wasDuplicate ? (
-                        <AlertCircle className="h-4 w-4 text-amber-500 shrink-0" />
+                        <AlertCircle className="h-4 w-4 text-amber-700 shrink-0" />
                       ) : item.status === 'synced' ? (
-                        <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
+                        <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" />
                       ) : item.status === 'failed' ? (
-                        <AlertCircle className="h-4 w-4 text-destructive shrink-0" />
+                        <AlertCircle className="h-4 w-4 text-rose-700 shrink-0" />
                       ) : isHeldPreReconciliation ? (
-                        <History className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                        <History className="h-4 w-4 text-amber-800 shrink-0" />
                       ) : (
-                        <Clock className="h-4 w-4 text-amber-500 shrink-0" />
+                        <Clock className="h-4 w-4 text-amber-700 shrink-0" />
                       )}
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 min-w-0">
                           {renderItemIcon(item)}
-                          <span className="text-xs font-medium truncate">{effectiveTitle}</span>
+                          <span className="text-sm font-medium truncate">{effectiveTitle}</span>
                           {typeof effectiveAmount === 'number' && effectiveAmount > 0 && (
-                            <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-foreground">
+                            <span className="shrink-0 rounded-full bg-white/85 px-2 py-0.5 text-xs font-semibold tabular-nums text-foreground">
                               {formatCurrency(effectiveAmount, effectiveCurrency)}
                             </span>
                           )}
                         </div>
                         <p
-                          className={`text-[11px] flex items-center gap-1.5 mt-0.5 truncate ${
+                          className={`text-xs flex items-center gap-1.5 mt-0.5 truncate ${
                             item.status === 'failed'
-                              ? 'text-destructive font-medium'
+                              ? 'text-rose-700 font-medium'
                               : isHeldPreReconciliation
-                                ? 'text-amber-700 dark:text-amber-400 font-medium'
+                                ? 'text-amber-800 font-medium'
                                 : 'text-muted-foreground'
                           }`}
                         >
@@ -1810,65 +1806,65 @@ export function MobileCaptureView({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-0.5 shrink-0">
+                    <div className="flex items-center gap-1 shrink-0">
                       {isHeldPreReconciliation && (
                         <button
                           type="button"
                           disabled={connState !== 'connected'}
                           onClick={() => void handleUploadPreReconciliationItem(item)}
-                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium bg-amber-500/15 text-amber-800 dark:text-amber-300 hover:bg-amber-500/25 disabled:opacity-45 border border-amber-500/30 transition-colors mr-0.5"
+                          className="min-h-9 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium bg-amber-100/90 text-amber-900 hover:bg-amber-200/80 disabled:opacity-45 transition-colors"
                           title={
                             connState === 'connected'
                               ? 'Upload as past (reconciled) without changing current cash'
                               : 'Connect to desktop to upload'
                           }
                         >
-                          <Upload className="h-3 w-3" />
-                          <span>Upload (past)</span>
+                          <Upload className="h-3.5 w-3.5" />
+                          <span>Upload</span>
                         </button>
                       )}
                       {item.status === 'synced' && item.wasDuplicate && (
                         <button
                           type="button"
                           onClick={() => void handleForceLogDuplicate(item)}
-                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium bg-amber-500/12 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 border border-amber-500/25 transition-colors mr-0.5"
+                          className="min-h-9 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium bg-amber-100/90 text-amber-900 hover:bg-amber-200/80 transition-colors"
                           title="Bypass duplicate check and log this transaction on desktop"
                         >
-                          <Plus className="h-3 w-3" />
+                          <Plus className="h-3.5 w-3.5" />
                           <span>Log anyway</span>
                         </button>
                       )}
                       <button
                         type="button"
                         onClick={() => openEditModal(item)}
-                        className={`p-1.5 rounded-md transition-colors ${
+                        className={`h-9 w-9 rounded-full flex items-center justify-center transition-colors ${
                           item.status === 'failed'
-                            ? 'text-destructive bg-destructive/10 hover:bg-destructive/15'
-                            : 'text-muted-foreground hover:text-foreground hover:bg-muted/70'
+                            ? 'text-rose-700 bg-rose-100 hover:bg-rose-200/80'
+                            : 'text-muted-foreground hover:text-foreground hover:bg-white/75'
                         }`}
                         title="Edit expense details"
                         aria-label="Edit capture"
                       >
-                        <Pencil className="h-3.5 w-3.5" />
+                        <Pencil className="h-4 w-4" />
                       </button>
                       {item.status === 'pending' && !isHeldPreReconciliation && !item.importAsReconciled && (
                         <button
                           type="button"
                           onClick={() => void handleShareItemToFolder(item)}
-                          className="p-1.5 text-muted-foreground hover:text-foreground rounded-md transition-colors"
+                          className="h-9 w-9 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-white/75 transition-colors"
                           title="Save to BudgetTracker/inbox/ folder"
                           aria-label="Save capture to inbox folder"
                         >
-                          <Share2 className="h-3.5 w-3.5" />
+                          <Share2 className="h-4 w-4" />
                         </button>
                       )}
                       <button
                         type="button"
                         onClick={() => void deleteOutboxItem(item.id).then(() => refreshItems())}
-                        className="p-1.5 text-muted-foreground hover:text-destructive rounded-md transition-colors"
+                        className="h-9 w-9 rounded-full flex items-center justify-center text-muted-foreground hover:text-rose-700 hover:bg-rose-50 transition-colors"
                         aria-label="Delete capture"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
                   </div>
@@ -1882,23 +1878,23 @@ export function MobileCaptureView({
       {/* Edit Capture Sheet / Modal */}
       {editingItem && (
         <div
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setEditingItem(null)}
         >
           <div
-            className="w-full max-w-md rounded-t-2xl sm:rounded-2xl border border-border bg-card p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl space-y-3.5 max-h-[90dvh] overflow-y-auto"
+            className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-white p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-[0_24px_48px_-12px_rgba(22,24,29,0.22)] space-y-4 max-h-[90dvh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-start justify-between gap-2">
               <div>
-                <h3 className="text-sm font-semibold">
+                <h3 className="text-base font-semibold">
                   {editingItem.status === 'failed'
                     ? 'Enter Receipt Details'
                     : editingItem.status === 'synced' || editingItem.status === 'pending_update'
                       ? 'Edit Logged Expense'
                       : 'Edit Pending Expense'}
                 </h3>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground mt-0.5">
                   {editingItem.status === 'failed'
                     ? 'OCR could not read a total. Enter it below to log on desktop.'
                     : editingItem.syncedTransactionId
@@ -1909,7 +1905,7 @@ export function MobileCaptureView({
               <button
                 type="button"
                 onClick={() => setEditingItem(null)}
-                className="h-7 w-7 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted"
+                className="h-9 w-9 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-card shrink-0"
                 aria-label="Close editor"
               >
                 <X className="h-4 w-4" />
@@ -1917,26 +1913,26 @@ export function MobileCaptureView({
             </div>
 
             {editingItem.imageBase64 && (
-              <div className="rounded-xl border border-border/70 bg-muted/30 p-1.5 flex justify-center">
+              <div className="rounded-2xl bg-card p-2 flex justify-center">
                 <img
                   src={`data:${editingItem.imageMimeType || 'image/jpeg'};base64,${editingItem.imageBase64}`}
                   alt="Receipt preview"
-                  className="max-h-44 rounded-lg object-contain"
+                  className="max-h-44 rounded-xl object-contain"
                 />
               </div>
             )}
 
-            <form onSubmit={(e) => void handleSaveEdit(e)} className="space-y-3">
+            <form onSubmit={(e) => void handleSaveEdit(e)} className="space-y-3.5">
               {/* Type segmented toggle */}
-              <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted/60 p-1 text-xs">
+              <div className="grid grid-cols-3 gap-1 rounded-full bg-card p-1 text-xs">
                 {(['expense', 'revenue', 'investment'] as const).map((t) => (
                   <button
                     key={t}
                     type="button"
                     onClick={() => setEditType(t)}
-                    className={`rounded-lg py-1.5 font-medium capitalize transition-colors ${
+                    className={`min-h-9 rounded-full py-1.5 font-semibold capitalize transition-all ${
                       editType === t
-                        ? 'bg-background text-foreground shadow-xs'
+                        ? 'bg-white text-foreground shadow-xs'
                         : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
@@ -1946,9 +1942,9 @@ export function MobileCaptureView({
               </div>
 
               {/* Amount + Currency */}
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-3 gap-2.5">
                 <div className="col-span-2 space-y-1">
-                  <label className="text-[11px] font-medium text-muted-foreground">Amount</label>
+                  <label className="text-xs font-medium text-muted-foreground">Amount</label>
                   <input
                     type="text"
                     inputMode="decimal"
@@ -1959,15 +1955,15 @@ export function MobileCaptureView({
                     }}
                     placeholder="e.g. 14.50"
                     autoFocus
-                    className="w-full rounded-xl border border-border bg-background px-3 py-2 text-base tabular-nums outline-none focus:border-foreground/40"
+                    className="w-full min-h-11 rounded-2xl bg-card px-3.5 py-2 text-base tabular-nums outline-none focus:ring-2 focus:ring-ring/25"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-muted-foreground">Currency</label>
+                  <label className="text-xs font-medium text-muted-foreground">Currency</label>
                   <select
                     value={editCurrency}
                     onChange={(e) => setEditCurrency(e.target.value as Currency)}
-                    className="w-full rounded-xl border border-border bg-background px-2.5 py-2 text-base outline-none focus:border-foreground/40"
+                    className="w-full min-h-11 rounded-2xl bg-card px-3 py-2 text-base outline-none focus:ring-2 focus:ring-ring/25"
                   >
                     {SUPPORTED_CURRENCIES.map((cur) => (
                       <option key={cur} value={cur}>
@@ -1980,24 +1976,24 @@ export function MobileCaptureView({
 
               {/* Description */}
               <div className="space-y-1">
-                <label className="text-[11px] font-medium text-muted-foreground">Description / Merchant</label>
+                <label className="text-xs font-medium text-muted-foreground">Description / Merchant</label>
                 <input
                   type="text"
                   value={editDescription}
                   onChange={(e) => setEditDescription(e.target.value)}
                   placeholder="e.g. Coop, Coffee, Pharmacy"
-                  className="w-full rounded-xl border border-border bg-background px-3 py-2 text-base outline-none focus:border-foreground/40"
+                  className="w-full min-h-11 rounded-2xl bg-card px-3.5 py-2 text-base outline-none focus:ring-2 focus:ring-ring/25"
                 />
               </div>
 
               {/* Account */}
               {visibleAccounts.length > 0 && (
                 <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-muted-foreground">Account</label>
+                  <label className="text-xs font-medium text-muted-foreground">Account</label>
                   <select
                     value={editAccount}
                     onChange={(e) => setEditAccount(e.target.value)}
-                    className="w-full rounded-xl border border-border bg-background px-2.5 py-2 text-base outline-none focus:border-foreground/40"
+                    className="w-full min-h-11 rounded-2xl bg-card px-3 py-2 text-base outline-none focus:ring-2 focus:ring-ring/25"
                   >
                     <option value="">Automatic</option>
                     {visibleAccounts.map((acc) => (
@@ -2011,16 +2007,16 @@ export function MobileCaptureView({
 
               {editError && <p className="text-xs text-destructive">{editError}</p>}
 
-              <div className="flex items-center gap-2 pt-1">
+              <div className="flex items-center gap-2.5 pt-1">
                 <Button
                   type="button"
-                  variant="outline"
-                  className="flex-1 rounded-xl"
+                  variant="secondary"
+                  className="flex-1 min-h-11"
                   onClick={() => setEditingItem(null)}
                 >
                   Cancel
                 </Button>
-                <Button type="submit" className="flex-1 rounded-xl">
+                <Button type="submit" className="flex-1 min-h-11">
                   {editingItem.status === 'failed' ? 'Save & Send' : 'Save Changes'}
                 </Button>
               </div>
@@ -2035,24 +2031,24 @@ export function MobileCaptureView({
         metadata={metadata}
       />
 
-      {/* Subtle Footer */}
-      <footer className="border-t border-border/60 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] mt-auto">
-        <div className="max-w-md mx-auto flex items-center justify-between text-xs text-muted-foreground">
+      {/* Calm Safe-Area Footer */}
+      <footer className="px-4 py-3 pb-[max(1rem,env(safe-area-inset-bottom))] mt-auto">
+        <div className="max-w-md mx-auto flex items-center justify-between text-xs font-medium text-muted-foreground">
           <button
             type="button"
             onClick={handleOpenFullApp}
-            className="inline-flex items-center gap-1.5 hover:text-foreground transition-colors"
+            className="min-h-11 inline-flex items-center gap-1.5 hover:text-foreground transition-colors"
           >
-            <Monitor className="h-3.5 w-3.5" />
+            <Monitor className="h-4 w-4" />
             <span>Open Full App</span>
           </button>
 
           <button
             type="button"
             onClick={handleUnpair}
-            className="inline-flex items-center gap-1.5 hover:text-destructive transition-colors"
+            className="min-h-11 inline-flex items-center gap-1.5 hover:text-destructive transition-colors"
           >
-            <Unlink className="h-3.5 w-3.5" />
+            <Unlink className="h-4 w-4" />
             <span>Unpair</span>
           </button>
         </div>

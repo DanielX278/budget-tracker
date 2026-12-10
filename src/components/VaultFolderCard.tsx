@@ -41,7 +41,7 @@ export function VaultFolderCard({ sync, compact = false }: VaultFolderCardProps)
   } = sync;
 
   return (
-    <div className="rounded-xl border bg-card p-4 space-y-3.5">
+    <div className="rounded-3xl bg-card p-5 space-y-3.5">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="space-y-0.5">
           <div className="flex items-center gap-2 flex-wrap">
@@ -49,7 +49,7 @@ export function VaultFolderCard({ sync, compact = false }: VaultFolderCardProps)
               <FolderSync className="h-4 w-4 text-primary" />
               Synced Vault &amp; Inbox Folder
             </h3>
-            <Badge variant="secondary" className="text-[10px] font-medium">
+            <Badge variant="secondary" className="text-[11px] font-medium bg-white/85 border-0">
               Primary · $0 Zero-Account
             </Badge>
           </div>
@@ -59,13 +59,13 @@ export function VaultFolderCard({ sync, compact = false }: VaultFolderCardProps)
         </div>
 
         <Badge
-          variant="outline"
-          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium shrink-0 ${
+          variant="secondary"
+          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium shrink-0 border-0 ${
             vaultStatus === 'connected'
-              ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30'
+              ? 'bg-emerald-100/90 text-emerald-800'
               : vaultStatus === 'needs_permission'
-                ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30'
-                : 'bg-muted text-muted-foreground border-border'
+                ? 'bg-amber-100/90 text-amber-800'
+                : 'bg-white/80 text-muted-foreground'
           }`}
         >
           {vaultStatus === 'connected' ? (
@@ -93,14 +93,14 @@ export function VaultFolderCard({ sync, compact = false }: VaultFolderCardProps)
       </div>
 
       {!vaultSupported ? (
-        <div className="rounded-lg border bg-muted/40 p-3 text-xs text-muted-foreground leading-relaxed">
+        <div className="rounded-2xl bg-white/75 p-3.5 text-xs text-muted-foreground leading-relaxed">
           Your current browser does not expose the desktop File System Access API (available in <strong>Chrome, Edge, Brave, and Arc</strong> on macOS &amp; Windows). Your database stays safe in local IndexedDB, and you can use <strong>WebRTC P2P Pairing</strong> or the <strong>Todoist HTTP Bridge</strong> below in any browser including Safari and Firefox.
         </div>
       ) : (
         <>
           {pendingDiskVault && (
-            <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 space-y-2 text-xs">
-              <div className="flex items-start gap-2 text-amber-900 dark:text-amber-200">
+            <div className="rounded-2xl bg-amber-50/95 p-3.5 space-y-2 text-xs">
+              <div className="flex items-start gap-2 text-amber-950">
                 <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
                 <div className="space-y-0.5">
                   <p className="font-semibold">
@@ -136,7 +136,7 @@ export function VaultFolderCard({ sync, compact = false }: VaultFolderCardProps)
 
           {vaultStatus === 'connected' ? (
             <div className="space-y-2.5">
-              <div className="rounded-lg border bg-muted/30 px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
+              <div className="rounded-2xl bg-white/80 px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
                 <div className="space-y-0.5">
                   <p className="font-medium text-foreground">
                     Folder: <code className="font-mono">{vaultFolderName}/</code>
@@ -176,7 +176,7 @@ export function VaultFolderCard({ sync, compact = false }: VaultFolderCardProps)
               )}
             </div>
           ) : vaultStatus === 'needs_permission' ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-amber-50/90 px-3.5 py-2.5 text-xs">
               <p className="text-muted-foreground">
                 Browser restarted — click once to re-grant access to <strong className="text-foreground">{vaultFolderName}/</strong>.
               </p>
