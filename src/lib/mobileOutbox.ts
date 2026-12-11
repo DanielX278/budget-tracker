@@ -341,6 +341,7 @@ export interface StagedSharePayload {
   text?: string;
   url?: string;
   images?: Array<{ name: string; type: string; bytes: ArrayBuffer }>;
+  files?: Array<{ name: string; type: string; bytes: ArrayBuffer }>;
 }
 
 export async function consumeStagedSharePayloads(): Promise<StagedSharePayload[]> {

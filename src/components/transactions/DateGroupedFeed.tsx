@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import {
-  Check, Eye, EyeOff, FolderOpen, GitMerge, Mail, Pencil, Repeat, Tag, Trash2, CalendarClock, ArrowLeftRight,
+  Check, Eye, EyeOff, GitMerge, Mail, Pencil, Repeat, Tag, Trash2, CalendarClock, ArrowLeftRight,
 } from 'lucide-react';
 import { convertCurrency, formatCurrency } from '@/lib/currency-service';
 import { cn, formatDisplayDate } from '@/lib/utils';
@@ -104,6 +104,10 @@ export interface DateGroupedFeedProps {
   onEditTx: (tx: Transaction) => void;
   onDeleteTx: (tx: Transaction) => void;
   onEditProjectItem: (item: ProjectItem) => void;
+  onProjectItemCategorySelect: (item: ProjectItem, category: string | undefined) => void;
+  onProjectItemProjectSelect: (item: ProjectItem, projectId: string | undefined, estimateBudgetId?: string | undefined) => void;
+  onProjectItemAccountSelect: (item: ProjectItem, accountId: string | undefined) => void;
+  onDeleteProjectItem: (item: ProjectItem) => void;
 }
 
 export function DateGroupedFeed({
@@ -146,6 +150,10 @@ export function DateGroupedFeed({
   onEditTx,
   onDeleteTx,
   onEditProjectItem,
+  onProjectItemCategorySelect,
+  onProjectItemProjectSelect,
+  onProjectItemAccountSelect,
+  onDeleteProjectItem,
 }: DateGroupedFeedProps) {
   const hasActiveSelection = selectedTxIds.size > 0;
 
@@ -187,16 +195,16 @@ export function DateGroupedFeed({
   return (
     <div className="space-y-5">
       {groups.map(group => (
-        <div key={group.date || 'undated'} className="space-y-1.5">
+        <div key={group.date || 'undated'} className="space-y-2">
           {/* Quiet Date Subheader */}
-          <div className="flex items-center justify-between gap-3 px-2.5 pt-1">
+          <div className="flex items-center justify-between gap-3 px-2.5 pt-1.5">
             <span className="text-[13px] font-semibold text-muted-foreground tabular-nums">
               {formatGroupDateHeading(group.date, todayIso)}
             </span>
             {group.hasCashflowItems && Math.abs(group.netBase) > 0.005 && (
               <span
                 className={cn(
-                  'text-xs font-medium tabular-nums',
+                  'text-xs font-semibold tabular-nums',
                   group.netBase > 0 ? 'text-emerald-700' : 'text-muted-foreground',
                 )}
               >
@@ -207,7 +215,7 @@ export function DateGroupedFeed({
           </div>
 
           {/* Group Rows */}
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             {group.items.map(row => {
               const regTx = row.rawTx ?? null;
               const piItem = row.rawProjectItem ?? null;
@@ -221,11 +229,11 @@ export function DateGroupedFeed({
                   <div
                     key={key}
                     className={cn(
-                      'rounded-2xl px-4 py-2 flex items-center justify-center gap-2 text-xs',
-                      isRevenue ? 'bg-emerald-50/90 text-emerald-900' : 'bg-rose-50/90 text-rose-900',
+                      'rounded-2xl px-4 py-2.5 flex items-center justify-center gap-2 text-xs',
+                      isRevenue ? 'bg-[#E7F8F0] text-[#064E3B]' : 'bg-[#FFEBEF] text-[#881337]',
                     )}
                   >
-                    <span className="font-medium">Balance Reconciliation</span>
+                    <span className="font-bold">Balance Reconciliation</span>
                     <span className={cn('font-semibold tabular-nums', isRevenue ? 'text-emerald-800' : 'text-rose-800')}>
                       {isRevenue ? '+' : '−'}{formatCurrency(regTx.amount, regTx.currency)}
                     </span>
@@ -241,17 +249,17 @@ export function DateGroupedFeed({
                   <div
                     key={key}
                     className={cn(
-                      'group rounded-2xl bg-white/70 hover:bg-white px-4 py-2.5 transition-colors flex items-center justify-between gap-3',
+                      'group rounded-2xl bg-white/75 hover:bg-white px-4 py-2.5 transition-colors duration-150 flex items-center justify-between gap-3',
                       isIgnored && 'opacity-50',
                     )}
                   >
                     <div className="flex items-center gap-2.5 min-w-0 text-xs text-muted-foreground">
                       <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" />
-                      <span className="font-medium text-foreground truncate">{routeLabel}</span>
+                      <span className="font-medium text-foreground text-sm truncate">{routeLabel}</span>
                       {hasCustomDesc && <span className="truncate">· {regTx.description}</span>}
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-sm font-semibold tabular-nums text-foreground/80">
+                      <span className="text-[15px] font-semibold tabular-nums text-foreground/85">
                         {formatCurrency(regTx.amount, regTx.currency)}
                       </span>
                       <div className="flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity duration-150">
@@ -266,7 +274,7 @@ export function DateGroupedFeed({
                         <Button
                           variant="ghost"
                           size="icon-xs"
-                          className="text-rose-700 hover:bg-rose-50"
+                          className="text-rose-700 hover:bg-[#FFEBEF] hover:text-rose-800"
                           onClick={() => onDeleteTx(regTx)}
                           title="Delete transfer"
                         >
@@ -315,7 +323,7 @@ export function DateGroupedFeed({
                     onRowSelect(e, regTx.id, selectableIndex, false);
                   }}
                   className={cn(
-                    'group rounded-2xl px-3.5 py-2.5 transition-colors flex flex-col gap-1.5',
+                    'group rounded-2xl px-4 py-3 transition-colors duration-150 flex flex-col gap-1.5',
                     regTx ? 'select-none cursor-pointer' : '',
                     getExpenseRowStatusClasses({
                       paid: rowPaid,
@@ -325,23 +333,23 @@ export function DateGroupedFeed({
                     }),
                     isIgnored && 'opacity-45 grayscale-[0.6]',
                     isSelected
-                      ? 'bg-sky-50/95 ring-1 ring-sky-300/80'
+                      ? 'bg-[#E8F4FD] ring-1 ring-sky-700/25'
                       : regTx?.needsReview
-                        ? 'bg-amber-50/85 hover:bg-amber-50'
-                        : 'bg-white/75 hover:bg-white',
+                        ? 'bg-[#FEF5E4] hover:bg-[#FDEBC8]/75'
+                        : 'bg-white/85 hover:bg-white',
                   )}
                 >
                   <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
                     {/* Left: Multi-select checkbox (progressive) + PaidToggle + Title */}
                     <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                      {regTx && selectableIndex !== -1 && (
+                      {regTx && selectableIndex !== -1 ? (
                         <div
                           onClick={(e) => e.stopPropagation()}
                           className={cn(
-                            'flex items-center justify-center transition-opacity duration-150 shrink-0',
+                            'flex items-center justify-center w-5 transition-opacity duration-150 shrink-0',
                             hasActiveSelection || isSelected
-                              ? 'opacity-100 w-5'
-                              : 'opacity-0 w-0 overflow-hidden group-hover:w-5 group-hover:opacity-100 group-focus-within:w-5 group-focus-within:opacity-100',
+                              ? 'opacity-100'
+                              : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100',
                           )}
                         >
                           <Checkbox
@@ -350,7 +358,9 @@ export function DateGroupedFeed({
                             aria-label={`Select ${regTx.description}`}
                           />
                         </div>
-                      )}
+                      ) : selectableIndexById.size > 0 ? (
+                        <div className="w-5 shrink-0" aria-hidden="true" />
+                      ) : null}
 
                       <div onClick={(e) => e.stopPropagation()} className="shrink-0">
                         {regTx ? (
@@ -400,7 +410,6 @@ export function DateGroupedFeed({
                               <Repeat className="h-3.5 w-3.5 text-foreground/65 shrink-0" />
                             </span>
                           )}
-                          {row.isProjectItem && <FolderOpen className="h-3.5 w-3.5 text-muted-foreground shrink-0" />}
                           <ExpenseDescription
                             description={row.description}
                             originalDescription={regTx?.originalDescription ?? piItem?.originalDescription}
@@ -421,7 +430,7 @@ export function DateGroupedFeed({
                       {regTx ? (
                         <div
                           className={cn(
-                            !hasCategory && 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150',
+                            !hasCategory && 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 has-[[data-state=open]]:opacity-100 transition-opacity duration-150',
                           )}
                         >
                           <CategoryCell
@@ -437,6 +446,23 @@ export function DateGroupedFeed({
                             selectedCount={selectedTxIds.size}
                           />
                         </div>
+                      ) : piItem ? (
+                        <div
+                          className={cn(
+                            !hasCategory && 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 has-[[data-state=open]]:opacity-100 transition-opacity duration-150',
+                          )}
+                        >
+                          <CategoryCell
+                            category={piItem.category}
+                            projectId={piItem.projectId}
+                            estimateBudgetId={piItem.parentEstimateId}
+                            description={piItem.description}
+                            onSelect={(cat) => onProjectItemCategorySelect(piItem, cat)}
+                            existingCategories={existingCategories}
+                            disabled={piItem.ignored}
+                            allowProjectLink={false}
+                          />
+                        </div>
                       ) : hasCategory ? (
                         <CategoryCell category={row.category} onSelect={() => {}} disabled />
                       ) : null}
@@ -445,7 +471,7 @@ export function DateGroupedFeed({
                       {regTx ? (
                         <div
                           className={cn(
-                            !hasProject && 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150',
+                            !hasProject && 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 has-[[data-state=open]]:opacity-100 transition-opacity duration-150',
                           )}
                         >
                           <ProjectCell
@@ -460,6 +486,16 @@ export function DateGroupedFeed({
                             selectedCount={selectedTxIds.size}
                           />
                         </div>
+                      ) : piItem ? (
+                        <ProjectCell
+                          projectId={piItem.projectId}
+                          estimateBudgetId={piItem.parentEstimateId}
+                          projects={projects}
+                          projectItems={projectItems}
+                          onSelect={(projId, estId) => onProjectItemProjectSelect(piItem, projId, estId)}
+                          onCreateProject={onCreateProject}
+                          disabled={piItem.ignored}
+                        />
                       ) : hasProject ? (
                         <ProjectCell
                           projectId={row.projectId}
@@ -474,19 +510,25 @@ export function DateGroupedFeed({
                       {/* Quiet Account / Route Cell */}
                       <div
                         className={cn(
-                          regTx && !regTx.accountId && regTx.type !== 'transfer' && regTx.type !== 'investment'
-                            ? 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150'
+                          (regTx || piItem) && !(regTx?.accountId ?? piItem?.accountId) && row.type !== 'transfer' && row.type !== 'investment'
+                            ? 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 has-[[data-state=open]]:opacity-100 transition-opacity duration-150'
                             : '',
                         )}
                       >
                         <TypeAccountCell
                           type={row.type}
-                          accountId={regTx?.accountId ?? row.accountId}
+                          accountId={regTx?.accountId ?? piItem?.accountId ?? row.accountId}
                           toAccountId={regTx?.toAccountId ?? row.toAccountId}
                           description={row.description}
                           accounts={accounts}
-                          onSelectAccount={regTx ? (accId) => onAccountSelect(regTx, accId) : undefined}
-                          disabled={!regTx || isIgnored}
+                          onSelectAccount={
+                            regTx
+                              ? (accId) => onAccountSelect(regTx, accId)
+                              : piItem
+                                ? (accId) => onProjectItemAccountSelect(piItem, accId)
+                                : undefined
+                          }
+                          disabled={(!regTx && !piItem) || isIgnored}
                           isMultiSelected={isSelected && selectedTxIds.size > 1}
                           selectedCount={selectedTxIds.size}
                         />
@@ -509,7 +551,7 @@ export function DateGroupedFeed({
                                 size="icon-xs"
                                 onClick={() => onConfirmTx(regTx.id)}
                                 title="Confirm transaction"
-                                className="h-7 w-7 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800"
+                                className="h-7 w-7 bg-[#E7F8F0] text-emerald-800 hover:bg-emerald-200/75 hover:text-emerald-900"
                               >
                                 <Check className="h-3.5 w-3.5" />
                               </Button>
@@ -560,37 +602,50 @@ export function DateGroupedFeed({
                                 size="icon-xs"
                                 onClick={() => onDeleteTx(regTx)}
                                 title="Delete transaction"
-                                className="text-rose-700 hover:bg-rose-50"
+                                className="text-rose-700 hover:bg-[#FFEBEF] hover:text-rose-800"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </Button>
                             </div>
                           </>
                         ) : piItem ? (
-                          <div className="flex items-center gap-1">
-                            <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-800">
-                              Project
-                            </span>
-                            <div className="flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity duration-150">
-                              <Button
-                                variant="ghost"
-                                size="icon-xs"
-                                onClick={() => onToggleIgnored(piItem.id, true)}
-                                title={piItem.ignored ? 'Unhide' : 'Hide from calculations'}
-                                className="text-muted-foreground hover:text-foreground"
-                              >
-                                {piItem.ignored ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="icon-xs"
-                                onClick={() => onEditProjectItem(piItem)}
-                                title="Edit Date"
-                                className="text-muted-foreground hover:text-foreground"
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </Button>
-                            </div>
+                          <div className="flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity duration-150">
+                            <Button
+                              variant="ghost"
+                              size="icon-xs"
+                              onClick={() => onToggleIgnored(piItem.id, true)}
+                              title={piItem.ignored ? 'Unhide' : 'Hide from calculations'}
+                              className="text-muted-foreground hover:text-foreground"
+                            >
+                              {piItem.ignored ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon-xs"
+                              disabled
+                              title="Recurring rules apply to regular transactions"
+                              className="text-muted-foreground/40"
+                            >
+                              <Repeat className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon-xs"
+                              onClick={() => onEditProjectItem(piItem)}
+                              title="Edit Date"
+                              className="text-muted-foreground hover:text-foreground"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon-xs"
+                              onClick={() => onDeleteProjectItem(piItem)}
+                              title="Delete project item"
+                              className="text-rose-700 hover:bg-[#FFEBEF] hover:text-rose-800"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
                           </div>
                         ) : (
                           <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">

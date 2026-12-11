@@ -8,7 +8,7 @@ import {
   Clock,
   RefreshCw,
   Trash2,
-  Monitor,
+  Download,
   Unlink,
   Receipt,
   Share2,
@@ -33,6 +33,7 @@ import { Toaster, toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { MobileSetupFilesModal } from '@/components/MobileSetupFilesModal';
+import { PhoneAutomationLinks } from '@/components/PhoneAutomationLinks';
 import {
   listOutboxItems,
   enqueueOutboxItem,
@@ -52,7 +53,6 @@ import {
   getCachedMobileMetadata,
   saveCachedMobileMetadata,
   clearMobilePairing,
-  setMobileCompanionMode,
   isCaptureBeforeReconciliation,
   type PairingConfig,
   type DesktopSyncMetadata,
@@ -143,6 +143,8 @@ function formatReconciliationTime(iso?: string): string | null {
   }
 }
 
+const AUTOMATIONS_SEEN_KEY = 'budget-tracker:automations-seen';
+
 const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024; // 8 MB guard for WebRTC P2P transfer
 
 export function MobileCaptureView({
@@ -161,6 +163,15 @@ export function MobileCaptureView({
   const [balancesVisible, setBalancesVisible] = useState(false);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [setupFilesOpen, setSetupFilesOpen] = useState(false);
+  const [setupFilesPlatform, setSetupFilesPlatform] = useState<'ios' | 'android' | undefined>(undefined);
+  // Automations screen shows once right after pairing, before the capture panel, and on demand from the footer
+  const [automationsOpen, setAutomationsOpen] = useState(() => {
+    try {
+      return window.localStorage.getItem(AUTOMATIONS_SEEN_KEY) !== '1';
+    } catch {
+      return false;
+    }
+  });
   const [nowTick, setNowTick] = useState(() => Date.now());
 
   // Hybrid voice recording state
@@ -440,8 +451,11 @@ export function MobileCaptureView({
       let addedCount = 0;
       for (const p of payloads) {
         const textParts = [p.title, p.text, p.url].filter(Boolean).join('\n').trim();
-        if (p.images && p.images.length > 0) {
-          for (const img of p.images) {
+        const hasImages = Boolean(p.images && p.images.length > 0);
+        const hasFiles = Boolean(p.files && p.files.length > 0);
+
+        if (hasImages) {
+          for (const img of p.images ?? []) {
             try {
               const blob = new Blob([img.bytes], { type: img.type || 'image/jpeg' });
               const { base64, mimeType } = await compressReceiptImage(blob);
@@ -457,7 +471,63 @@ export function MobileCaptureView({
               // skip unreadable image
             }
           }
-        } else if (textParts) {
+        }
+
+        if (hasFiles) {
+          for (const doc of p.files ?? []) {
+            try {
+              const lowerName = (doc.name || '').toLowerCase();
+              const lowerType = (doc.type || '').toLowerCase();
+              const isPdf = lowerType === 'application/pdf' || lowerName.endsWith('.pdf');
+              const isEml = lowerType === 'message/rfc822' || lowerName.endsWith('.eml');
+
+              if (isPdf) {
+                if (doc.bytes.byteLength > MAX_ATTACHMENT_BYTES) continue;
+                const blob = new Blob([doc.bytes], { type: 'application/pdf' });
+                const base64 = await blobToBase64(blob);
+                await enqueueOutboxItem({
+                  kind: 'file',
+                  text: textParts || undefined,
+                  fileBase64: base64,
+                  fileMimeType: 'application/pdf',
+                  fileName: doc.name || 'shared-receipt.pdf',
+                  previewSummary: `Shared PDF (${doc.name || 'receipt.pdf'})`,
+                });
+                addedCount++;
+              } else if (isEml) {
+                const rawEml = new TextDecoder('utf-8').decode(doc.bytes);
+                const parsedEml = parseEmlContent(rawEml);
+                const emailPayload = JSON.stringify({
+                  source: 'email',
+                  from: parsedEml.from,
+                  subject: parsedEml.subject,
+                  date: parsedEml.date,
+                  body: parsedEml.body,
+                });
+                await enqueueOutboxItem({
+                  kind: 'share',
+                  text: emailPayload,
+                  previewSummary: `Shared email · ${(parsedEml.subject || doc.name).slice(0, 45)}`,
+                });
+                addedCount++;
+              } else {
+                const decoded = new TextDecoder('utf-8').decode(doc.bytes).trim();
+                const combinedText = [decoded, textParts].filter(Boolean).join('\n').trim();
+                if (!combinedText) continue;
+                await enqueueOutboxItem({
+                  kind: 'share',
+                  text: combinedText,
+                  previewSummary: `Shared file (${doc.name})`,
+                });
+                addedCount++;
+              }
+            } catch {
+              // skip unreadable document
+            }
+          }
+        }
+
+        if (!hasImages && !hasFiles && textParts) {
           await enqueueOutboxItem({
             kind: 'share',
             text: textParts,
@@ -921,10 +991,13 @@ export function MobileCaptureView({
     onExitCompanionMode();
   };
 
-  const handleOpenFullApp = () => {
-    setMobileCompanionMode(false);
-    clearPairingHashFromUrl();
-    onExitCompanionMode();
+  const closeAutomations = () => {
+    try {
+      window.localStorage.setItem(AUTOMATIONS_SEEN_KEY, '1');
+    } catch {
+      /* storage unavailable */
+    }
+    setAutomationsOpen(false);
   };
 
   const lastReconciliationAt = metadata?.lastReconciliationAt;
@@ -1210,6 +1283,41 @@ export function MobileCaptureView({
     if (item.kind === 'share') return <Mail className="h-3.5 w-3.5 text-muted-foreground shrink-0" />;
     return <Receipt className="h-3.5 w-3.5 text-muted-foreground shrink-0" />;
   };
+
+  if (automationsOpen) {
+    return (
+      <div className="min-h-dvh bg-background text-foreground flex flex-col touch-manipulation">
+        <main className="flex-1 px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-6 max-w-md w-full mx-auto space-y-5">
+          <div className="space-y-1.5">
+            <h1 className="text-2xl font-bold tracking-tight">Phone automations</h1>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              Optional. Install the ones you want, then come back to Quick Capture.
+            </p>
+          </div>
+          <PhoneAutomationLinks
+            onOpenTemplateFiles={(platform) => {
+              setSetupFilesPlatform(platform);
+              setSetupFilesOpen(true);
+            }}
+          />
+        </main>
+        <footer className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2">
+          <div className="max-w-md mx-auto">
+            <Button type="button" className="w-full min-h-11 rounded-full" onClick={closeAutomations}>
+              Continue to Quick Capture
+            </Button>
+          </div>
+        </footer>
+        <MobileSetupFilesModal
+          open={setupFilesOpen}
+          onClose={() => setSetupFilesOpen(false)}
+          metadata={metadata}
+          initialPlatform={setupFilesPlatform}
+        />
+        <Toaster position="top-center" richColors />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-dvh bg-background text-foreground flex flex-col touch-manipulation">
@@ -2029,6 +2137,7 @@ export function MobileCaptureView({
         open={setupFilesOpen}
         onClose={() => setSetupFilesOpen(false)}
         metadata={metadata}
+        initialPlatform={setupFilesPlatform}
       />
 
       {/* Calm Safe-Area Footer */}
@@ -2036,11 +2145,11 @@ export function MobileCaptureView({
         <div className="max-w-md mx-auto flex items-center justify-between text-xs font-medium text-muted-foreground">
           <button
             type="button"
-            onClick={handleOpenFullApp}
+            onClick={() => setAutomationsOpen(true)}
             className="min-h-11 inline-flex items-center gap-1.5 hover:text-foreground transition-colors"
           >
-            <Monitor className="h-4 w-4" />
-            <span>Open Full App</span>
+            <Download className="h-4 w-4" />
+            <span>Download automations</span>
           </button>
 
           <button

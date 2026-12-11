@@ -1,6 +1,23 @@
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
-import { LayoutDashboard, Wallet, Receipt, FolderKanban, Settings, BarChart3, Info, Smartphone, Pin, Globe, RefreshCw, FolderOpen, AlertTriangle, Download } from 'lucide-react';
+import {
+  LayoutDashboard,
+  Wallet,
+  Receipt,
+  FolderKanban,
+  Settings,
+  BarChart3,
+  Info,
+  Smartphone,
+  Pin,
+  Globe,
+  RefreshCw,
+  FolderOpen,
+  AlertTriangle,
+  Download,
+  MoreHorizontal,
+} from 'lucide-react';
 import { DataProvider, useData } from '@/contexts/DataContext';
+import { AtmosphereProvider, useAtmosphere } from '@/contexts/AtmosphereContext';
 import { useProjection } from '@/hooks/useProjection';
 import { Dashboard } from '@/components/Dashboard';
 import { AccountsManager } from '@/components/AccountsManager';
@@ -10,9 +27,11 @@ import { CashSummary } from '@/components/CashSummary';
 import { SettingsDialog } from '@/components/SettingsDialog';
 import { OnboardingDialog } from '@/components/OnboardingDialog';
 import { Button } from '@/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Toaster, toast } from 'sonner';
 import { formatCurrency, getDisplayRate, getReferenceCurrency } from '@/lib/currency-service';
 import { identifyAccountForTransaction } from '@/lib/account-matcher';
+import { cn } from '@/lib/utils';
 import type { CurrencyMode } from '@/lib/types';
 import type { SettingsTabInput } from '@/components/settings/settingsTypes';
 import type { InfoPageId } from '@/components/info/infoTypes';
@@ -37,11 +56,11 @@ const InfoArea = lazy(() => import('@/components/info/InfoArea').then(m => ({ de
 type View = 'dashboard' | 'analytics' | 'accounts' | 'projects' | 'transactions' | 'guide';
 
 const NAV_ITEMS: { id: Exclude<View, 'guide'>; label: string; icon: React.ReactNode }[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="h-4 w-4" /> },
-  { id: 'transactions', label: 'Transactions', icon: <Receipt className="h-4 w-4" /> },
-  { id: 'projects', label: 'Projects', icon: <FolderKanban className="h-4 w-4" /> },
-  { id: 'analytics', label: 'Analytics', icon: <BarChart3 className="h-4 w-4" /> },
-  { id: 'accounts', label: 'Accounts', icon: <Wallet className="h-4 w-4" /> },
+  { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="h-[18px] w-[18px]" /> },
+  { id: 'transactions', label: 'Transactions', icon: <Receipt className="h-[18px] w-[18px]" /> },
+  { id: 'projects', label: 'Projects', icon: <FolderKanban className="h-[18px] w-[18px]" /> },
+  { id: 'analytics', label: 'Analytics', icon: <BarChart3 className="h-[18px] w-[18px]" /> },
+  { id: 'accounts', label: 'Accounts', icon: <Wallet className="h-[18px] w-[18px]" /> },
 ];
 
 function DesktopAppContent() {
@@ -51,6 +70,7 @@ function DesktopAppContent() {
     baseCurrency, currencyMode, setCurrencyMode, ratesVersion, showOnboarding, openOnboarding,
     restoreFromSqliteBytes, lastReconciliationAt,
   } = useData();
+  const { triggerImpulse } = useAtmosphere();
   const projection = useProjection();
   const [currentView, setCurrentView] = useState<View>('dashboard');
   const [previousView, setPreviousView] = useState<Exclude<View, 'guide'>>('dashboard');
@@ -58,6 +78,7 @@ function DesktopAppContent() {
   const [onboardingPausedForGuide, setOnboardingPausedForGuide] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsDefaultTab, setSettingsDefaultTab] = useState<SettingsTabInput>('general');
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
 
   const [desktopPairing, setDesktopPairing] = useState<PairingConfig>(() => getOrCreateDesktopPairing());
   const [phoneSyncState, setPhoneSyncState] = useState<SyncConnectionState>('idle');
@@ -82,6 +103,7 @@ function DesktopAppContent() {
     projectItems,
     projectCategoriesEnabled,
     lastReconciliationAt,
+    triggerImpulse,
   });
   useEffect(() => {
     latestDataRef.current = {
@@ -98,6 +120,7 @@ function DesktopAppContent() {
       projectItems,
       projectCategoriesEnabled,
       lastReconciliationAt,
+      triggerImpulse,
     };
   }, [
     addTransaction,
@@ -113,6 +136,7 @@ function DesktopAppContent() {
     projectItems,
     projectCategoriesEnabled,
     lastReconciliationAt,
+    triggerImpulse,
   ]);
 
   const peerHostRef = useRef<SyncTransport | null>(null);
@@ -147,7 +171,7 @@ function DesktopAppContent() {
             reason: 'Captured before last balance reconciliation — refresh Quick Capture to discard or upload as past',
           };
         }
-        return autoImportPhoneCapture(item, {
+        const res = await autoImportPhoneCapture(item, {
           addTransaction: cur.addTransaction,
           accounts: cur.accounts,
           updateAccount: cur.updateAccount,
@@ -159,6 +183,10 @@ function DesktopAppContent() {
           projectItems: cur.projectItems,
           useProjectCategories: cur.projectCategoriesEnabled,
         });
+        if (res.status === 'imported') {
+          cur.triggerImpulse(0.9);
+        }
+        return res;
       },
       onUpdateCapture: async ({ transactionId, patch }) => {
         const cur = latestDataRef.current;
@@ -194,6 +222,7 @@ function DesktopAppContent() {
         const formattedAmt = formatCurrency(nextAmount, patch.currency);
         const summary = `${nextDescription} (${formattedAmt})`;
         toast.success(`Updated from phone: ${summary}`);
+        cur.triggerImpulse(0.9);
 
         return {
           status: 'updated',
@@ -341,256 +370,434 @@ function DesktopAppContent() {
     );
   }
 
+  const phoneTitle =
+    connectedPhones > 0
+      ? `${connectedPhones} paired phone connected via P2P`
+      : hasPairedPhone
+        ? 'Phone paired, not live right now — click to open Sync settings'
+        : 'No phone paired yet — click to pair your phone in Sync settings';
+
+  const fxTooltip = `1 ${refCurrency} = ${displayRate} ${baseCurrency} · ${
+    currencyMode === 'live' ? 'Live ECB rates (click for Fixed)' : 'Fixed offline rates (click for Live)'
+  }`;
+
+  const vaultLabel =
+    sync.vaultStatus === 'connected'
+      ? `Vault connected (${sync.vaultFolderName ?? 'vault'}) — click to sync`
+      : sync.vaultStatus === 'needs_permission'
+        ? `Reconnect Vault folder "${sync.vaultFolderName ?? ''}"`
+        : 'Local SQLite (IndexedDB)';
+
   return (
-    <div className="min-h-screen flex flex-col bg-background text-foreground">
-      {/* Airy Translucent Top Chrome: Spacious 2-zone layout (Brand / CashSummary left, Pill Nav right) */}
-      <header className="sticky top-0 z-50 w-full bg-background/88 backdrop-blur-md">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex h-16 items-center justify-between gap-4">
-          {/* Left zone: Brand or spacious CashSummary capsule */}
-          <div className="flex items-center min-w-0">
-            {currentView === 'dashboard' || currentView === 'guide' ? (
+    <div className="min-h-screen flex bg-background text-foreground">
+      {/* Desktop Left Tactile Navigation Rail (lg+) */}
+      <aside
+        aria-label="Workspace navigation and controls"
+        className="fixed left-3 top-3 bottom-3 z-40 hidden lg:flex w-[88px] flex-col items-center justify-between rounded-[32px] bg-[#F4F3EF] py-3 px-1.5 select-none"
+      >
+        {/* Top: Living Brand Mark + Compact CashSummary Trigger */}
+        <div className="flex flex-col items-center gap-2 shrink-0">
+          <CashSummary
+            variant="rail"
+            showCompactReadout={currentView !== 'dashboard' && currentView !== 'guide'}
+            onGoDashboard={currentView !== 'dashboard' ? () => setCurrentView('dashboard') : undefined}
+          />
+        </div>
+
+        {/* Middle: Primary Workspace Navigation */}
+        <nav
+          aria-label="Primary navigation"
+          className="flex flex-col items-center gap-1.5 w-full my-auto py-2"
+        >
+          {NAV_ITEMS.map((item) => {
+            const active = currentView === item.id;
+            return (
               <button
+                key={item.id}
                 type="button"
-                onClick={() => setCurrentView('dashboard')}
-                className="inline-flex items-center gap-2.5 rounded-full py-1 pr-2 text-left transition-opacity hover:opacity-80 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => setCurrentView(item.id)}
+                aria-current={active ? 'page' : undefined}
+                title={item.label}
+                className="group flex flex-col items-center justify-center gap-1 w-full py-1 rounded-2xl transition-colors duration-150 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <span
-                  aria-hidden="true"
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-foreground text-background shrink-0"
-                >
-                  <Wallet className="h-3.5 w-3.5" />
-                </span>
-                <span className="text-[15px] font-semibold tracking-[-0.02em] text-foreground whitespace-nowrap">
-                  Budget Tracker
-                </span>
-              </button>
-            ) : (
-              <CashSummary />
-            )}
-          </div>
-
-          {/* Right zone: Apple-HIG Floating Pill Navigation Capsule */}
-          <nav
-            aria-label="Primary navigation"
-            className="inline-flex items-center gap-0.5 rounded-full bg-muted p-1 shrink-0"
-          >
-            {NAV_ITEMS.map(item => {
-              const active = currentView === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setCurrentView(item.id)}
-                  aria-current={active ? 'page' : undefined}
-                  title={item.label}
-                  aria-label={item.label}
-                  className={
+                  className={cn(
+                    'inline-flex h-8 w-12 items-center justify-center rounded-full transition-[background-color,color,box-shadow,transform] duration-200 active:scale-[0.96]',
                     active
-                      ? 'inline-flex items-center justify-center gap-1.5 rounded-full bg-white px-2.5 sm:px-3.5 py-1.5 text-[13px] font-semibold text-foreground shadow-[0_1px_3px_rgba(22,24,29,0.08)] transition-[color,background-color,box-shadow] duration-150 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring'
-                      : 'inline-flex items-center justify-center gap-1.5 rounded-full px-2.5 sm:px-3.5 py-1.5 text-[13px] font-medium text-muted-foreground hover:text-foreground transition-colors duration-150 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring'
-                  }
+                      ? 'bg-white text-foreground shadow-[0_2px_10px_-2px_rgba(22,24,29,0.12)]'
+                      : 'text-muted-foreground group-hover:bg-[#ECEAE4] group-hover:text-foreground',
+                  )}
                 >
                   {item.icon}
-                  <span className="hidden md:inline">{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-      </header>
+                </span>
+                <span
+                  className={cn(
+                    'text-xs leading-none tracking-[-0.02em] transition-colors',
+                    active
+                      ? 'font-semibold text-foreground'
+                      : 'font-medium text-muted-foreground group-hover:text-foreground',
+                  )}
+                >
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
 
-      {/* Newer Disk Vault Banner (borderless amber pastel strip) */}
-      {sync.pendingDiskVault && (
-        <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-2">
-          <div className="rounded-2xl bg-amber-50/95 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-2.5 text-amber-900">
-              <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0" />
-              <span>
-                Newer vault database found in <strong>{sync.pendingDiskVault.folderName}/vault/budget.sqlite</strong> (updated{' '}
-                {new Date(sync.pendingDiskVault.diskUpdatedAt).toLocaleString()}).
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                className="h-8 text-xs gap-1.5"
-                onClick={() => void sync.restoreFromDiskVault()}
-              >
-                <Download className="h-3.5 w-3.5" />
-                Load From Disk
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-8 text-xs"
-                onClick={() => void sync.overwriteDiskVault()}
-              >
-                Keep Browser DB
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+        {/* Bottom: Unified Status & Utility Cluster */}
+        <div className="flex flex-col items-center gap-1.5 w-full pt-2 border-t border-border/50 shrink-0">
+          {/* Vault Sync / Reconnect */}
+          {sync.vaultStatus === 'needs_permission' && (
+            <button
+              type="button"
+              onClick={() => void sync.reconnectVault()}
+              title={vaultLabel}
+              aria-label="Reconnect Vault folder"
+              className="relative inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#FEF5E4] text-amber-800 hover:bg-amber-100 active:scale-[0.97] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <FolderOpen className="h-4 w-4" />
+              <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-amber-700" aria-hidden="true" />
+            </button>
+          )}
+          {sync.vaultStatus === 'connected' && (
+            <button
+              type="button"
+              disabled={sync.isSyncing}
+              onClick={() => void sync.syncNow(true)}
+              title={vaultLabel}
+              aria-label={sync.isSyncing ? 'Syncing vault' : 'Sync vault now'}
+              className="relative inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#E6FAF6] text-teal-800 hover:bg-teal-100/80 active:scale-[0.97] transition-colors cursor-pointer disabled:opacity-55 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <RefreshCw className={cn('h-4 w-4', sync.isSyncing && 'animate-spin')} />
+              <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-teal-700" aria-hidden="true" />
+            </button>
+          )}
 
-      {/* Main content */}
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-16">
-        {currentView === 'dashboard' && <Dashboard />}
-        {currentView === 'analytics' && (
-          <Suspense fallback={<div className="py-12 text-center text-sm text-muted-foreground">Loading analytics…</div>}>
-            <Analytics />
-          </Suspense>
-        )}
-        {currentView === 'accounts' && <AccountsManager />}
-        {currentView === 'projects' && <ProjectsManager />}
-        {currentView === 'transactions' && <TransactionsManager />}
-        {currentView === 'guide' && (
-          <Suspense fallback={<div className="py-12 text-center text-sm text-muted-foreground">Loading guide…</div>}>
-            <InfoArea
-              initialPage={guideInitialPage}
-              onOpenSettings={openSettingsTab}
-              onLaunchOnboarding={handleLaunchOnboarding}
-              onResumeOnboarding={showOnboarding && onboardingPausedForGuide ? handleLaunchOnboarding : undefined}
-              onBack={() => setCurrentView(previousView)}
-              phoneSyncState={phoneSyncState}
-              connectedPhones={connectedPhones}
-              onPairingRegenerated={setDesktopPairing}
-              sync={sync}
-            />
-          </Suspense>
-        )}
-      </main>
-
-      {/* Quiet Borderless Footer (extra bottom space so floating bottom-right dock never obscures footer controls) */}
-      <footer className="pt-6 pb-20 sm:pb-16">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 border-t border-border/50 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-muted-foreground">
-          <p className="inline-flex items-center gap-2">
+          {/* Phone P2P Live status */}
+          <button
+            type="button"
+            onClick={() => openSettingsTab('sync')}
+            title={phoneTitle}
+            aria-label={
+              connectedPhones > 0
+                ? 'Phone live via P2P'
+                : hasPairedPhone
+                  ? 'Phone paired (offline)'
+                  : 'Pair phone'
+            }
+            className={cn(
+              'relative inline-flex h-9 w-9 items-center justify-center rounded-full active:scale-[0.97] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              connectedPhones > 0
+                ? 'bg-[#E7F8F0] text-emerald-800 hover:bg-emerald-100/80'
+                : 'text-muted-foreground hover:bg-[#ECEAE4] hover:text-foreground',
+            )}
+          >
+            <Smartphone className="h-4 w-4" />
             <span
               aria-hidden="true"
-              className={
-                sync.vaultStatus === 'connected'
-                  ? 'h-2 w-2 rounded-full bg-teal-600'
-                  : 'h-2 w-2 rounded-full bg-foreground/25'
-              }
-            />
-            <span>
-              {sync.vaultStatus === 'connected'
-                ? `Local SQLite Vault (${sync.vaultFolderName}/vault) · Base ${baseCurrency}`
-                : `Local SQLite (IndexedDB) · Base ${baseCurrency}`}
-            </span>
-          </p>
-          <div className="flex items-center gap-3">
-            <p className="font-mono text-xs tabular-nums">1 {refCurrency} = {displayRate} {baseCurrency}</p>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={toggleCurrencyMode}
-              className="text-xs h-7 gap-1.5"
-            >
-              {currencyMode === 'hardcoded' ? (
-                <>
-                  <Pin className="h-3 w-3" />
-                  <span>Fixed Rates</span>
-                </>
-              ) : (
-                <>
-                  <Globe className="h-3 w-3" />
-                  <span>Live Rates</span>
-                </>
+              className={cn(
+                'absolute top-1.5 right-1.5 h-2 w-2 rounded-full ring-2 ring-[#F4F3EF]',
+                connectedPhones > 0
+                  ? 'bg-emerald-700 ring-[#E7F8F0]'
+                  : hasPairedPhone
+                    ? 'bg-foreground/35'
+                    : 'bg-foreground/20',
               )}
-            </Button>
+            />
+          </button>
+
+          {/* Live / Fixed FX Rate Toggle */}
+          <button
+            type="button"
+            onClick={toggleCurrencyMode}
+            title={fxTooltip}
+            aria-label={`FX rate mode: ${currencyMode === 'live' ? 'Live rates' : 'Fixed rates'}. 1 ${refCurrency} equals ${displayRate} ${baseCurrency}`}
+            className="inline-flex items-center justify-center gap-1 rounded-full px-2.5 h-7 bg-white/85 hover:bg-white text-xs font-mono font-medium text-foreground tabular-nums shadow-[0_1px_3px_rgba(22,24,29,0.06)] active:scale-[0.97] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {currencyMode === 'hardcoded' ? (
+              <Pin className="h-3 w-3 text-muted-foreground shrink-0" />
+            ) : (
+              <Globe className="h-3 w-3 text-sky-700 shrink-0" />
+            )}
+            <span>{currencyMode === 'hardcoded' ? 'Fix' : 'Live'}</span>
+          </button>
+
+          {/* Info & Settings row */}
+          <div className="flex items-center justify-center gap-1 pt-0.5">
+            <button
+              type="button"
+              onClick={toggleGuideView}
+              title="Help & Setup Guide"
+              aria-label="Help & Setup Guide"
+              aria-pressed={currentView === 'guide'}
+              className={cn(
+                'inline-flex h-8 w-8 items-center justify-center rounded-full active:scale-[0.96] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                currentView === 'guide'
+                  ? 'bg-[#16181D] text-white'
+                  : 'text-muted-foreground hover:bg-[#ECEAE4] hover:text-foreground',
+              )}
+            >
+              <Info className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => openSettingsTab('general')}
+              title="Settings"
+              aria-label="Settings"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-[#ECEAE4] hover:text-foreground active:scale-[0.96] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Settings className="h-4 w-4" />
+            </button>
           </div>
         </div>
-      </footer>
+      </aside>
 
-      {/* Bottom-Right Floating Utility Dock: Sync, Phone, Info & Settings */}
-      <aside
-        aria-label="Sync, phone, info, and settings"
-        className="fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-40 inline-flex items-center gap-1 rounded-full bg-white/92 backdrop-blur-md p-1.5 shadow-[0_8px_28px_-6px_rgba(22,24,29,0.14),0_2px_6px_-2px_rgba(22,24,29,0.06)] ring-1 ring-black/[0.06]"
+      {/* Main Chromeless-Top Viewport Column (offset cleanly for lg+ rail) */}
+      <div className="flex-1 flex flex-col min-w-0 lg:pl-[104px]">
+        {/* Newer Disk Vault Banner (borderless M3 triage strip) */}
+        {sync.pendingDiskVault && (
+          <div className="max-w-[1200px] w-full mx-auto px-4 sm:px-7 lg:px-10 pt-5">
+            <div className="rounded-3xl bg-[#FEF5E4] px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2.5 text-amber-900">
+                <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0" />
+                <span>
+                  Newer vault database found in{' '}
+                  <strong className="font-mono">{sync.pendingDiskVault.folderName}/vault/budget.sqlite</strong> (updated{' '}
+                  <span className="tabular-nums">
+                    {new Date(sync.pendingDiskVault.diskUpdatedAt).toLocaleString()}
+                  </span>
+                  ).
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-8 text-xs gap-1.5 rounded-full"
+                  onClick={() => void sync.restoreFromDiskVault()}
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Load From Disk
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="h-8 text-xs rounded-full bg-white hover:bg-white/90"
+                  onClick={() => void sync.overwriteDiskVault()}
+                >
+                  Keep Browser DB
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Main View Canvas: immediate top-of-viewport data legibility */}
+        <main className="flex-1 w-full max-w-[1200px] mx-auto px-4 sm:px-7 lg:px-10 pt-6 sm:pt-8 pb-28 lg:pb-12">
+          {currentView === 'dashboard' && <Dashboard />}
+          {currentView === 'analytics' && (
+            <Suspense fallback={<div className="py-12 text-center text-sm text-muted-foreground">Loading analytics…</div>}>
+              <Analytics />
+            </Suspense>
+          )}
+          {currentView === 'accounts' && <AccountsManager />}
+          {currentView === 'projects' && <ProjectsManager />}
+          {currentView === 'transactions' && <TransactionsManager />}
+          {currentView === 'guide' && (
+            <Suspense fallback={<div className="py-12 text-center text-sm text-muted-foreground">Loading guide…</div>}>
+              <InfoArea
+                initialPage={guideInitialPage}
+                onOpenSettings={openSettingsTab}
+                onLaunchOnboarding={handleLaunchOnboarding}
+                onResumeOnboarding={showOnboarding && onboardingPausedForGuide ? handleLaunchOnboarding : undefined}
+                onBack={() => setCurrentView(previousView)}
+                phoneSyncState={phoneSyncState}
+                connectedPhones={connectedPhones}
+                onPairingRegenerated={setDesktopPairing}
+                sync={sync}
+              />
+            </Suspense>
+          )}
+        </main>
+      </div>
+
+      {/* Narrow / Tablet Centered Bottom Floating Pill Dock (< lg) */}
+      <nav
+        aria-label="Mobile primary navigation"
+        className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 lg:hidden flex items-center gap-1 rounded-full bg-white/92 backdrop-blur-md p-1.5 shadow-[0_14px_38px_-12px_rgba(22,24,29,0.18)] ring-1 ring-black/[0.06] max-w-[calc(100vw-20px)]"
       >
-        {sync.vaultStatus === 'needs_permission' && (
-          <button
-            type="button"
-            onClick={() => void sync.reconnectVault()}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-amber-50 px-3 text-xs font-medium text-amber-800 hover:bg-amber-100/80 transition-colors cursor-pointer"
-            title={`Click to reconnect Vault folder "${sync.vaultFolderName ?? ''}"`}
+        <CashSummary
+          variant="dock"
+          onGoDashboard={currentView !== 'dashboard' ? () => setCurrentView('dashboard') : undefined}
+        />
+
+        <span className="h-5 w-px bg-border/60 mx-0.5 shrink-0" aria-hidden="true" />
+
+        <div className="flex items-center gap-0.5">
+          {NAV_ITEMS.map((item) => {
+            const active = currentView === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setCurrentView(item.id)}
+                aria-current={active ? 'page' : undefined}
+                aria-label={item.label}
+                title={item.label}
+                className={cn(
+                  'inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-full text-xs font-semibold transition-colors duration-150 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  active
+                    ? 'bg-[#16181D] text-white'
+                    : 'text-muted-foreground hover:bg-[#F4F3EF] hover:text-foreground',
+                )}
+              >
+                {item.icon}
+                <span className="hidden md:inline">{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <span className="h-5 w-px bg-border/60 mx-0.5 shrink-0" aria-hidden="true" />
+
+        {/* Utility popover for FX, Vault Sync, Phone Sync, and Guide on < lg */}
+        <Popover open={mobileMoreOpen} onOpenChange={setMobileMoreOpen}>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              aria-label="Sync, FX rates, and guide"
+              title="Sync, FX rates, and guide"
+              className="relative inline-flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground hover:bg-[#F4F3EF] hover:text-foreground transition-colors cursor-pointer shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <MoreHorizontal className="h-4 w-4" />
+              {(connectedPhones > 0 || sync.vaultStatus === 'needs_permission') && (
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'absolute top-1.5 right-1.5 h-2 w-2 rounded-full ring-2 ring-white',
+                    sync.vaultStatus === 'needs_permission' ? 'bg-amber-700' : 'bg-emerald-700',
+                  )}
+                />
+              )}
+            </button>
+          </PopoverTrigger>
+          <PopoverContent
+            side="top"
+            align="end"
+            sideOffset={12}
+            className="w-64 rounded-3xl border-0 bg-white p-3 space-y-1.5 shadow-[0_14px_38px_-12px_rgba(22,24,29,0.18)] ring-1 ring-black/[0.06]"
           >
-            <FolderOpen className="h-3.5 w-3.5 shrink-0" />
-            <span className="hidden sm:inline">Reconnect Vault</span>
-          </button>
-        )}
-        {sync.vaultStatus === 'connected' && (
-          <button
-            type="button"
-            disabled={sync.isSyncing}
-            onClick={() => void sync.syncNow(true)}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer disabled:opacity-50"
-            title={`Vault folder "${sync.vaultFolderName ?? ''}" connected — click to sync inbox now`}
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${sync.isSyncing ? 'animate-spin text-foreground' : ''}`} />
-            <span className="hidden sm:inline">{sync.isSyncing ? 'Syncing…' : 'Sync'}</span>
-          </button>
-        )}
+            {sync.vaultStatus === 'needs_permission' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMoreOpen(false);
+                  void sync.reconnectVault();
+                }}
+                className="w-full flex items-center justify-between gap-2 rounded-2xl bg-[#FEF5E4] px-3 py-2.5 text-xs font-semibold text-amber-900 cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <FolderOpen className="h-4 w-4 text-amber-700" />
+                  Reconnect Vault
+                </span>
+              </button>
+            )}
+            {sync.vaultStatus === 'connected' && (
+              <button
+                type="button"
+                disabled={sync.isSyncing}
+                onClick={() => {
+                  setMobileMoreOpen(false);
+                  void sync.syncNow(true);
+                }}
+                className="w-full flex items-center justify-between gap-2 rounded-2xl bg-[#E6FAF6] px-3 py-2.5 text-xs font-semibold text-teal-900 cursor-pointer disabled:opacity-55"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <RefreshCw className={cn('h-4 w-4 text-teal-700', sync.isSyncing && 'animate-spin')} />
+                  {sync.isSyncing ? 'Syncing vault…' : 'Sync Vault Now'}
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMoreOpen(false);
+                openSettingsTab('sync');
+              }}
+              className={cn(
+                'w-full flex items-center justify-between gap-2 rounded-2xl px-3 py-2.5 text-xs font-semibold transition-colors cursor-pointer',
+                connectedPhones > 0
+                  ? 'bg-[#E7F8F0] text-emerald-900'
+                  : 'bg-[#F4F3EF] text-foreground hover:bg-[#ECEAE4]',
+              )}
+            >
+              <span className="inline-flex items-center gap-2">
+                <Smartphone className="h-4 w-4" />
+                {connectedPhones > 0
+                  ? 'Phone live (P2P)'
+                  : hasPairedPhone
+                    ? 'Phone offline'
+                    : 'Pair phone'}
+              </span>
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'h-2 w-2 rounded-full',
+                  connectedPhones > 0 ? 'bg-emerald-700' : 'bg-foreground/25',
+                )}
+              />
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleCurrencyMode}
+              className="w-full flex items-center justify-between gap-2 rounded-2xl bg-[#F4F3EF] hover:bg-[#ECEAE4] px-3 py-2.5 text-xs transition-colors cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-2 font-semibold text-foreground">
+                {currencyMode === 'hardcoded' ? (
+                  <Pin className="h-3.5 w-3.5 text-muted-foreground" />
+                ) : (
+                  <Globe className="h-3.5 w-3.5 text-sky-700" />
+                )}
+                {currencyMode === 'hardcoded' ? 'Fixed Rates' : 'Live Rates'}
+              </span>
+              <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                1 {refCurrency} = {displayRate}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMoreOpen(false);
+                toggleGuideView();
+              }}
+              className={cn(
+                'w-full flex items-center gap-2 rounded-2xl px-3 py-2.5 text-xs font-semibold transition-colors cursor-pointer',
+                currentView === 'guide'
+                  ? 'bg-[#16181D] text-white'
+                  : 'bg-[#F4F3EF] text-foreground hover:bg-[#ECEAE4]',
+              )}
+            >
+              <Info className="h-4 w-4" />
+              <span>Help &amp; Setup Guide</span>
+            </button>
+          </PopoverContent>
+        </Popover>
+
         <button
           type="button"
-          onClick={() => openSettingsTab('sync')}
-          className={
-            connectedPhones > 0
-              ? 'inline-flex h-8 items-center gap-2 rounded-full bg-emerald-50/90 px-3 text-xs font-medium text-emerald-800 hover:bg-emerald-100/80 transition-colors cursor-pointer'
-              : 'inline-flex h-8 items-center gap-2 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer'
-          }
-          title={
-            connectedPhones > 0
-              ? `${connectedPhones} paired phone connected via P2P`
-              : hasPairedPhone
-                ? 'Phone paired, not live right now — click to open Sync settings'
-                : 'No phone paired yet — click to pair your phone in Sync settings'
-          }
-        >
-          <span
-            aria-hidden="true"
-            className={
-              connectedPhones > 0
-                ? 'h-2 w-2 rounded-full bg-emerald-600 shrink-0'
-                : hasPairedPhone
-                  ? 'h-2 w-2 rounded-full bg-foreground/30 shrink-0'
-                  : 'h-2 w-2 rounded-full bg-foreground/20 shrink-0'
-            }
-          />
-          <Smartphone className="h-3.5 w-3.5 shrink-0" />
-          <span className="hidden sm:inline">
-            {connectedPhones > 0
-              ? 'Phone live'
-              : hasPairedPhone
-                ? 'Phone offline'
-                : 'Pair phone'}
-          </span>
-        </button>
-
-        <span className="h-4 w-px bg-border/70 mx-0.5 shrink-0" aria-hidden="true" />
-
-        <Button
-          variant={currentView === 'guide' ? 'default' : 'ghost'}
-          size="icon-sm"
-          onClick={toggleGuideView}
-          className={currentView === 'guide' ? '' : 'text-muted-foreground hover:text-foreground'}
-          title="Help & Setup"
-          aria-label="Help & Setup"
-        >
-          <Info className="h-4 w-4" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
           onClick={() => openSettingsTab('general')}
-          className="text-muted-foreground hover:text-foreground"
           title="Settings"
           aria-label="Settings"
+          className="inline-flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground hover:bg-[#F4F3EF] hover:text-foreground transition-colors cursor-pointer shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Settings className="h-4 w-4" />
-        </Button>
-      </aside>
+        </button>
+      </nav>
 
       <Toaster position="top-center" richColors expand={true} />
 
@@ -609,6 +816,10 @@ function DesktopAppContent() {
         open={showOnboarding && !onboardingPausedForGuide}
         onOpenSettingsIntegrations={() => openSettingsTab('sync')}
         onOpenGuide={() => openGuideView(true, 'hub')}
+        sync={sync}
+        phoneSyncState={phoneSyncState}
+        connectedPhones={connectedPhones}
+        onPairingRegenerated={setDesktopPairing}
       />
     </div>
   );
@@ -617,7 +828,9 @@ function DesktopAppContent() {
 export default function DesktopApp() {
   return (
     <DataProvider>
-      <DesktopAppContent />
+      <AtmosphereProvider>
+        <DesktopAppContent />
+      </AtmosphereProvider>
     </DataProvider>
   );
 }

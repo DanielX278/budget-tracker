@@ -1,7 +1,7 @@
 // Offline-first Service Worker for Budget Tracker & Quick Capture PWA.
 // Active on HTTPS (e.g. GitHub Pages / Cloudflare Pages) and localhost.
 // Also handles Android PWA POST multipart/form-data Web Share Target (text + receipt images/screenshots).
-const CACHE_NAME = 'budget-tracker-shell-v4';
+const CACHE_NAME = 'budget-tracker-shell-v5';
 const SHARE_DB_NAME = 'budgetTrackerShareStaging';
 const SHARE_STORE_NAME = 'shares';
 
@@ -61,16 +61,33 @@ self.addEventListener('fetch', (event) => {
           const title = String(formData.get('share_title') || '').trim();
           const text = String(formData.get('share_text') || '').trim();
           const sharedUrl = String(formData.get('share_url') || '').trim();
-          const files = formData.getAll('receipt_images').filter((f) => f instanceof File && f.size > 0);
+          const rawFiles = [
+            ...formData.getAll('receipt_images'),
+            ...formData.getAll('receipt_documents'),
+          ].filter((f) => f instanceof File && f.size > 0);
 
           const images = [];
-          for (const file of files) {
+          const files = [];
+          for (const file of rawFiles) {
             const buf = await file.arrayBuffer();
-            images.push({
-              name: file.name || 'shared-receipt.jpg',
-              type: file.type || 'image/jpeg',
-              bytes: buf,
-            });
+            const lowerName = (file.name || '').toLowerCase();
+            const mime = (file.type || '').toLowerCase();
+            const isImage =
+              mime.startsWith('image/') ||
+              /\.(?:png|jpe?g|webp|gif|bmp|heic|heif)$/i.test(lowerName);
+            if (isImage) {
+              images.push({
+                name: file.name || 'shared-receipt.jpg',
+                type: file.type || 'image/jpeg',
+                bytes: buf,
+              });
+            } else {
+              files.push({
+                name: file.name || 'shared-document',
+                type: file.type || 'application/octet-stream',
+                bytes: buf,
+              });
+            }
           }
 
           await stageSharedPayload({
@@ -80,6 +97,7 @@ self.addEventListener('fetch', (event) => {
             text,
             url: sharedUrl,
             images,
+            files,
           });
         } catch (err) {
           console.warn('SW share_target staging failed:', err);

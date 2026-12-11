@@ -18,6 +18,7 @@ export function buildAndroidMacroPayloadTemplate(projectId: string): string {
         app: '[not_app_name]',
         title: '[not_title]',
         notification: '[notification]',
+        big_text: '[not_text_big]',
       }),
     },
     null,
@@ -78,6 +79,7 @@ function buildMacroDroid5xJson(opts: MacroDroidHttpMacroOptions): string {
           m_packageNameList: opts.packageNames,
           m_textContent: opts.textFilter ?? '',
           enableRegex: Boolean(opts.enableRegex),
+          m_ignoreCase: true,
           m_exactMatch: false,
           m_excludes: false,
           m_excludeApps: false,
@@ -147,6 +149,7 @@ export function buildMacroDroidTemplateJson(todoistToken: string, inboxProjectId
       app: '[not_app_name]',
       title: '[not_title]',
       notification: '[notification]',
+      big_text: '[not_text_big]',
     }),
   });
 
@@ -179,6 +182,7 @@ export function buildAndroidEmailNotificationPayloadTemplate(projectId: string):
         app: '[not_app_name]',
         subject: '[not_title]',
         body: '[notification]',
+        big_text: '[not_text_big]',
       }),
     },
     null,
@@ -224,6 +228,7 @@ export function buildAndroidEmailMacroDroidTemplateJson(todoistToken: string, in
       app: '[not_app_name]',
       subject: '[not_title]',
       body: '[notification]',
+      big_text: '[not_text_big]',
     }),
   });
 
@@ -395,6 +400,7 @@ function buildMacroDroid5xFileJson(opts: MacroDroidFileMacroOptions): string {
           m_packageNameList: opts.packageNames,
           m_textContent: opts.textFilter ?? '',
           enableRegex: Boolean(opts.enableRegex),
+          m_ignoreCase: true,
           m_exactMatch: false,
           m_excludes: false,
           m_excludeApps: false,
@@ -434,13 +440,14 @@ export function buildAndroidFolderMacroDroidTemplateJson(folderPath = '/BudgetTr
     app: '[not_app_name]',
     title: '[not_title]',
     notification: '[notification]',
+    big_text: '[not_text_big]',
     date: '[year]-[month_digit]-[dayofmonth]T[hour]:[minute]:[second]',
   });
 
   return buildMacroDroid5xFileJson({
     macroName: 'Budget Tracker - Folder Sync Payment Notification',
     description:
-      'Appends Google Wallet & banking notifications as JSONL into your synced BudgetTracker/inbox folder (works with Syncthing, DriveSync, OneSync, or FolderSync — zero Todoist account needed). After importing, pick your synced inbox folder inside the Write to File action.',
+      'Appends Google Wallet & banking notifications (including expanded text) as JSONL into your synced BudgetTracker/inbox folder (works with Syncthing, DriveSync, OneSync, or FolderSync — zero Todoist account needed). After importing, pick your synced inbox folder inside the Write to File action.',
     guid: -614289103847401,
     triggerSiguid: -614289103847402,
     actionSiguid: -614289103847403,
@@ -463,13 +470,14 @@ export function buildAndroidFolderEmailMacroDroidTemplateJson(folderPath = '/Bud
     app: '[not_app_name]',
     subject: '[not_title]',
     body: '[notification]',
+    big_text: '[not_text_big]',
     date: '[year]-[month_digit]-[dayofmonth]T[hour]:[minute]:[second]',
   });
 
   return buildMacroDroid5xFileJson({
     macroName: 'Budget Tracker - Folder Sync Email Receipts',
     description:
-      'Appends receipt/invoice email notifications from Gmail, Outlook, or Spark into your synced BudgetTracker/inbox folder.',
+      'Appends receipt/invoice email notifications (including expanded text) from Gmail, Outlook, or Spark into your synced BudgetTracker/inbox folder.',
     guid: -614289103847411,
     triggerSiguid: -614289103847412,
     actionSiguid: -614289103847413,
@@ -481,4 +489,202 @@ export function buildAndroidFolderEmailMacroDroidTemplateJson(folderPath = '/Bud
     filename: 'android-emails.jsonl',
     logLineText: `${logLineText}\n`,
   });
+}
+
+/**
+ * Generates a MacroDroid 5.x `.macro` file that reads the current screen via Android
+ * Accessibility (Quick Settings tile -> 1s pause -> Read Screen Contents) and saves a
+ * per-capture `.txt` file into `BudgetTracker/inbox/`.
+ */
+export function buildAndroidFolderScreenMacroDroidTemplateJson(folderPath = '/BudgetTracker/inbox'): string {
+  const macroExport = {
+    macroExportVersion: 1,
+    macro: {
+      m_GUID: -614289103847421,
+      m_name: 'Budget Tracker - Read Screen (OCR)',
+      m_description:
+        'Reads visible text from any checkout, banking, or receipt screen when you tap its Quick Settings tile, then saves it to your synced BudgetTracker/inbox folder. After importing: enable MacroDroid Accessibility permission, add the tile to Android Quick Settings, and confirm the target folder in Write to File.',
+      m_descriptionOpen: true,
+      m_category: 'Budget Tracker',
+      m_enabled: true,
+      m_isOrCondition: false,
+      localVariables: [
+        {
+          isActionBlockWorkingVar: false,
+          isLocalVar: true,
+          isSecure: false,
+          m_booleanValue: false,
+          m_decimalValue: 0.0,
+          m_intValue: 0,
+          m_name: 'bt_screen',
+          m_stringValue: '',
+          m_type: 4, // 4 = Dictionary (used by ReadScreenContentsAction)
+          excludeFromLog: false,
+        },
+      ],
+      m_triggerList: [
+        {
+          m_classType: 'QuickSettingsTileTrigger',
+          m_SIGUID: -614289103847422,
+          m_isDisabled: false,
+          m_isOrCondition: false,
+          disableLogging: false,
+          m_constraintList: [],
+        },
+      ],
+      m_actionList: [
+        {
+          m_classType: 'PauseAction',
+          m_SIGUID: -614289103847423,
+          m_isDisabled: false,
+          m_isOrCondition: false,
+          m_delayInSeconds: 1,
+          m_delayInMilliSeconds: 0,
+          m_useAlarm: false,
+          unitForVariables: 0,
+          m_constraintList: [],
+        },
+        {
+          m_classType: 'ReadScreenContentsAction',
+          m_SIGUID: -614289103847424,
+          m_isDisabled: false,
+          m_isOrCondition: false,
+          variableName: 'bt_screen',
+          m_constraintList: [],
+        },
+        {
+          m_classType: 'WriteToFileAction',
+          m_SIGUID: -614289103847425,
+          m_isDisabled: false,
+          m_isOrCondition: false,
+          m_constraintList: [],
+          m_path: folderPath,
+          m_filename: 'android-screen-[year]-[month_digit]-[dayofmonth]_[hour]-[minute]-[second].txt',
+          m_logText:
+            'source: screen\nsource_os: android\ndate: [year]-[month_digit]-[dayofmonth]T[hour]:[minute]:[second]\nbody: [lv=bt_screen]\n',
+          m_append: false,
+          m_prepend: false,
+        },
+      ],
+      m_constraintList: [],
+    },
+    globalVariables: [],
+  };
+  return JSON.stringify(macroExport, null, 2);
+}
+
+/**
+ * Generates a MacroDroid 5.x `.macro` file that reads the current screen via Android
+ * Accessibility (Quick Settings tile -> 1s pause -> Read Screen Contents) and forwards
+ * the captured text to your Todoist Sync Inbox.
+ */
+export function buildAndroidTodoistScreenMacroDroidTemplateJson(
+  todoistToken: string,
+  inboxProjectId: string,
+): string {
+  const token = todoistToken.trim() || 'YOUR_TODOIST_API_TOKEN';
+  const projectId = inboxProjectId.trim() || 'YOUR_SYNC_INBOX_PROJECT_ID';
+
+  const contentBodyText = JSON.stringify({
+    project_id: projectId,
+    content: '[lv=bt_screen]',
+  });
+
+  const macroExport = {
+    macroExportVersion: 1,
+    macro: {
+      m_GUID: -614289103847431,
+      m_name: 'Budget Tracker - Read Screen to Todoist (OCR)',
+      m_description:
+        'Reads visible text from any checkout, banking, or receipt screen when you tap its Quick Settings tile, then sends it to your Todoist Sync Inbox. After importing: enable MacroDroid Accessibility permission and add the tile to Android Quick Settings.',
+      m_descriptionOpen: true,
+      m_category: 'Budget Tracker',
+      m_enabled: true,
+      m_isOrCondition: false,
+      localVariables: [
+        {
+          isActionBlockWorkingVar: false,
+          isLocalVar: true,
+          isSecure: false,
+          m_booleanValue: false,
+          m_decimalValue: 0.0,
+          m_intValue: 0,
+          m_name: 'bt_screen',
+          m_stringValue: '',
+          m_type: 4, // 4 = Dictionary (used by ReadScreenContentsAction)
+          excludeFromLog: false,
+        },
+      ],
+      m_triggerList: [
+        {
+          m_classType: 'QuickSettingsTileTrigger',
+          m_SIGUID: -614289103847432,
+          m_isDisabled: false,
+          m_isOrCondition: false,
+          disableLogging: false,
+          m_constraintList: [],
+        },
+      ],
+      m_actionList: [
+        {
+          m_classType: 'PauseAction',
+          m_SIGUID: -614289103847433,
+          m_isDisabled: false,
+          m_isOrCondition: false,
+          m_delayInSeconds: 1,
+          m_delayInMilliSeconds: 0,
+          m_useAlarm: false,
+          unitForVariables: 0,
+          m_constraintList: [],
+        },
+        {
+          m_classType: 'ReadScreenContentsAction',
+          m_SIGUID: -614289103847434,
+          m_isDisabled: false,
+          m_isOrCondition: false,
+          variableName: 'bt_screen',
+          m_constraintList: [],
+        },
+        {
+          m_classType: 'HttpRequestAction',
+          m_SIGUID: -614289103847435,
+          m_isDisabled: false,
+          m_isOrCondition: false,
+          m_constraintList: [],
+          requestConfig: {
+            urlToOpen: TODOIST_TASKS_ENDPOINT,
+            requestType: 1,
+            contentType: 'application/json',
+            contentBodyText,
+            contentBodySource: 0,
+            headerParams: [
+              {
+                paramName: 'Authorization',
+                paramValue: `Bearer ${token}`,
+              },
+              {
+                paramName: 'Content-Type',
+                paramValue: 'application/json',
+              },
+            ],
+            queryParams: [],
+            requestTimeOutSeconds: 15,
+            blockNextAction: false,
+            allowAnyCertificate: false,
+            basicAuthEnabled: false,
+            basicAuthUsername: '',
+            basicAuthPassword: '',
+            followRedirects: true,
+            localFileUri: '',
+            prettifyJson: false,
+            saveReturnCodeToVariable: false,
+            saveResponseType: 0,
+          },
+        },
+      ],
+      m_constraintList: [],
+    },
+    globalVariables: [],
+  };
+  return JSON.stringify(macroExport, null, 2);
 }

@@ -1,58 +1,73 @@
 ---
 name: Budget Tracker Design System
-description: The Calm Pastel Ledger — Apple HIG operational clarity fused with InfoHub's borderless pastel Bento surfaces and editorial row feeds.
+description: The Kinetic Porcelain Atelier — Luminous Material-You dynamic Oklab tonal surfaces, Apple HIG operational clarity, and a data-shaped multi-strand Flux Knot kinetic sculpture.
 colors:
   canvas-porcelain: "#FCFCFA"
   surface-stone: "#F4F3EF"
   surface-stone-hover: "#ECEAE4"
   surface-elevated: "#FFFFFF"
-  ink-primary: "#16181D"
-  ink-secondary: "#4A4F59"
-  ink-muted: "#686E7A"
   border-hairline: "#E4E2DC"
+  ink-primary: "#16181D"
+  ink-secondary: "#474C57"
+  ink-muted: "#656B78"
   action-primary: "#16181D"
-  action-primary-hover: "#2A2E37"
-  wash-emerald: "#ECFDF5"
-  wash-sky: "#F0F9FF"
-  wash-amber: "#FFFBEB"
-  wash-violet: "#F5F3FF"
-  wash-teal: "#F0FDFA"
-  wash-rose: "#FFF1F2"
-  semantic-revenue: "#047857"
-  semantic-sky: "#0369A1"
-  semantic-warning: "#B45309"
-  semantic-expense: "#BE123C"
-  semantic-violet: "#6D28D9"
-  semantic-teal: "#0F766E"
+  action-primary-hover: "#292D36"
+  m3-surplus-container: "#E7F8F0"
+  m3-surplus-accent: "#047857"
+  m3-ocean-container: "#E8F4FD"
+  m3-ocean-accent: "#0369A1"
+  m3-triage-container: "#FEF5E4"
+  m3-triage-accent: "#B45309"
+  m3-alert-container: "#FFEBEF"
+  m3-alert-accent: "#BE123C"
+  m3-wishlist-container: "#F3EEFF"
+  m3-wishlist-accent: "#6D28D9"
+  m3-vault-container: "#E6FAF6"
+  m3-vault-accent: "#0F766E"
+  flux-portfolio-magenta: "#A82CC2"
+  flux-portfolio-gold: "#D99B00"
+  flux-portfolio-cobalt: "#246BCE"
+  flux-ocean-deep: "#006BA6"
+  flux-ocean-cyan: "#0096C7"
+  flux-ocean-aqua: "#2EC4B6"
+  flux-forest-pine: "#1B6B4A"
+  flux-forest-emerald: "#2D9B6E"
+  flux-forest-mint: "#52B788"
+  flux-sunset-coral: "#E03E41"
+  flux-sunset-amber: "#E87A1E"
+  flux-sunset-gold: "#D4A00F"
+  flux-ember-crimson: "#B81424"
+  flux-ember-flame: "#E55322"
+  flux-ember-ochre: "#D98A16"
 typography:
   display:
     fontFamily: "Manrope, -apple-system, BlinkMacSystemFont, sans-serif"
-    fontSize: "2.375rem"
-    fontWeight: 600
-    lineHeight: 1.1
-    letterSpacing: "-0.03em"
+    fontSize: "2.75rem"
+    fontWeight: 700
+    lineHeight: 1.04
+    letterSpacing: "-0.035em"
   headline:
     fontFamily: "Manrope, -apple-system, BlinkMacSystemFont, sans-serif"
-    fontSize: "1.375rem"
+    fontSize: "1.4375rem"
     fontWeight: 600
-    lineHeight: 1.25
-    letterSpacing: "-0.02em"
+    lineHeight: 1.22
+    letterSpacing: "-0.022em"
   title:
     fontFamily: "Manrope, -apple-system, BlinkMacSystemFont, sans-serif"
     fontSize: "1.0625rem"
     fontWeight: 600
-    lineHeight: 1.35
+    lineHeight: 1.32
     letterSpacing: "-0.015em"
   body:
     fontFamily: "Manrope, -apple-system, BlinkMacSystemFont, sans-serif"
     fontSize: "0.9375rem"
     fontWeight: 400
-    lineHeight: 1.6
+    lineHeight: 1.58
     letterSpacing: "0em"
   label:
     fontFamily: "Manrope, -apple-system, BlinkMacSystemFont, sans-serif"
     fontSize: "0.8125rem"
-    fontWeight: 500
+    fontWeight: 600
     lineHeight: 1.35
     letterSpacing: "-0.005em"
   mono:
@@ -62,26 +77,27 @@ typography:
     lineHeight: 1.4
     letterSpacing: "0em"
 rounded:
-  sm: "8px"
-  md: "12px"
-  lg: "16px"
-  xl: "20px"
-  2xl: "24px"
+  sm: "10px"
+  md: "14px"
+  lg: "18px"
+  xl: "24px"
+  2xl: "32px"
+  3xl: "40px"
   pill: "9999px"
 spacing:
   xs: "4px"
   sm: "8px"
   md: "16px"
   lg: "24px"
-  xl: "32px"
-  2xl: "48px"
+  xl: "36px"
+  2xl: "56px"
 components:
   button-primary:
     backgroundColor: "{colors.action-primary}"
     textColor: "{colors.surface-elevated}"
     typography: "{typography.label}"
     rounded: "{rounded.pill}"
-    padding: "8px 18px"
+    padding: "9px 20px"
   button-primary-hover:
     backgroundColor: "{colors.action-primary-hover}"
   button-secondary:
@@ -89,30 +105,40 @@ components:
     textColor: "{colors.ink-primary}"
     typography: "{typography.label}"
     rounded: "{rounded.pill}"
-    padding: "8px 16px"
+    padding: "9px 18px"
   button-secondary-hover:
     backgroundColor: "{colors.surface-stone-hover}"
   card-tonal-sheet:
     backgroundColor: "{colors.surface-stone}"
     textColor: "{colors.ink-primary}"
     rounded: "{rounded.2xl}"
-    padding: "24px"
-  card-bento-emerald:
-    backgroundColor: "{colors.wash-emerald}"
-    textColor: "{colors.ink-primary}"
-    rounded: "{rounded.2xl}"
     padding: "28px"
-  card-bento-sky:
-    backgroundColor: "{colors.wash-sky}"
+  card-m3-surplus:
+    backgroundColor: "{colors.m3-surplus-container}"
     textColor: "{colors.ink-primary}"
-    rounded: "{rounded.2xl}"
-    padding: "28px"
-  card-bento-amber:
-    backgroundColor: "{colors.wash-amber}"
+    rounded: "{rounded.3xl}"
+    padding: "32px"
+  card-m3-ocean:
+    backgroundColor: "{colors.m3-ocean-container}"
+    textColor: "{colors.ink-primary}"
+    rounded: "{rounded.3xl}"
+    padding: "32px"
+  card-m3-triage:
+    backgroundColor: "{colors.m3-triage-container}"
     textColor: "{colors.ink-primary}"
     rounded: "{rounded.2xl}"
     padding: "24px"
-  input-pill:
+  card-m3-alert:
+    backgroundColor: "{colors.m3-alert-container}"
+    textColor: "{colors.ink-primary}"
+    rounded: "{rounded.3xl}"
+    padding: "32px"
+  nav-rail-pill:
+    backgroundColor: "{colors.surface-stone}"
+    textColor: "{colors.ink-primary}"
+    rounded: "{rounded.pill}"
+    padding: "8px"
+  input-tonal:
     backgroundColor: "{colors.surface-stone}"
     textColor: "{colors.ink-primary}"
     typography: "{typography.body}"
@@ -124,158 +150,178 @@ components:
 
 ## Overview
 
-**Creative North Star: *The Calm Pastel Ledger***
+**Creative North Star: *The Kinetic Porcelain Atelier***
 
-Budget Tracker rejects generic `shadcn/ui` SaaS dashboard clichés—no sterile `0`-chroma white boxes inside `1px` gray borders, no `Inter`-everywhere typography, no tiny rounded-square icon tiles next to every heading, and no `1160px`-wide spreadsheet tables stuffed with redundant colored badges.
+Budget Tracker fuses **Apple Human Interface Guidelines** (*Clarity, Deference, Depth*), **Material You (M3 Expressive)** dynamic tonal architecture, **Impeccable (`Operate` mode)** anti-slop discipline, and **The Flux Knot**—a single, purely geometric multi-strand vector sculpture driven by continuous sinusoidal physics and Oklab color interpolation.
 
-Instead, the visual language extends the handcrafted DNA established in `src/components/info/InfoHub.tsx` and `InfoPrimitives.tsx`, disciplined for daily financial operations through **Apple Human Interface Guidelines** (*Clarity, Deference, Depth*), **Impeccable (`Operate` mode)**, and **Taste Skill**'s UI/copy/motion craft:
+Rather than trapping every screen inside a generic SaaS top navbar and uniform `1px`-bordered white rectangles, the Desktop platform operates as an expressive, information-first financial studio:
 
-1. **Open Editorial Canvas**: Pages open directly on a crisp warm-porcelain ground (`#FCFCFA`) with unboxed, confident typography—never trapped inside a header card.
-2. **Focal Pastel Bento + Quiet Tonal Sheets**: Soft, borderless `24px` (`rounded-3xl`) pastel surface washes (Sky, Emerald, Amber, Violet, Teal, Rose) highlight top-level hero states, the Cashflow Bridge, and active review queues. Dense ledgers, breakdowns, and project items rest on quiet, borderless warm-stone sheets (`#F4F3EF`) so color carries true financial signal rather than decoration.
-3. **Date-Grouped Editorial Row Feeds**: Traditional 9-column wireframe tables are replaced by calm, date-grouped (or estimate-grouped) rows inspired by Copilot Money, Linear, and Things 3—showing only assigned metadata pills at rest and revealing secondary actions and empty `+ Category` / `+ Project` triggers progressively on hover/focus.
-4. **Bright Mode First**: Every surface across Desktop, Dialogs, and the Mobile Quick Capture PWA is tuned exclusively for a luminous, high-contrast bright appearance.
+1. **Chromeless-Top Information Canvas**: Pages open immediately at the top edge of a luminous warm-porcelain canvas (`#FCFCFA`). When the user opens the app, **financial truth leads at eye level**—never buried beneath a website header bar or creation bloat.
+2. **Material-You Dynamic Oklab Atmosphere**: Tonal surface containers, active pills, and decorative ink crossfade smoothly in Oklab color space according to live financial reality (*Forest / Ocean* in healthy surplus, *Sunset / Amber* when incoming captures await review, *Ember / Rose* under negative projected runway)—with an optional manual palette override in Settings (*Portfolio*, *Ocean*, *Forest*, *Sunset*, *Ember*).
+3. **One Living Decorative Entity — *The Flux Knot***: No anthropomorphic eyes or clip-art mascots. A single unboxed troupe of 12–18 Catmull-Rom cubic Bezier strands lives in each page's open asymmetric hero space. Its personality emerges purely from physics (laminar harmonic waves, energetic knot-walks, onset impulses, and radial `ChordBloom` rings) and **data-shaped vector morphing**—reshaping into your actual cashflow trajectory slope on Dashboard, triage/star blooms on Transactions, procedural project sculptures or monograms on Projects, currency ticker glyphs and concentric orbits on Accounts, and interactive story sculptures across Full-Screen Onboarding.
+4. **Multi-Stroke Spot Echoes**: Static and gently breathing SVG spot illustrations inside empty states, modals, and pairing cards share the exact multi-strand Oklab ribbon geometry of the Flux Knot so every illustration belongs to one unmistakable visual world.
+5. **Protected Surfaces & Bright-First Harmony**: Everything renders exclusively in high-contrast bright mode, maintaining seamless shared-primitive compatibility with the excluded `InfoArea` (`src/components/info/*`), `Analytics` (`src/components/Analytics.tsx`), and `MobileCaptureView` (`capture.html`).
 
 ---
 
 ## Colors
 
-### Ground & Tonal Neutrals (Non-Zero Warm Chroma)
-Pure cold `0`-chroma grays feel sterile and mechanical; thick beige/cream triggers AI-editorial clichés. Our neutrals carry a subtle warm mineral undertone so pastel washes pop crisply while tonal sheets separate from the page **without `1px` borders or resting shadows**:
+### 1. Mineral Porcelain Ground & Tonal Containers (Zero Wireframe Borders)
+Cold `0`-chroma white/gray boxes look mechanical; heavy cream looks dated. Our neutrals carry a subtle warm mineral chroma (`hue ~90–95` in OKLCH) so Material-You tinted containers and vivid Flux Knot inks separate effortlessly **without `1px` resting borders**:
 
-| Token | Hex | OKLCH Equivalent | Role |
+| Token | Hex | OKLCH | Role |
 |---|---|---|---|
-| `canvas-porcelain` (`--background`) | `#FCFCFA` | `oklch(0.993 0.003 95)` | Main app canvas & modal elevated fields |
-| `surface-stone` (`--card`, `--muted`) | `#F4F3EF` | `oklch(0.966 0.006 90)` | Quiet borderless ledger sheets, resting inputs, pill tracks |
-| `surface-stone-hover` (`--accent`) | `#ECEAE4` | `oklch(0.942 0.008 88)` | Row hover states & secondary button hover |
-| `surface-elevated` (`--popover`) | `#FFFFFF` | `oklch(1 0 0)` | Floating popovers, active segmented pills, inner raised rows on tinted sheets |
-| `border-hairline` (`--border`) | `#E4E2DC` | `oklch(0.915 0.008 88)` | Ultra-subtle row dividers (`border-border/50`) and popover edges only |
-| `ink-primary` (`--foreground`, `--primary`) | `#16181D` | `oklch(0.205 0.014 265)` | Headlines, primary figures, primary pill buttons |
-| `ink-secondary` | `#4A4F59` | `oklch(0.425 0.016 262)` | Supporting descriptions on neutral surfaces |
-| `ink-muted` (`--muted-foreground`) | `#686E7A` | `oklch(0.540 0.016 262)` | Metadata, dates, inactive nav labels (`>= 4.8:1` on `#FCFCFA` and `#F4F3EF`) |
+| `canvas-porcelain` (`--background`) | `#FCFCFA` | `oklch(0.993 0.003 95)` | Open app canvas, chromeless hero stage, full-screen onboarding ground |
+| `surface-stone` (`--card`, `--muted`) | `#F4F3EF` | `oklch(0.966 0.006 90)` | Quiet borderless ledger sheets, navigation rail track, resting tonal inputs |
+| `surface-stone-hover` (`--accent`) | `#ECEAE4` | `oklch(0.942 0.008 88)` | Row hover states, secondary pill hover, inactive lens hover |
+| `surface-elevated` (`--popover`) | `#FFFFFF` | `oklch(1 0 0)` | Raised interactive islands inside tonal sheets, sliding segmented thumbs, floating popovers |
+| `border-hairline` (`--border`) | `#E4E2DC` | `oklch(0.912 0.008 88)` | Ultra-light internal row dividers (`border-border/45`) and floating overlay rings only |
+| `ink-primary` (`--foreground`) | `#16181D` | `oklch(0.205 0.014 265)` | Display numerals, headings, primary action pills |
+| `ink-secondary` | `#474C57` | `oklch(0.415 0.016 262)` | Supporting copy on porcelain and warm-stone surfaces |
+| `ink-muted` (`--muted-foreground`) | `#656B78` | `oklch(0.525 0.016 262)` | Dates, metadata, inactive rail icons (`>= 4.9:1` contrast on `#FCFCFA` and `#F4F3EF`) |
 
-### Pastel Bento Surface Washes (Derived from `InfoHub`)
-Used **borderlessly** (`border-0`, `shadow-none`) for top-level focal cards, callout strips, and modal highlights. On colored washes, secondary copy **must** use `text-foreground/75` or deep hue-tinted ink—**never** neutral gray `text-muted-foreground` (prevents muddy low-contrast gray-on-color slop).
+### 2. Material-You Adaptive Atmosphere Containers (`--atm-*`)
+The app computes an active **Atmosphere Seed** from live financial state (or user override) and exposes smooth CSS custom properties (`--atm-container`, `--atm-container-strong`, `--atm-accent`, `--atm-ink`) alongside semantic domain washes:
 
-| Theme | Surface Wash | Active Pill / Solid Accent | Accessible Semantic Text (`>= 4.5:1` WCAG AA) | Primary Domain Role |
+| Atmosphere / Semantic State | Container Fill | Solid Accent / Active Pill | Accessible Text (`>= 4.5:1` WCAG AA) | Trigger / Domain Role |
 |---|---|---|---|---|
-| **Sky** | `bg-sky-50/90` (`#F0F9FF`) | `bg-sky-700 text-white` | `text-sky-800` / `text-sky-700` (`#0369A1`) | Current Cash hero, Phone Sync, Spending Estimates |
-| **Emerald** | `bg-emerald-50/90` (`#ECFDF5`) | `bg-emerald-700 text-white` | `text-emerald-800` / `text-emerald-700` (`#047857`) | Positive Projected Cash, Revenues, Settled/Live status |
-| **Rose** | `bg-rose-50/90` (`#FFF1F2`) | `bg-rose-700 text-white` | `text-rose-800` / `text-rose-700` (`#BE123C`) | Negative Projected Cash, Overdue/Over-budget alerts, Outflows |
-| **Amber** | `bg-amber-50/90` (`#FFFBEB`) | `bg-amber-700 text-white` | `text-amber-800` / `text-amber-700` (`#B45309`) | Needs Review queue, Investments, Vault conflict notices, `>=85%` budget warning |
-| **Violet** | `bg-violet-50/90` (`#F5F3FF`) | `bg-violet-700 text-white` | `text-violet-800` / `text-violet-700` (`#6D28D9`) | Smart Rules / Recurring match suggestions, Wishlists |
-| **Teal** | `bg-teal-50/90` (`#F0FDFA`) | `bg-teal-700 text-white` | `text-teal-800` / `text-teal-700` (`#0F766E`) | Local Vault / Backups, Prorated Revenue Estimates |
+| **Ocean (Liquidity / Default)** | `#E8F4FD` | `#0369A1` (`sky-700`) | `#0C4A6E` / `#0369A1` | Current Cash focal container, Phone Sync, Daily Estimates |
+| **Surplus Forest (Healthy Runway)** | `#E7F8F0` | `#047857` (`emerald-700`) | `#064E3B` / `#047857` | Positive Projected Cash (`>= 0`), Settled Revenues, Live P2P connection |
+| **Triage Sunset (Needs Review)** | `#FEF5E4` | `#B45309` (`amber-700`) | `#78350F` / `#B45309` | Unverified captures (`needsReview > 0`), Investments, `>= 85%` estimate fill |
+| **Alert Ember (Runway Deficit)** | `#FFEBEF` | `#BE123C` (`rose-700`) | `#881337` / `#BE123C` | Negative Projected Cash (`< 0`), Overdue bills, Over-budget envelopes |
+| **Wishlist Iris (Aspirational)** | `#F3EEFF` | `#6D28D9` (`violet-700`) | `#4C1D95` / `#6D28D9` | Wishlists, Smart Recurring/Project match suggestions |
+| **Vault Lagoon (Local Persistence)** | `#E6FAF6` | `#0F766E` (`teal-700`) | `#134E4A` / `#0F766E` | Disk SQLite Vault status, Prorated Revenue Estimates |
 
-> **Contrast Rule (Hard Gate)**: Never use `text-emerald-600`, `text-amber-600`, or `text-sky-600` for small text on `#FCFCFA`, `#F4F3EF`, or `-50` pastel washes (`emerald-600` only reaches `3.5:1`). Always use `-700` or `-800` shades (`>= 4.8:1`) so every number and status passes WCAG AA. Never use purple-to-blue or neon gradients.
+> **Hard Contrast Gate**: Never use `-500` or `-600` semantic text (`text-emerald-600`, `text-amber-600`, `text-sky-600`) on porcelain, warm-stone, or pastel containers. Always use `-700`, `-800`, or `-900` semantic shades (`>= 4.8:1`), and use `text-foreground/75` (never neutral gray `text-muted-foreground`) for secondary copy inside colored containers.
+
+### 3. Oklab Flux Knot Ink Palettes (Light-Canvas Tuned)
+Adapted from `lines-playground` for crisp optical vibrancy against `#FCFCFA` warm porcelain without muddy sRGB mid-transition grays. All palette changes crossfade in **Oklab (`L, a, b`)** over `650ms–800ms`:
+
+- **`portfolio`** (*Signature Creative*): `#A82CC2` (Orchid Magenta), `#D99B00` (Solar Marigold), `#246BCE` ( Cobalt Ink)
+- **`ocean`** (*Calm Liquidity*): `#006BA6` (Deep Marine), `#0096C7` (Cerulean), `#2EC4B6` (Tidal Teal), `#38A3A5` (Seafoam)
+- **`forest`** (*Positive Runway*): `#1B6B4A` ( Alpine Pine), `#2D9B6E` ( Jade), `#52B788` (Leaf Emerald), `#0F766E` (Deep Teal)
+- **`sunset`** (*Active Triage*): `#E03E41` (Vermilion), `#E87A1E` (Tangerine), `#D4A00F` (Warm Saffron), `#C2410C` (Terracotta)
+- **`ember`** (*Runway Alert*): `#B81424` (Crimson), `#E55322` (Flame), `#D98A16` (Amber Ochre), `#9F1239` (Garnet)
+
+On light porcelain, radial `ChordBloom` and `OnsetPulse` canvas effects use **`source-over` translucent Oklab washes (`alpha 0.08–0.28`)** rather than dark-stage additive `'lighter'` blending, producing luminous watercolor-like shockwaves behind crisp vector SVG strokes.
 
 ---
 
 ## Typography
 
-### Families
-- **Primary Sans (`--font-sans`)**: **`Manrope`** (`400`, `500`, `600`, `700`) — warm geometric-humanist construction with wide, open apertures on numerals (`0 1 2 3 4 5 6 7 8 9`), friendly editorial curves that harmonize directly with `InfoHub`, and zero AI `overused-font` footprint.
-- **Technical Mono (`--font-mono`)**: **`JetBrains Mono`** (`400`, `500`) — strictly for 3-letter ISO currency tickers (`CHF`, `EUR`), inline math formulas (`120+45.50`), keyboard shortcuts, and file/vault paths. Never used as decorative "tech" styling.
+### Typeface Pairing
+- **Primary UI & Display (`--font-sans`)**: **`Manrope`** (`400`, `500`, `600`, `700`) — expressive geometric-humanist sans with wide counters, unmistakable numeral clarity, and native harmony with `InfoHub`.
+- **Technical Mono (`--font-mono`)**: **`JetBrains Mono`** (`400`, `500`) — strictly for 3-letter ISO currency tickers (`CHF`, `EUR`, `USD`), live FX equations (`1 EUR = 0.94 CHF`), inline math formulas (`120+45.50`), and local vault file paths.
 
-### Role Scale & Hierarchy
-- **Page Display (`h1`)**: `32px–38px` (`text-3xl sm:text-[38px]`), weight `600`, tracking `-0.03em`, line-height `1.1`, `text-wrap: balance`.
-- **Hero Metric Figure**: `32px–40px` (`text-3xl sm:text-[40px]`), weight `600`, tracking `-0.03em`, `tabular-nums`, line-height `1.08`.
-- **Section Heading (`h2`)**: `20px–22px` (`text-xl sm:text-[22px]`), weight `600`, tracking `-0.02em`, line-height `1.25`. Every major page region uses a real `<h2>` (never skip `<h1>` -> `<h3>`).
-- **Group / Card Title (`h3`)**: `16px–17px` (`text-[17px]`), weight `600`, tracking `-0.015em`.
-- **Date Group Subheader**: `12.5px–13px` (`text-[13px]`), weight `600`, `text-muted-foreground`, clean sentence or title case (`Today · Thu 10 Dec`)—no wide-tracked uppercase screamers.
-- **Body & Ledger Row Title**: `15px` (`text-[15px]`), weight `500` for transaction/item descriptions, `400` for running prose (`line-height: 1.6`, `text-wrap: pretty`, max measure `65ch`).
-- **Chips, Controls & Metadata**: `12px–13.5px` (`text-xs` to `text-[13.5px]`), weight `500`.
-- **Legibility Floor (Hard Gate)**: **Never set any functional UI text below `11px`** (no `text-[10px]` or `text-[9px]` anywhere).
-- **Numeric Discipline**: Every currency amount, percentage, exchange rate, count badge, and date **must** carry `tabular-nums` (`font-variant-numeric: tabular-nums`).
+### Expressive Scale & Numeric Discipline
+- **Monumental Hero Figure**: `40px–52px` (`text-4xl sm:text-[48px] lg:text-[52px]`), weight `700`, tracking `-0.038em`, line-height `1.02`, `tabular-nums`. Used exclusively for top-of-screen primary liquidity/runway figures so **THE INFORMATION** commands the viewport immediately.
+- **Page Display (`h1`)**: `32px–40px` (`text-3xl sm:text-[40px]`), weight `650`/`700`, tracking `-0.032em`, line-height `1.08`, `text-wrap: balance`.
+- **Section Heading (`h2`)**: `20px–23px` (`text-xl sm:text-[23px]`), weight `600`, tracking `-0.022em`, line-height `1.22`. Strict `h1 -> h2 -> h3` semantic order on every view.
+- **Envelope / Group Title (`h3`)**: `16px–17.5px` (`text-[17px]`), weight `600`, tracking `-0.015em`.
+- **Date & Lens Subheader**: `12.5px–13px` (`text-[13px]`), weight `600`, `text-muted-foreground`, natural sentence/title case (`Today · Thu 10 Dec`)—never wide-tracked uppercase eyebrow kickers.
+- **Ledger Row & Body Copy**: `15px` (`text-[15px]`), weight `500` for item descriptions, `400` for explanatory prose (`line-height: 1.58`, `max-w-[65ch]`).
+- **Pills, Chips & Controls**: `12px–13.5px`, weight `500`–`600`.
+- **Hard Legibility Gates**:
+  - **Minimum `11px` floor**: Never render functional UI text below `11px` anywhere.
+  - **Mandatory `tabular-nums`**: Every monetary amount, delta, percentage, FX rate, count pill, and date carries `tabular-nums`.
 
 ---
 
 ## Layout
 
-### Container & Edge Alignment
-- Desktop views align to a single consistent centered container (`max-w-6xl mx-auto px-4 sm:px-6 lg:px-8`) with equal left and right content edges and generous vertical section rhythm (`space-y-8` to `space-y-10`).
-- **Heading Rhythm**: Space above a section heading always exceeds the space between the heading and the sheet/content it introduces (`pt-4` / `space-y-8` between sections vs. `space-y-3` inside a section header).
-- **Zero Eyebrow Kickers**: Never stack small uppercase eyebrow labels above page `<h1>` or section `<h2>` headings; let the heading and a concise subtitle speak directly.
+### 1. Chromeless-Top Shell & Tactile Navigation Rail
+- **Zero Top Website Navbar**: Remove the full-width sticky top header bar and bottom footer clutter. Every page opens right at the top of the porcelain viewport (`pt-6 sm:pt-8`) with immediate data legibility.
+- **Desktop Left Tactile Rail (`lg+` viewports)**: A slim, floating vertical Material-You pill rail anchored on the left (`w-[76px]` compact icon+label rail or expandable capsule, outside the main reading column so **zero rows are ever obscured at the bottom of long lists**):
+  - **Top of Rail**: Living miniature brand mark / compact **Cash Runway Pill** (on sub-pages `Transactions`, `Projects`, `Accounts`, `Analytics`, hovering or glancing shows `Current` + `Projected` cash delta at any scroll depth).
+  - **Center of Rail**: Primary views (`Dashboard`, `Transactions`, `Projects`, `Analytics`, `Accounts`) with a shared-element sliding active squircle/pill indicator.
+  - **Bottom of Rail**: Unified status & utility cluster — live **P2P Phone Sync** indicator dot, **Disk Vault / Sync** trigger, **Live/Fixed FX** pill toggle, **Info (`?`)**, and **Settings**.
+- **Tablet & Narrow Viewport Dock (`< lg`)**: Gracefully condenses into a centered floating bottom pill bar (`bottom-4`, `h-14`, translucent `bg-white/92 backdrop-blur-md`) with reserved bottom scroll padding (`pb-28`) so the final ledger row always scrolls cleanly above the dock.
 
-### Airy Desktop App Chrome
-- **No full-bleed `border-b` bar**: The sticky top header sits cleanly over `bg-background/85 backdrop-blur-md` with soft vertical padding (`py-3`).
-- **Three balanced zones**:
-  1. **Left**: Compact wordmark on Dashboard/Info; on sub-pages (`Transactions`, `Projects`, `Accounts`, `Analytics`), transitions into a tactile **`CashSummary` capsule** (`Current` + `Projected` + semantic delta dot/pill).
-  2. **Center**: Apple-HIG **Floating Pill Navigation Capsule** (`rounded-full bg-surface-stone p-1`) housing `Dashboard`, `Transactions`, `Projects`, `Analytics`, `Accounts`. Active view receives an elevated crisp white pill (`bg-white text-foreground shadow-xs`) or ink pill.
-  3. **Right**: Quiet utility cluster — live sync / paired phone dot indicator (`h-2 w-2 rounded-full` + concise label), `Info` trigger, and `Settings` trigger.
-- **Quiet Footer**: Minimal single-line status bar with local Vault / IndexedDB indicator on the left and a pill FX mode switcher (`Live Rates` / `Fixed Rates`) on the right.
+### 2. Asymmetric Hero Stage + Unboxed Flux Knot
+- Instead of boxing headers inside cards, the top of `Dashboard`, `Transactions`, `Projects`, and `Accounts` splits asymmetrically (`12`-column grid):
+  - **Information Zone (`7–8 cols`)**: Unboxed display title, monumental primary metric(s), and primary lens/horizon controls.
+  - **Kinetic Stage Pocket (`4–5 cols`)**: Open porcelain negative space where **The Flux Knot** floats unboxed—interlocking visually with the typography and tonal containers below without wasting vertical fold height.
+- **Consistent Content Alignment**: Main workspace aligns cleanly with equal left and right inner edges (`max-w-[1200px] mx-auto px-4 sm:px-7 lg:px-10`) and clear vertical section rhythm (`space-y-8`).
 
-### Mobile Quick Capture Layout (`max-w-md`)
-- Respects iOS/Android safe-area insets (`env(safe-area-inset-top)`, `env(safe-area-inset-bottom)`).
-- Every tappable control meets the **Apple HIG `44×44px` minimum touch target** requirement.
-- Top Sky-washed borderless Bento balance card (masked `•••••` by default for public privacy) with horizontal scrollable account selector pills, followed by two thumb-friendly hero squircle actions (`Snap Receipt` in solid ink + `Paste` in warm-stone), a clean rounded composer bar, and a borderless warm-stone activity feed.
+### 3. Context-Adaptive & Unified-Lens Information Architecture
+- **Context-Adaptive Dashboard**:
+  1. *Runway Stage (Always First)*: Monumental `Current Cash` + `Projected Cash` + proportional **Horizon Cashflow Bridge** + unboxed **Runway Slope Flux Knot**.
+  2. *Adaptive Priority Zone*:
+     - When `needsReview > 0`: Elevates the **Triage Sunset Strip** with inline 1-click Smart Match cards (`Confirm`, `Merge with Planned`, `Link Recurring`, `Attach to Project`).
+     - When an active project covers today's date: Surfaces a **Live Project Spotlight Capsule** (days remaining, budget progress, quick jump).
+     - When caught up: Collapses cleanly so the **Cash Flow Equation Breakdown** and **Recent Activity / Accounts / Projects** Bento sheets sit right above the fold.
+- **Unified Lens Architecture on Dense Pages (Zero Long-Scroll Hunting)**:
+  - **Transactions**: Pinned `Needs Review` strip (when `> 0`) + one top **Material-You Segmented Lens** (`History` | `Upcoming` | `Recurring` | `Daily Estimates`) with live counts, keeping the active feed immediately visible at the top of the screen while preserving date presets, `Feed / Table` layout mode, and multi-select `BulkActionBar`.
+  - **Projects**: Top **Envelope Lens** (`Active Projects` | `Wishlists` | `Archived`) + aggregate portfolio bar + expressive project envelopes (preserving `QuickCalcOverlay`, `Lock Plan`, and `10% Emergency Buffer` absorption).
 
 ---
 
 ## Elevation & Depth
 
-- **Tonal Layering Over Borders**: Declare elevation **once**. Standard cards and ledger sheets use background luminance/tint contrast (`#F4F3EF` warm-stone or pastel `-50` washes against `#FCFCFA` porcelain) with **zero border** (`border-0`) and **zero drop shadow** (`shadow-none`).
-- **Raised Interactive Islands**: Inside a `#F4F3EF` warm-stone container (such as segmented control active thumbs, or hovered/selected rows), `#FFFFFF` (`bg-white`) provides an instant tactile step upward without nested gray outlines.
-- **Floating Overlays Only**: Reserve diffused neutral elevation (`shadow-[0_10px_30px_-10px_rgba(22,24,29,0.12)]` + `1px` `border-border/70`) strictly for transient layers that float above the canvas: `Popover`, `SelectContent`, `DialogContent`, `QuickCalcOverlay`, and the floating `BulkActionBar`.
-- **No Nested Cards**: Never place bordered cards inside cards (`card > card`). Group related rows inside a single tonal sheet using spacing (`space-y-1`) or hairline dividers (`divide-y divide-border/45`).
+- **Tonal Layering Over Borders**: Primary surfaces declare depth through Material-You background luminance and hue contrast (`#F4F3EF` warm-stone and `--atm-container` washes on `#FCFCFA` porcelain) with `border-0` and `shadow-none`.
+- **Raised White Islands**: Inside `#F4F3EF` or tinted containers, interactive active thumbs, hovered ledger rows (`bg-white/90`), and key summary pills step forward purely via `#FFFFFF` luminance.
+- **strictly Two Container Levels Max**: Never nest bordered cards inside cards (`canvas -> tonal sheet -> clean rows/pills`).
+- **Floating Transients Only**: Soft ambient elevation (`shadow-[0_14px_38px_-12px_rgba(22,24,29,0.14)]` + `ring-1 ring-black/[0.06]`) is reserved exclusively for floating layers: `Popover`, `SelectContent`, `DialogContent`, `QuickCalcOverlay`, `BulkActionBar`, and the responsive mobile bottom dock.
 
 ---
 
 ## Shapes
 
-- **`rounded-3xl` (`24px`)**: Hero Bento cards, primary tonal ledger sheets, project envelopes, and desktop modal dialogs (`DialogContent`).
-- **`rounded-2xl` (`16px`)**: Mobile Quick Capture cards, inline smart-match banners, onboarding/settings callout bands, and code/formula blocks.
-- **`rounded-xl` (`12px`)**: Individual interactive rows on hover/selection inside a sheet, form inputs (`Input`, `SelectTrigger`, `MathInput`), and popover menus.
-- **`rounded-full` (`9999px`)**: All primary/secondary action buttons, navigation switcher capsules, filter preset pills, category/project/account inline chips, search bars, and `PaidStatusToggle` circles.
-- **Banned Shapes**: Never use `border-l-4` or one-sided inset accent bars on rounded containers (`side-tab` / `border-accent-on-rounded` anti-patterns). Use full background tints or leading status dots (`h-2 w-2 rounded-full`) instead.
+Material You Expressive uses **purposeful shape contrast**—pairing generous organic squircles with crisp tactile pills so focal hierarchy is legible even in silhouette:
+
+- **`rounded-[36px]` to `rounded-[40px]`**: Hero Runway containers, Full-Screen Onboarding snapshot stages, and featured Project Envelopes.
+- **`rounded-3xl` (`24px`–`28px`)**: Primary warm-stone ledger sheets (`DateGroupedFeed`, `CashflowBreakdownSheet`, `AccountsBreakdown`) and `DialogContent` modals.
+- **`rounded-2xl` (`16px`–`18px`)**: Nested estimate progress rows, smart-match sub-banners, and onboarding feature cards.
+- **`rounded-xl` (`12px`–`14px`)**: Individual ledger row hover highlights, tonal form fields (`Input`, `SelectTrigger`, `MathInput`), and popover menus.
+- **`rounded-full` (`9999px`)**: All primary/secondary action buttons, lens switchers, filter chips, inline `Category` / `Project` pills, navigation rail indicators, and `PaidStatusToggle`.
+- **Shape Bans**: Never use `border-l-4` or inset one-sided stripes on rounded containers; use full container washes or leading circular status dots (`h-2 w-2 rounded-full`). Never place decorative Lucide icons inside colored rounded-square tiles beside headings.
 
 ---
 
 ## Components
 
-### 1. Focal Pastel Bento Cards & Visual Cashflow Bridge (Dashboard)
-- Top asymmetric Bento hero pairs **Current Cash** (`wash-sky`) and **Projected Cash** (`wash-emerald` when `>= 0`, `wash-rose` when `< 0`), eliminating decorative icon-in-a-square header tiles.
-- **Signature Visual Move — The Horizon Cashflow Bridge**: Directly integrates a proportional horizontal stacked bridge bar visualizing `Starting Cash` + `Incoming Revenues` vs. `Outgoing Commitments & Estimates` = `Projected Cash`, turning abstract forecast math into an immediate spatial read.
-- **Needs Review Callout**: Renders as a high-signal `wash-amber` Bento strip with `Confirm All` and inline match resolution **only when unverified items exist (`> 0`)**; collapses cleanly when empty so zero-inbox feels rewarding and uncluttered.
-- **Cash Flow Breakdown**: Replaces 9 nested red/green bordered boxes with a single calm warm-stone sheet divided into *Incoming* and *Commitments*, where each expandable line shows a clean semantic dot, category label, proportional micro-bar, and right-aligned tabular figure.
+### 1. The Flux Knot (`<FluxKnot />`) — Core Kinetic Sculpture
+Adapted and upgraded in TypeScript from `lines-playground` (`Line` knot-walk physics + Catmull-Rom cubic Bezier SVG paths + pooled attribute-diffing `SvgRenderer` + Oklab `PaletteState` + soft Canvas `ChordBloom` & `OnsetPulse` underlays):
+- **Tapered & Layered Multi-Strand Craft**: 14–18 smooth vector strands with subtle stroke-width variation (`2.5px–6.5px`) and staggered node easing (`nodeEase` stagger `0.28`) so morph transitions ripple organically from head to tail.
+- **Page-Specific Generative Morphs**:
+  - *Dashboard*: Morphs into a **Data-Shaped Runway Trajectory** computed directly from `currentCash`, `totalIncoming`, `totalOutgoing`, and `projectedCash` (rising multi-ribbon arc in *Forest/Ocean*, steady laminar horizon, or cautionary inflection wave in *Ember/Sunset*), firing a soft `ChordBloom` when switching forecast horizons (`1mo`–`24mo`).
+  - *Transactions*: Coils in an energetic **Triage Signal Knot** when unverified items exist; pulses (`addImpulse` + `OnsetPulse`) on each `Confirm` or `Paid` settle; unfolds into a **Radiant Prism Bloom** when `needsReview` reaches zero.
+  - *Projects & Wishlists*: Morphs dynamically into bespoke multi-stroke sculptures matched to the active/hovered project semantics (e.g., *Voyage Arc & Compass*, *Architectural Blueprint Prism*, *Origami Envelope*, *Wishlist Constellation*, or procedural monogram strokes traced via offscreen canvas).
+  - *Accounts*: Forms **Proportional Concentric Orbits & Base Currency Glyphs** (`CHF`, `EUR`, `USD`, `GBP`), blooming into balanced harmonic rings upon **Reconcile Balances**.
+- **Performance & Accessibility Contract**: Pauses `requestAnimationFrame` automatically when offscreen (`IntersectionObserver`) or when the tab is backgrounded (`document.visibilityState`). Under `@media (prefers-reduced-motion: reduce)`, settles immediately into its crisp target vector sculpture with zero continuous motion.
 
-### 2. Date-Grouped Editorial Row Feed (Transactions, Projects, Accounts)
-- **Zero `1160px` Horizontal Scroll**: Rows flow responsively within the standard container.
-- **Date Group Headers** (Transactions): Quiet subheaders (`Today`, `Yesterday`, `Mon 14 Dec`, `Upcoming · Jan 2027`) with the group's net cashflow sum on the right replace the dedicated `Date` column.
-- **Row Anatomy at Rest**:
-  - **Leading**: `PaidStatusToggle` (circular check/ring). Multi-select `Checkbox` stays hidden at rest and fades in on row hover—or stays visible across all rows whenever `selectedTxIds.size > 0` so Shift-click range selection works effortlessly.
-  - **Primary**: Transaction/item description (`15px` medium) + subtle recurring (`↻`) or source indicator when relevant.
-  - **Inline Metadata Pills**: Only *assigned* `Category` and `Project › Estimate` soft rounded-full pills appear at rest (1-click inline `Popover` editors). Unassigned `+ Category` and `+ Project` ghost pills appear softly on row hover/focus only.
-  - **Trailing**: Bold `tabular-nums` amount (`+4,200.00 CHF` in `text-emerald-700`, expenses in crisp `text-foreground` or `text-rose-700` when overdue, neutral transfers in `text-muted-foreground`) stacked or paired with a subtle clickable `Account` label (`Revolut`, `Checking → Savings`)—eliminating loud rectangular `Expense` / `Revenue` `TypeBadge`s.
-  - **Progressive Row Actions**: Secondary icon actions (`Repeat`, `Edit`, `Hide`, `Delete`) reveal smoothly on row hover / keyboard `focus-within`, while primary verification (`✓ Confirm` on Needs Review rows) remains visible at rest.
-  - **Smart Match Sub-Strips**: `FutureMatchBanner`, `RecurringMatchBanner`, `ProjectItemMatchBanner`, and `ProjectSuggestionBanner` render as borderless pastel pill strips tucked cleanly beneath the description inside the row.
+### 2. Multi-Stroke Spot Echoes (`SpotIllustrations.tsx`)
+- Replaces generic flat rectangular card-icons in empty states (`EmptyLedgerArt`, `EmptyProjectsArt`, `AllCaughtUpArt`, `MobilePairArt`) with **bespoke 4-to-7-strand flowing Oklab Bezier ribbon compositions** that visually echo the Flux Knot at smaller scale.
 
-### 3. Project & Wishlist Envelopes
-- Active Projects and Wishlists render as clean borderless `rounded-3xl` sheets (Wishlists receive a subtle `wash-violet` / `wash-rose` header accent).
-- Replaces the 3 nested `Total / Paid / Unpaid` boxes with a unified inline header summary + smooth **Paid vs. Remaining** progress bar and locked-plan delta chip.
-- **Estimate Budget Rows**: Preserve the horizontal fill wash (`.estimate-progress-row` / `.estimate-progress-row-dual`) inside rounded borderless group headers without `inset 3px` left border bars, using leading status dots + full row tint washes instead.
+### 3. Full-Screen 5-Step Interactive Onboarding Studio
+- Replaces the small modal dialog with an immersive **`100dvh` Warm-Porcelain Split-Stage** (always skippable top-right, with `Guide` pause/resume integration preserved):
+  1. **Welcome & Local-First Vault + Base Currency / Backup Restore**: Picking a currency live-morphs the stage's Flux Knot into that currency's sculptural ticker/symbol alongside a live local-SQLite privacy snapshot; includes 1-click `.json` Backup Restore.
+  2. **Starting Liquidity (Starter Accounts + `MathInput` or 1-Click Sample Data)**: Adding accounts immediately populates a live **Horizon Cashflow Bridge snapshot** on the right stage while the Flux Knot bends into a rising liquidity arc.
+  3. **Feature Snapshot — Forward Runway, Recurring & Daily Prorated Estimates**: Interactive live miniature demonstrating how one-off bills, recurring schedules, and daily estimates combine into `Projected Cash`.
+  4. **Feature Snapshot — Project Envelopes, Emergency Buffers & Smart Match Triage**: Live interactive preview of nested estimate washes, `10% Emergency` overdraft absorption, and 1-click receipt merging.
+  5. **Mobile Quick Capture & Local Vault Sync Launchpad**: Preview of the 3-second masked-balance Phone PWA + WebRTC P2P / Disk Vault flow, launching into Dashboard (or Phone Sync setup) with a celebratory Oklab `ChordBloom`.
 
-### 4. Dialogs, Forms & Onboarding
-- Modals (`DialogContent`) adopt `SettingsDialog.tsx`'s spacious `rounded-3xl` (`p-6 sm:p-8`) layout with quiet `bg-surface-stone` borderless inputs (`rounded-xl`, crisp focus ring on `bg-white`), pill footer buttons (`rounded-full`), and pastel summary strips.
-- **Spot Illustrations**: `OnboardingDialog`, empty states (empty Transactions, empty Projects, all-caught-up Review), and Mobile Pairing use bespoke geometric flat-depth SVG artwork matching `src/components/info/InfoIllustrations.tsx`.
+### 4. Editorial Row Feeds & Progressive Disclosure
+- Show **assigned** `Category` and `Project › Estimate` pills at rest; reveal unassigned `+ Category` / `+ Project` ghost triggers, row selection checkboxes (when `selectedTxIds.size === 0`), and secondary actions (`Repeat`, `Edit`, `Hide`, `Delete`) smoothly on row hover or keyboard `focus-within`.
+- Preserve `TransactionsTable` when the user selects `Table` layout in Settings, restyled cleanly with warm-stone tonal headers and zero visual clutter.
 
-### 5. Motion & Micro-Interactions
-- **Curves**: Smooth exponential deceleration `cubic-bezier(0.22, 1, 0.36, 1)` (`150ms–220ms` hover/panel transitions, `90ms` active press `scale-[0.985]`). **Zero overshoot/bounce curves.**
-- **Restraint**: Linked interactive Bento cards lift `-1px` to `-2px` on fine-pointer hover; no scroll-triggered fade-ins, no decorative pulsing dots (pulse is reserved strictly for active live voice recording or genuinely overdue unpaid items), and full `@media (prefers-reduced-motion: reduce)` support.
+### 5. Motion Choreography
+- **Easing**: Natural exponential deceleration `cubic-bezier(0.22, 1, 0.36, 1)` (`140ms–220ms` micro-feedback, `280ms–420ms` shared-element lens/rail glides and accordion reveals, `650ms–850ms` Flux Knot vector morphs). **Zero overshoot bounce on UI chrome.**
+- **Tactile Feedback**: Subtle press scale (`scale-[0.985]`) on pill buttons; child-only hover elevation so pointer targets never jitter; smooth `tabular-nums` value transitions on horizon changes; draw-in checkmarks and gentle emerald wash settle on paid toggles.
 
 ---
 
 ## Do's and Don'ts
 
 ### Do
-- **Do** use borderless tonal contrast (`#F4F3EF` warm-stone and `-50` pastel washes on `#FCFCFA` porcelain) to define regions without `1px` borders.
-- **Do** enforce `tabular-nums` on every number, date, percentage, and currency amount.
-- **Do** keep functional UI text at `>= 11px` (`>= 12px` preferred for chips/meta, `15px` for row titles and body copy) and verify `>= 4.5:1` contrast (`-700`/`-800` semantic inks).
-- **Do** maintain strict semantic heading order (`h1` -> `h2` -> `h3`) on every screen and dialog.
-- **Do** write direct, factual UI microcopy ("3 receipts need review", "Reconcile Balances") free of AI puffery ("seamless", "effortless", "supercharge", "at your fingertips").
+- **Do** put **THE INFORMATION first** at the top of every screen—monumental `tabular-nums` liquidity and runway metrics on open `#FCFCFA` porcelain with zero top navbar obstruction.
+- **Do** drive container tints and Flux Knot Oklab palettes from real financial state (or the user's selected palette in Settings) so decoration always carries semantic truth.
+- **Do** keep **ONE** active kinetic `<FluxKnot />` stage per screen, echoed only by lightweight static/breathing multi-stroke SVG spot art in empty states and modals.
+- **Do** preserve 100% of existing capabilities, keyboard flows, math inputs, smart matches, bulk actions, P2P sync, and disk vault workflows.
+- **Do** verify `>= 4.5:1` WCAG AA text contrast across every dynamic Oklab container and enforce `>= 11px` minimum text size.
 
 ### Don't
-- **Don't** nest cards inside cards (`card > bordered box > card`).
-- **Don't** place Lucide icons inside decorative colored rounded-square tiles next to section or card headings.
-- **Don't** use `Inter`, `Plus Jakarta Sans`, `Geist`, `Roboto`, or `Space Grotesk`, and don't introduce decorative serif headings on operational screens.
-- **Don't** render dashed `+ Project` or `+ Category` boxes or 4 action icons at rest across every row of a list; reveal unassigned triggers and secondary actions on hover/focus.
-- **Don't** use `border-l-4` or inset side-stripe shadows on rounded elements, gradient text, glowing colored shadows, or bounce easing.
-- **Don't** touch `src/components/info/*` or `src/components/Analytics.tsx` / `src/components/analytics/*` during this redesign, and **don't** apply marketing-site stock photography or `100vh` section rules to operational app views.
+- **Don't** add eyes, faces, speech bubbles, or cartoon limbs to the Flux Knot—its character is strictly geometric, physical, and generative.
+- **Don't** modify `src/components/info/*`, `src/components/Analytics.tsx` (`src/components/analytics/*`), or `src/components/MobileCaptureView.tsx` (`capture.html`) in this pass, and don't break shared `src/components/ui/*` prop APIs they consume.
+- **Don't** nest cards inside cards, use `border-l-4` side stripes, place icons in colored square tiles next to titles, or introduce `Inter` / AI-slop copy clichés ("seamless", "supercharge", "effortless", "at your fingertips").
+- **Don't** block or obscure the bottom of scrolling transaction/project lists with floating creation bloat, and **don't** run offscreen `requestAnimationFrame` loops or ignore `prefers-reduced-motion`.

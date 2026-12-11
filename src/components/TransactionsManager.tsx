@@ -1,6 +1,9 @@
-import { useState, useCallback, useEffect, useMemo } from 'react';
-import { Plus, X, Mail, Calculator, List, Layers } from 'lucide-react';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { Plus, X, Mail, Calculator, List, Layers, Check, CheckCheck, ArrowDownRight } from 'lucide-react';
 import { useData } from '@/contexts/DataContext';
+import { useAtmosphere } from '@/contexts/AtmosphereContext';
+import { FluxKnot } from '@/components/flux/FluxKnot';
+import { buildTriagePulseShape, buildPrismBloomShape } from '@/components/flux/fluxShapes';
 import { formatCurrency } from '@/lib/currency-service';
 import type { Transaction, RecurringTransaction, ProjectItem, Currency, TransactionType, RecurrenceFrequency } from '@/lib/types';
 import { SUPPORTED_CURRENCIES, CURRENCY_NAMES } from '@/lib/types';
@@ -12,7 +15,6 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from 'sonner';
 import { evaluateMathExpression, sortTransactionsDesc, sortTransactionsAsc, formatDisplayDate } from '@/lib/utils';
 import { formatTransferAccounts, isNeutralTransfer } from '@/lib/transfer-utils';
@@ -52,6 +54,7 @@ import {
 } from '@/lib/project-matcher';
 
 type PastDateFilterPreset = 'all' | '7d' | 'last_week' | 'last_month' | 'custom';
+type TransactionsLens = 'history' | 'upcoming' | 'recurring' | 'estimates';
 
 function formatYMD(d: Date): string {
   const y = d.getFullYear();
@@ -96,9 +99,14 @@ export function TransactionsManager() {
     categories, addCategory,
     transactions, addTransaction, updateTransaction, updateTransactionsBatch, deleteTransaction, deleteTransactionsBatch,
     recurringTransactions, addRecurringTransaction, updateRecurringTransaction, deleteRecurringTransaction,
-    projectItems, projects, addProject, updateProjectItem, mergeTransactionWithProjectItem,
+    projectItems, projects, addProject, updateProjectItem, deleteProjectItem, mergeTransactionWithProjectItem,
     projectCategoriesEnabled, transactionsLayout,
   } = useData();
+  const { triggerImpulse } = useAtmosphere();
+
+  // Unified 4-lens state (History is default)
+  const [activeLens, setActiveLens] = useState<TransactionsLens>('history');
+  const lensSheetRef = useRef<HTMLElement | null>(null);
 
   // Multi-selection state
   const [selectedTxIds, setSelectedTxIds] = useState<Set<string>>(new Set());
@@ -267,6 +275,8 @@ export function TransactionsManager() {
   // Delete dialogs
   const [deleteTxDialogOpen, setDeleteTxDialogOpen] = useState(false);
   const [txToDelete, setTxToDelete] = useState<Transaction | null>(null);
+  const [deleteProjectItemDialogOpen, setDeleteProjectItemDialogOpen] = useState(false);
+  const [projectItemToDelete, setProjectItemToDelete] = useState<ProjectItem | null>(null);
   const [deleteRtDialogOpen, setDeleteRtDialogOpen] = useState(false);
   const [rtToDelete, setRtToDelete] = useState<RecurringTransaction | null>(null);
 
@@ -298,18 +308,28 @@ export function TransactionsManager() {
         paid: nextPaid,
         reconciled: false,
       });
+      if (nextPaid) triggerImpulse(0.75);
       toast.success(`Transaction marked as ${nextPaid ? 'paid' : 'unpaid'}`);
     }
-  }, [transactions, updateTransaction]);
+  }, [transactions, updateTransaction, triggerImpulse]);
 
   const confirmTx = useCallback((id: string) => {
     const tx = transactions.find(t => t.id === id);
     if (tx) {
       const wasUnpaid = !tx.paid;
       updateTransaction({ ...tx, paid: true, needsReview: false });
+      triggerImpulse(0.75);
       toast.success(wasUnpaid ? 'Transaction marked as paid & confirmed' : 'Transaction confirmed');
     }
-  }, [transactions, updateTransaction]);
+  }, [transactions, updateTransaction, triggerImpulse]);
+
+  const confirmAllUnverified = useCallback(() => {
+    const unverifiedIds = transactions.filter(t => t.needsReview).map(t => t.id);
+    if (unverifiedIds.length === 0) return;
+    updateTransactionsBatch(unverifiedIds, { paid: true, needsReview: false });
+    triggerImpulse(0.75);
+    toast.success(`Confirmed ${unverifiedIds.length} transaction${unverifiedIds.length === 1 ? '' : 's'}`);
+  }, [transactions, updateTransactionsBatch, triggerImpulse]);
 
   const toggleTxIgnored = useCallback((id: string, isProjectItem = false) => {
     if (isProjectItem) {
@@ -337,15 +357,45 @@ export function TransactionsManager() {
         reconciled: false,
         paidDate: isNowPaid ? new Date().toISOString().split('T')[0] : undefined
       });
+      if (isNowPaid) triggerImpulse(0.75);
       toast.success(`Project item marked as ${isNowPaid ? 'paid' : 'unpaid'}`);
     }
-  }, [projectItems, updateProjectItem]);
+  }, [projectItems, updateProjectItem, triggerImpulse]);
 
   const openEditProjectItem = useCallback((item: ProjectItem) => {
     setEditingProjectItem(item);
     setProjectItemDate(item.paidDate || item.date || new Date().toISOString().split('T')[0]);
     setProjectItemDateDialogOpen(true);
   }, []);
+
+  const handleProjectItemCategorySelect = useCallback((item: ProjectItem, category: string | undefined) => {
+    updateProjectItem({ ...item, category: category?.trim() || undefined });
+  }, [updateProjectItem]);
+
+  const handleProjectItemProjectSelect = useCallback((
+    item: ProjectItem,
+    projectId: string | undefined,
+    estimateBudgetId?: string | undefined,
+  ) => {
+    if (!projectId) {
+      toast.info('Project items must belong to a project');
+      return;
+    }
+    updateProjectItem({ ...item, projectId, parentEstimateId: estimateBudgetId });
+  }, [updateProjectItem]);
+
+  const handleProjectItemAccountSelect = useCallback((item: ProjectItem, accountId: string | undefined) => {
+    updateProjectItem({ ...item, accountId });
+  }, [updateProjectItem]);
+
+  const confirmDeleteProjectItem = useCallback(() => {
+    if (projectItemToDelete) {
+      deleteProjectItem(projectItemToDelete.id);
+      toast.success('Project item deleted');
+      setDeleteProjectItemDialogOpen(false);
+      setProjectItemToDelete(null);
+    }
+  }, [projectItemToDelete, deleteProjectItem]);
 
   const handleProjectItemDateSubmit = useCallback(() => {
     if (editingProjectItem) {
@@ -537,6 +587,7 @@ export function TransactionsManager() {
     };
 
     addTransaction(newTx);
+    triggerImpulse(0.75);
 
     const updatedRt: RecurringTransaction = {
       ...rt,
@@ -557,7 +608,7 @@ export function TransactionsManager() {
     } else {
       toast.success(`${actionVerb} "${rt.description}" today`);
     }
-  }, [addTransaction, updateRecurringTransaction, transactions]);
+  }, [addTransaction, updateRecurringTransaction, transactions, triggerImpulse]);
 
   const confirmDeleteRt = useCallback(() => {
     if (rtToDelete) {
@@ -613,7 +664,7 @@ export function TransactionsManager() {
       return {
         ...i,
         date: i.paidDate || today,
-        category: undefined,
+        category: i.category,
         projectId: i.projectId,
         isRecurring: false,
         isProjectItem: true,
@@ -823,8 +874,9 @@ export function TransactionsManager() {
     const ids = Array.from(selectedTxIds);
     if (ids.length === 0) return;
     updateTransactionsBatch(ids, { paid, reconciled: false });
+    if (paid) triggerImpulse(0.75);
     toast.success(`Marked ${ids.length} transactions as ${paid ? 'paid' : 'unpaid'}`);
-  }, [selectedTxIds, updateTransactionsBatch]);
+  }, [selectedTxIds, updateTransactionsBatch, triggerImpulse]);
 
   const handleDeleteSelected = useCallback(() => {
     const ids = Array.from(selectedTxIds);
@@ -1057,529 +1109,776 @@ export function TransactionsManager() {
   const recurringOnly = useMemo(() => recurringTransactions.filter((rt) => !rt.isEstimate), [recurringTransactions]);
   const estimatesOnly = useMemo(() => recurringTransactions.filter((rt) => rt.isEstimate), [recurringTransactions]);
 
+  const unverifiedTransactions = useMemo(
+    () => sortedTransactions.filter((t) => t.needsReview),
+    [sortedTransactions],
+  );
+  const firstUnverified = unverifiedTransactions[0] ?? null;
+  const unverifiedPastCount = useMemo(
+    () => pastRegular.filter((t) => t.needsReview).length,
+    [pastRegular],
+  );
+  const unverifiedUpcomingCount = useMemo(
+    () => futureTransactions.filter((t) => t.needsReview).length,
+    [futureTransactions],
+  );
+
+  const fluxShape = useMemo(
+    () => (unverifiedCount > 0 ? buildTriagePulseShape(unverifiedCount) : buildPrismBloomShape()),
+    [unverifiedCount],
+  );
+
+  const handleJumpToTriage = useCallback(() => {
+    if (unverifiedPastCount > 0) {
+      setActiveLens('history');
+      if (hiddenUnverifiedPastCount > 0) {
+        setPastFilterPreset('all');
+        setCustomFrom('');
+        setCustomTo('');
+      }
+    } else if (unverifiedUpcomingCount > 0) {
+      setActiveLens('upcoming');
+    }
+    requestAnimationFrame(() => {
+      lensSheetRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }, [unverifiedPastCount, unverifiedUpcomingCount, hiddenUnverifiedPastCount]);
+
   return (
-    <div className="space-y-8">
-      {/* Open Editorial Header */}
-      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div className="space-y-1.5">
-          <h1 className="text-3xl sm:text-[38px] font-semibold tracking-[-0.03em] leading-[1.1] text-foreground">
-            Transactions
-          </h1>
-          <p className="text-[15.5px] text-muted-foreground">
-            Planned items, recurring schedules, daily estimates, and settled history.
-          </p>
+    <div className="space-y-7">
+      {/* Asymmetric Open Porcelain Top Stage */}
+      <header className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+        <div className="lg:col-span-7 xl:col-span-8 space-y-4">
+          <div className="space-y-2">
+            <h1 className="text-3xl sm:text-[40px] font-bold tracking-[-0.032em] leading-[1.08] text-foreground">
+              Transactions
+            </h1>
+            <p className="text-[15px] text-muted-foreground tabular-nums">
+              {pastTransactions.length} in history · {futureTransactions.length} upcoming · {recurringOnly.length} recurring · {estimatesOnly.length} daily estimate{estimatesOnly.length === 1 ? '' : 's'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Button size="sm" onClick={openAddTx}>
+              <Plus className="h-4 w-4" /> Add Transaction
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => setReceiptDialogOpen(true)}>
+              <Mail className="h-4 w-4" /> Import Receipt
+            </Button>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => setReceiptDialogOpen(true)}>
-            <Mail className="h-4 w-4" /> Import Receipt
-          </Button>
-          <Button size="sm" onClick={openAddTx}>
-            <Plus className="h-4 w-4" /> Add Transaction
-          </Button>
+
+        <div className="lg:col-span-5 xl:col-span-4 flex items-center justify-center lg:justify-end">
+          <FluxKnot
+            shape={fluxShape}
+            palette={unverifiedCount > 0 ? 'sunset' : undefined}
+            energy={unverifiedCount > 0 ? 'lively' : 'calm'}
+            interactive
+            className="h-[144px] sm:h-[168px] lg:h-[184px] w-full max-w-[360px]"
+            ariaLabel={
+              unverifiedCount > 0
+                ? `${unverifiedCount} transactions awaiting review`
+                : 'All transactions verified'
+            }
+          />
         </div>
       </header>
 
-      {/* Planned / Recurring / Estimates Tabs */}
-      <Tabs defaultValue="future" className="space-y-4">
-        <TabsList>
-          <TabsTrigger value="future" className="tabular-nums">Upcoming ({futureTransactions.length})</TabsTrigger>
-          <TabsTrigger value="recurring" className="tabular-nums">Recurring ({recurringOnly.length})</TabsTrigger>
-          <TabsTrigger value="estimates" className="tabular-nums">Estimates ({estimatesOnly.length})</TabsTrigger>
-        </TabsList>
-
-        {/* Future / Upcoming Tab */}
-        <TabsContent value="future">
-          <section aria-label="Upcoming transactions" className="rounded-3xl bg-card p-6 sm:p-7 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-0.5">
-                <h2 className="text-xl font-semibold tracking-[-0.02em] text-foreground">Upcoming Transactions</h2>
-                <p className="text-sm text-muted-foreground">Planned income and expenses ordered soonest first</p>
+      {/* Pinned Triage Sunset Strip (only when unverified items exist) */}
+      {unverifiedCount > 0 && (
+        <div
+          role="region"
+          aria-label="Transactions needing review"
+          className="rounded-3xl bg-[#FEF5E4] px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
+        >
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
+            <span className="mt-1.5 sm:mt-0 h-2.5 w-2.5 rounded-full bg-[#B45309] shrink-0" />
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-semibold text-[#78350F] tabular-nums">
+                <span>
+                  {unverifiedCount} {unverifiedCount === 1 ? 'transaction needs' : 'transactions need'} review
+                </span>
+                {(unverifiedPastCount > 0 || unverifiedUpcomingCount > 0) && (
+                  <span className="text-xs font-medium text-foreground/75">
+                    ({[
+                      unverifiedPastCount > 0 ? `${unverifiedPastCount} in history` : null,
+                      unverifiedUpcomingCount > 0 ? `${unverifiedUpcomingCount} upcoming` : null,
+                    ].filter(Boolean).join(', ')})
+                  </span>
+                )}
               </div>
+              {firstUnverified && (
+                <p className="text-xs text-foreground/75 truncate tabular-nums">
+                  Next: <span className="font-medium text-foreground">{firstUnverified.description}</span> · {formatCurrency(firstUnverified.amount, firstUnverified.currency)} · {formatDisplayDate(firstUnverified.date)}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {firstUnverified && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => confirmTx(firstUnverified.id)}
+                className="bg-white text-emerald-800 hover:bg-white/90"
+              >
+                <Check className="h-3.5 w-3.5" />
+                Confirm Next
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={handleJumpToTriage}
+              className="bg-white/80 text-[#78350F] hover:bg-white"
+            >
+              <ArrowDownRight className="h-3.5 w-3.5" />
+              Jump to Review
+            </Button>
+            {unverifiedCount > 1 && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={confirmAllUnverified}
+                className="bg-amber-800 text-white hover:bg-amber-900"
+              >
+                <CheckCheck className="h-3.5 w-3.5" />
+                Confirm All ({unverifiedCount})
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Unified 4-Lens Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="overflow-x-auto max-w-full pb-1 -mb-1">
+          <SegmentedControl
+            ariaLabel="Transactions lens"
+            value={activeLens}
+            onValueChange={setActiveLens}
+            options={[
+              {
+                value: 'history',
+                label: (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>History</span>
+                    <span className="rounded-full bg-black/[0.06] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-foreground/80">
+                      {pastTransactions.length}
+                    </span>
+                  </span>
+                ),
+              },
+              {
+                value: 'upcoming',
+                label: (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>Upcoming</span>
+                    <span className="rounded-full bg-black/[0.06] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-foreground/80">
+                      {futureTransactions.length}
+                    </span>
+                  </span>
+                ),
+              },
+              {
+                value: 'recurring',
+                label: (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>Recurring</span>
+                    <span className="rounded-full bg-black/[0.06] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-foreground/80">
+                      {recurringOnly.length}
+                    </span>
+                  </span>
+                ),
+              },
+              {
+                value: 'estimates',
+                label: (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>Daily Estimates</span>
+                    <span className="rounded-full bg-black/[0.06] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-foreground/80">
+                      {estimatesOnly.length}
+                    </span>
+                  </span>
+                ),
+              },
+            ]}
+          />
+        </div>
+      </div>
+
+      {/* Active Lens Surface */}
+      {activeLens === 'history' && (
+        <section
+          key="lens-history"
+          ref={lensSheetRef}
+          aria-label="Settled transaction history"
+          className="animate-lens-enter rounded-3xl bg-[#F4F3EF] p-5 sm:p-7 space-y-5"
+        >
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="text-xl sm:text-[23px] font-semibold tracking-[-0.022em] text-foreground">
+                History
+              </h2>
+              <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-semibold text-foreground/75 tabular-nums">
+                {filteredPastTransactions.length}
+                {pastFilterPreset !== 'all' && ` of ${pastTransactions.length}`}
+              </span>
+              {unverifiedPastCount > 0 && (
+                <span className="rounded-full bg-[#FEF5E4] px-2.5 py-0.5 text-xs font-semibold text-[#78350F] tabular-nums">
+                  {unverifiedPastCount} unverified
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {visiblePastSelectableRows.length > 0 && transactionsLayout === 'feed' && (
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer select-none mr-1">
+                  <Checkbox
+                    checked={allPastSelected ? true : somePastSelected ? 'indeterminate' : false}
+                    onCheckedChange={toggleSelectAllPast}
+                    aria-label="Select all past regular transactions"
+                  />
+                  <span>Select all</span>
+                </label>
+              )}
+
+              <SegmentedControl
+                ariaLabel="Past transactions date filter"
+                value={pastFilterPreset}
+                onValueChange={(next) => {
+                  if (next === 'custom' && pastFilterPreset !== 'custom') {
+                    const range = getPresetRange(pastFilterPreset);
+                    if (range.from && !customFrom) setCustomFrom(range.from);
+                    if (range.to && !customTo) setCustomTo(range.to);
+                  }
+                  setPastFilterPreset(next);
+                }}
+                options={[
+                  { value: 'all', label: 'All' },
+                  { value: '7d', label: '7d', title: 'Last 7 days' },
+                  { value: 'last_week', label: 'This week', title: 'Current week (Mon–Sun)' },
+                  { value: 'last_month', label: 'This month', title: 'Current calendar month' },
+                  { value: 'custom', label: 'Custom' },
+                ]}
+              />
+
+              {pastFilterPreset === 'custom' && (
+                <div className="flex items-center gap-1.5 text-xs">
+                  <Input
+                    type="date"
+                    aria-label="Filter start date"
+                    value={customFrom}
+                    onChange={(e) => setCustomFrom(e.target.value)}
+                    className="h-8 text-xs w-32 rounded-full bg-white px-3 py-1 tabular-nums"
+                  />
+                  <span className="text-muted-foreground">to</span>
+                  <Input
+                    type="date"
+                    aria-label="Filter end date"
+                    value={customTo}
+                    onChange={(e) => setCustomTo(e.target.value)}
+                    className="h-8 text-xs w-32 rounded-full bg-white px-3 py-1 tabular-nums"
+                  />
+                  {(customFrom || customTo) && (
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      className="text-muted-foreground hover:text-foreground"
+                      onClick={() => {
+                        setCustomFrom('');
+                        setCustomTo('');
+                      }}
+                      title="Clear dates"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {hiddenUnverifiedPastCount > 0 && (
+            <div className="rounded-2xl bg-[#FEF5E4] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#78350F]">
+              <span>
+                <strong>{hiddenUnverifiedPastCount}</strong> unverified{' '}
+                {hiddenUnverifiedPastCount === 1 ? 'transaction is' : 'transactions are'} outside the current date filter.
+              </span>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="h-7 text-xs bg-white hover:bg-white/90 text-[#78350F] shrink-0"
+                onClick={() => setPastFilterPreset('all')}
+              >
+                Show all
+              </Button>
+            </div>
+          )}
+
+          {pastFeedRows.length === 0 ? (
+            <div className="py-10 flex flex-col items-center text-center gap-3">
+              <EmptyLedgerArt className="w-24 h-auto" />
+              <p className="text-sm text-muted-foreground">
+                {pastTransactions.length === 0
+                  ? 'No past transactions yet.'
+                  : 'No transactions found for the selected date range.'}
+              </p>
+              {pastTransactions.length > 0 && pastFilterPreset !== 'all' && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="bg-white hover:bg-white/90"
+                  onClick={() => {
+                    setPastFilterPreset('all');
+                    setCustomFrom('');
+                    setCustomTo('');
+                  }}
+                >
+                  Clear filter
+                </Button>
+              )}
+            </div>
+          ) : transactionsLayout === 'table' ? (
+            <TransactionsTable
+              rows={pastFeedRows}
+              selectableList={visiblePastSelectableRows}
+              selectedTxIds={selectedTxIds}
+              settledIds={settledIds}
+              todayIso={today}
+              baseCurrency={baseCurrency}
+              accounts={accounts}
+              accountById={accountById}
+              projects={projects}
+              projectItems={projectItems}
+              recurringById={recurringById}
+              existingCategories={existingCategories}
+              hasMergeCandidates={hasMergeCandidates}
+              futureMatchByTxId={futureMatchByTxId}
+              recurringMatchByTxId={recurringMatchByTxId}
+              projectItemMatchByTxId={projectItemMatchByTxId}
+              projectSuggestionByTxId={projectSuggestionByTxId}
+              isBalanceReconciliation={isBalanceReconciliation}
+              allSelected={allPastSelected}
+              someSelected={somePastSelected}
+              onToggleSelectAll={toggleSelectAllPast}
+              onRowSelect={(e, id, idx, isCheckbox) => handleSelection(e, id, idx, visiblePastSelectableRows, isCheckbox)}
+              onToggleTxPaid={(tx) => {
+                triggerIfSettling(tx.id, tx.paid);
+                toggleTxPaid(tx.id);
+              }}
+              onToggleProjectItemPaid={(item) => {
+                triggerIfSettling(item.id, item.paid);
+                toggleItemPaid(item.id);
+              }}
+              onConfirmTx={confirmTx}
+              onToggleIgnored={toggleTxIgnored}
+              onCategorySelect={handleCategorySelectForTx}
+              onLinkToProject={handleLinkToProjectForTx}
+              onProjectSelect={handleProjectSelectForTx}
+              onAccountSelect={handleAccountSelectForTx}
+              onCreateProject={(name) => addProject({ name })}
+              onOpenLinkRecurring={(tx, ruleId) => {
+                setLinkRecurringTx(tx);
+                setLinkRecurringInitialRuleId(ruleId);
+                setLinkRecurringOpen(true);
+              }}
+              onOpenMergeFuture={(tx, futureId) => {
+                setMergeFutureTx(tx);
+                setMergeFutureInitialId(futureId);
+                setMergeFutureOpen(true);
+              }}
+              onDismissFutureMatch={dismissFutureMatch}
+              onDismissRecurringMatch={dismissRecurringMatch}
+              onMergeProjectItem={handleMergeProjectItem}
+              onDismissProjectItemMatch={dismissProjectItemMatch}
+              onApplyProjectSuggestion={handleApplyProjectSuggestion}
+              onDismissProjectSuggestion={dismissProjectSuggestion}
+              onEditTx={openEditTx}
+              onDeleteTx={(tx) => {
+                setTxToDelete(tx);
+                setDeleteTxDialogOpen(true);
+              }}
+              onEditProjectItem={openEditProjectItem}
+              onProjectItemCategorySelect={handleProjectItemCategorySelect}
+              onProjectItemProjectSelect={handleProjectItemProjectSelect}
+              onProjectItemAccountSelect={handleProjectItemAccountSelect}
+              onDeleteProjectItem={(item) => {
+                setProjectItemToDelete(item);
+                setDeleteProjectItemDialogOpen(true);
+              }}
+            />
+          ) : (
+            <DateGroupedFeed
+              rows={pastFeedRows}
+              selectableList={visiblePastSelectableRows}
+              selectedTxIds={selectedTxIds}
+              settledIds={settledIds}
+              todayIso={today}
+              baseCurrency={baseCurrency}
+              accounts={accounts}
+              accountById={accountById}
+              projects={projects}
+              projectItems={projectItems}
+              recurringById={recurringById}
+              existingCategories={existingCategories}
+              hasMergeCandidates={hasMergeCandidates}
+              futureMatchByTxId={futureMatchByTxId}
+              recurringMatchByTxId={recurringMatchByTxId}
+              projectItemMatchByTxId={projectItemMatchByTxId}
+              projectSuggestionByTxId={projectSuggestionByTxId}
+              isBalanceReconciliation={isBalanceReconciliation}
+              onRowSelect={(e, id, idx, isCheckbox) => handleSelection(e, id, idx, visiblePastSelectableRows, isCheckbox)}
+              onToggleTxPaid={(tx) => {
+                triggerIfSettling(tx.id, tx.paid);
+                toggleTxPaid(tx.id);
+              }}
+              onToggleProjectItemPaid={(item) => {
+                triggerIfSettling(item.id, item.paid);
+                toggleItemPaid(item.id);
+              }}
+              onConfirmTx={confirmTx}
+              onToggleIgnored={toggleTxIgnored}
+              onCategorySelect={handleCategorySelectForTx}
+              onLinkToProject={handleLinkToProjectForTx}
+              onProjectSelect={handleProjectSelectForTx}
+              onAccountSelect={handleAccountSelectForTx}
+              onCreateProject={(name) => addProject({ name })}
+              onOpenLinkRecurring={(tx, ruleId) => {
+                setLinkRecurringTx(tx);
+                setLinkRecurringInitialRuleId(ruleId);
+                setLinkRecurringOpen(true);
+              }}
+              onOpenMergeFuture={(tx, futureId) => {
+                setMergeFutureTx(tx);
+                setMergeFutureInitialId(futureId);
+                setMergeFutureOpen(true);
+              }}
+              onDismissFutureMatch={dismissFutureMatch}
+              onDismissRecurringMatch={dismissRecurringMatch}
+              onMergeProjectItem={handleMergeProjectItem}
+              onDismissProjectItemMatch={dismissProjectItemMatch}
+              onApplyProjectSuggestion={handleApplyProjectSuggestion}
+              onDismissProjectSuggestion={dismissProjectSuggestion}
+              onEditTx={openEditTx}
+              onDeleteTx={(tx) => {
+                setTxToDelete(tx);
+                setDeleteTxDialogOpen(true);
+              }}
+              onEditProjectItem={openEditProjectItem}
+              onProjectItemCategorySelect={handleProjectItemCategorySelect}
+              onProjectItemProjectSelect={handleProjectItemProjectSelect}
+              onProjectItemAccountSelect={handleProjectItemAccountSelect}
+              onDeleteProjectItem={(item) => {
+                setProjectItemToDelete(item);
+                setDeleteProjectItemDialogOpen(true);
+              }}
+            />
+          )}
+        </section>
+      )}
+
+      {activeLens === 'upcoming' && (
+        <section
+          key="lens-upcoming"
+          ref={lensSheetRef}
+          aria-label="Upcoming transactions"
+          className="animate-lens-enter rounded-3xl bg-[#F4F3EF] p-5 sm:p-7 space-y-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="text-xl sm:text-[23px] font-semibold tracking-[-0.022em] text-foreground">
+                  Upcoming
+                </h2>
+                <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-semibold text-foreground/75 tabular-nums">
+                  {futureTransactions.length}
+                </span>
+              </div>
+              <p className="text-sm text-muted-foreground">
+                Planned income and expenses ordered soonest first.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
               {futureTransactions.length > 0 && transactionsLayout === 'feed' && (
                 <label className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer select-none">
                   <Checkbox
-                    checked={allFutureSelected ? true : someFutureSelected ? "indeterminate" : false}
+                    checked={allFutureSelected ? true : someFutureSelected ? 'indeterminate' : false}
                     onCheckedChange={toggleSelectAllFuture}
                     aria-label="Select all upcoming transactions"
                   />
                   <span>Select all</span>
                 </label>
               )}
-            </div>
-
-            {futureFeedRows.length === 0 ? (
-              <div className="py-8 flex flex-col items-center text-center gap-3">
-                <EmptyLedgerArt className="w-24 h-auto" />
-                <p className="text-sm text-muted-foreground">No upcoming transactions planned yet.</p>
-                <Button size="sm" variant="outline" onClick={openAddTx}>
-                  <Plus className="h-3.5 w-3.5" /> Add Transaction
-                </Button>
-              </div>
-            ) : transactionsLayout === 'table' ? (
-              <TransactionsTable
-                rows={futureFeedRows}
-                selectableList={futureTransactions}
-                selectedTxIds={selectedTxIds}
-                settledIds={settledIds}
-                todayIso={today}
-                baseCurrency={baseCurrency}
-                accounts={accounts}
-                accountById={accountById}
-                projects={projects}
-                projectItems={projectItems}
-                recurringById={recurringById}
-                existingCategories={existingCategories}
-                hasMergeCandidates={hasMergeCandidates}
-                futureMatchByTxId={futureMatchByTxId}
-                recurringMatchByTxId={recurringMatchByTxId}
-                projectItemMatchByTxId={projectItemMatchByTxId}
-                projectSuggestionByTxId={projectSuggestionByTxId}
-                isBalanceReconciliation={isBalanceReconciliation}
-                allSelected={allFutureSelected}
-                someSelected={someFutureSelected}
-                onToggleSelectAll={toggleSelectAllFuture}
-                onRowSelect={(e, id, idx, isCheckbox) => handleSelection(e, id, idx, futureTransactions, isCheckbox)}
-                onToggleTxPaid={(tx) => {
-                  triggerIfSettling(tx.id, tx.paid);
-                  toggleTxPaid(tx.id);
-                }}
-                onToggleProjectItemPaid={(item) => {
-                  triggerIfSettling(item.id, item.paid);
-                  toggleItemPaid(item.id);
-                }}
-                onConfirmTx={confirmTx}
-                onToggleIgnored={toggleTxIgnored}
-                onCategorySelect={handleCategorySelectForTx}
-                onLinkToProject={handleLinkToProjectForTx}
-                onProjectSelect={handleProjectSelectForTx}
-                onAccountSelect={handleAccountSelectForTx}
-                onCreateProject={(name) => addProject({ name })}
-                onOpenLinkRecurring={(tx, ruleId) => {
-                  setLinkRecurringTx(tx);
-                  setLinkRecurringInitialRuleId(ruleId);
-                  setLinkRecurringOpen(true);
-                }}
-                onOpenMergeFuture={(tx, futureId) => {
-                  setMergeFutureTx(tx);
-                  setMergeFutureInitialId(futureId);
-                  setMergeFutureOpen(true);
-                }}
-                onDismissFutureMatch={dismissFutureMatch}
-                onDismissRecurringMatch={dismissRecurringMatch}
-                onMergeProjectItem={handleMergeProjectItem}
-                onDismissProjectItemMatch={dismissProjectItemMatch}
-                onApplyProjectSuggestion={handleApplyProjectSuggestion}
-                onDismissProjectSuggestion={dismissProjectSuggestion}
-                onEditTx={openEditTx}
-                onDeleteTx={(tx) => {
-                  setTxToDelete(tx);
-                  setDeleteTxDialogOpen(true);
-                }}
-                onEditProjectItem={openEditProjectItem}
-              />
-            ) : (
-              <DateGroupedFeed
-                rows={futureFeedRows}
-                selectableList={futureTransactions}
-                selectedTxIds={selectedTxIds}
-                settledIds={settledIds}
-                todayIso={today}
-                baseCurrency={baseCurrency}
-                accounts={accounts}
-                accountById={accountById}
-                projects={projects}
-                projectItems={projectItems}
-                recurringById={recurringById}
-                existingCategories={existingCategories}
-                hasMergeCandidates={hasMergeCandidates}
-                futureMatchByTxId={futureMatchByTxId}
-                recurringMatchByTxId={recurringMatchByTxId}
-                projectItemMatchByTxId={projectItemMatchByTxId}
-                projectSuggestionByTxId={projectSuggestionByTxId}
-                isBalanceReconciliation={isBalanceReconciliation}
-                onRowSelect={(e, id, idx, isCheckbox) => handleSelection(e, id, idx, futureTransactions, isCheckbox)}
-                onToggleTxPaid={(tx) => {
-                  triggerIfSettling(tx.id, tx.paid);
-                  toggleTxPaid(tx.id);
-                }}
-                onToggleProjectItemPaid={(item) => {
-                  triggerIfSettling(item.id, item.paid);
-                  toggleItemPaid(item.id);
-                }}
-                onConfirmTx={confirmTx}
-                onToggleIgnored={toggleTxIgnored}
-                onCategorySelect={handleCategorySelectForTx}
-                onLinkToProject={handleLinkToProjectForTx}
-                onProjectSelect={handleProjectSelectForTx}
-                onAccountSelect={handleAccountSelectForTx}
-                onCreateProject={(name) => addProject({ name })}
-                onOpenLinkRecurring={(tx, ruleId) => {
-                  setLinkRecurringTx(tx);
-                  setLinkRecurringInitialRuleId(ruleId);
-                  setLinkRecurringOpen(true);
-                }}
-                onOpenMergeFuture={(tx, futureId) => {
-                  setMergeFutureTx(tx);
-                  setMergeFutureInitialId(futureId);
-                  setMergeFutureOpen(true);
-                }}
-                onDismissFutureMatch={dismissFutureMatch}
-                onDismissRecurringMatch={dismissRecurringMatch}
-                onMergeProjectItem={handleMergeProjectItem}
-                onDismissProjectItemMatch={dismissProjectItemMatch}
-                onApplyProjectSuggestion={handleApplyProjectSuggestion}
-                onDismissProjectSuggestion={dismissProjectSuggestion}
-                onEditTx={openEditTx}
-                onDeleteTx={(tx) => {
-                  setTxToDelete(tx);
-                  setDeleteTxDialogOpen(true);
-                }}
-                onEditProjectItem={openEditProjectItem}
-              />
-            )}
-          </section>
-        </TabsContent>
-
-        {/* Recurring Transactions Tab */}
-        <TabsContent value="recurring">
-          <section aria-label="Recurring transactions" className="rounded-3xl bg-card p-6 sm:p-7 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-0.5">
-                <h2 className="text-xl font-semibold tracking-[-0.02em] text-foreground">Recurring Schedules</h2>
-                <p className="text-sm text-muted-foreground">
-                  {recurringView === "category"
-                    ? "Recurring expenses grouped by category"
-                    : "Repeating income, bills, and transfers"}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <SegmentedControl
-                  ariaLabel="Recurring view mode"
-                  value={recurringView}
-                  onValueChange={setRecurringView}
-                  options={[
-                    { value: "list", label: <><List className="h-3.5 w-3.5" /><span>List</span></> },
-                    { value: "category", label: <><Layers className="h-3.5 w-3.5" /><span>By Category</span></> },
-                  ]}
-                />
-                <Button size="sm" onClick={openAddRt}>
-                  <Plus className="h-3.5 w-3.5" /> Add Recurring
-                </Button>
-              </div>
-            </div>
-
-            {recurringView === "category" ? (
-              <RecurringCategoryView
-                recurringTransactions={recurringTransactions}
-                existingCategories={existingCategories}
-                cadence={recurringCadence}
-                onCadenceChange={setRecurringCadence}
-                onUpdateCategory={(rt, cat) => updateRecurringTransaction({ ...rt, category: cat })}
-                onLinkToProject={(rt, projId, catName, estId) => handleLinkToProjectForRt(rt, projId, catName, estId)}
-                onPayToday={handlePayRecurringToday}
-                onToggleIgnored={toggleRtIgnored}
-                onEdit={openEditRt}
-                onDelete={(rt) => { setRtToDelete(rt); setDeleteRtDialogOpen(true); }}
-              />
-            ) : (
-              <RecurringListFeed
-                layout={transactionsLayout}
-                items={recurringOnly}
-                transactions={transactions}
-                accounts={accounts}
-                accountById={accountById}
-                projects={projects}
-                projectItems={projectItems}
-                existingCategories={existingCategories}
-                onUpdateRecurring={updateRecurringTransaction}
-                onLinkToProject={handleLinkToProjectForRt}
-                onSelectAccount={handleAccountSelectForRt}
-                onCreateProject={(name) => addProject({ name })}
-                onPayToday={handlePayRecurringToday}
-                onToggleIgnored={toggleRtIgnored}
-                onEdit={openEditRt}
-                onDelete={(rt) => { setRtToDelete(rt); setDeleteRtDialogOpen(true); }}
-              />
-            )}
-          </section>
-        </TabsContent>
-
-        {/* Estimates Tab */}
-        <TabsContent value="estimates">
-          <section aria-label="Spending estimates" className="rounded-3xl bg-card p-6 sm:p-7 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-0.5">
-                <h2 className="text-xl font-semibold tracking-[-0.02em] text-foreground">Daily Estimates</h2>
-                <p className="text-sm text-muted-foreground">
-                  Daily-prorated expense and revenue forecasts — never written as past entries
-                </p>
-              </div>
-              <Button size="sm" onClick={openAddEstimate}>
-                <Plus className="h-3.5 w-3.5" /> Add Estimate
+              <Button size="sm" onClick={openAddTx}>
+                <Plus className="h-3.5 w-3.5" /> Add Planned
               </Button>
             </div>
+          </div>
 
-            <EstimatesListFeed
-              layout={transactionsLayout}
-              items={estimatesOnly}
+          {futureFeedRows.length === 0 ? (
+            <div className="py-10 flex flex-col items-center text-center gap-3">
+              <EmptyLedgerArt className="w-24 h-auto" />
+              <p className="text-sm text-muted-foreground">No upcoming transactions planned yet.</p>
+              <Button size="sm" variant="secondary" className="bg-white hover:bg-white/90" onClick={openAddTx}>
+                <Plus className="h-3.5 w-3.5" /> Add Transaction
+              </Button>
+            </div>
+          ) : transactionsLayout === 'table' ? (
+            <TransactionsTable
+              rows={futureFeedRows}
+              selectableList={futureTransactions}
+              selectedTxIds={selectedTxIds}
+              settledIds={settledIds}
+              todayIso={today}
+              baseCurrency={baseCurrency}
+              accounts={accounts}
+              accountById={accountById}
+              projects={projects}
+              projectItems={projectItems}
+              recurringById={recurringById}
               existingCategories={existingCategories}
-              onUpdateEstimate={updateRecurringTransaction}
+              hasMergeCandidates={hasMergeCandidates}
+              futureMatchByTxId={futureMatchByTxId}
+              recurringMatchByTxId={recurringMatchByTxId}
+              projectItemMatchByTxId={projectItemMatchByTxId}
+              projectSuggestionByTxId={projectSuggestionByTxId}
+              isBalanceReconciliation={isBalanceReconciliation}
+              allSelected={allFutureSelected}
+              someSelected={someFutureSelected}
+              onToggleSelectAll={toggleSelectAllFuture}
+              onRowSelect={(e, id, idx, isCheckbox) => handleSelection(e, id, idx, futureTransactions, isCheckbox)}
+              onToggleTxPaid={(tx) => {
+                triggerIfSettling(tx.id, tx.paid);
+                toggleTxPaid(tx.id);
+              }}
+              onToggleProjectItemPaid={(item) => {
+                triggerIfSettling(item.id, item.paid);
+                toggleItemPaid(item.id);
+              }}
+              onConfirmTx={confirmTx}
+              onToggleIgnored={toggleTxIgnored}
+              onCategorySelect={handleCategorySelectForTx}
+              onLinkToProject={handleLinkToProjectForTx}
+              onProjectSelect={handleProjectSelectForTx}
+              onAccountSelect={handleAccountSelectForTx}
+              onCreateProject={(name) => addProject({ name })}
+              onOpenLinkRecurring={(tx, ruleId) => {
+                setLinkRecurringTx(tx);
+                setLinkRecurringInitialRuleId(ruleId);
+                setLinkRecurringOpen(true);
+              }}
+              onOpenMergeFuture={(tx, futureId) => {
+                setMergeFutureTx(tx);
+                setMergeFutureInitialId(futureId);
+                setMergeFutureOpen(true);
+              }}
+              onDismissFutureMatch={dismissFutureMatch}
+              onDismissRecurringMatch={dismissRecurringMatch}
+              onMergeProjectItem={handleMergeProjectItem}
+              onDismissProjectItemMatch={dismissProjectItemMatch}
+              onApplyProjectSuggestion={handleApplyProjectSuggestion}
+              onDismissProjectSuggestion={dismissProjectSuggestion}
+              onEditTx={openEditTx}
+              onDeleteTx={(tx) => {
+                setTxToDelete(tx);
+                setDeleteTxDialogOpen(true);
+              }}
+              onEditProjectItem={openEditProjectItem}
+              onProjectItemCategorySelect={handleProjectItemCategorySelect}
+              onProjectItemProjectSelect={handleProjectItemProjectSelect}
+              onProjectItemAccountSelect={handleProjectItemAccountSelect}
+              onDeleteProjectItem={(item) => {
+                setProjectItemToDelete(item);
+                setDeleteProjectItemDialogOpen(true);
+              }}
+            />
+          ) : (
+            <DateGroupedFeed
+              rows={futureFeedRows}
+              selectableList={futureTransactions}
+              selectedTxIds={selectedTxIds}
+              settledIds={settledIds}
+              todayIso={today}
+              baseCurrency={baseCurrency}
+              accounts={accounts}
+              accountById={accountById}
+              projects={projects}
+              projectItems={projectItems}
+              recurringById={recurringById}
+              existingCategories={existingCategories}
+              hasMergeCandidates={hasMergeCandidates}
+              futureMatchByTxId={futureMatchByTxId}
+              recurringMatchByTxId={recurringMatchByTxId}
+              projectItemMatchByTxId={projectItemMatchByTxId}
+              projectSuggestionByTxId={projectSuggestionByTxId}
+              isBalanceReconciliation={isBalanceReconciliation}
+              onRowSelect={(e, id, idx, isCheckbox) => handleSelection(e, id, idx, futureTransactions, isCheckbox)}
+              onToggleTxPaid={(tx) => {
+                triggerIfSettling(tx.id, tx.paid);
+                toggleTxPaid(tx.id);
+              }}
+              onToggleProjectItemPaid={(item) => {
+                triggerIfSettling(item.id, item.paid);
+                toggleItemPaid(item.id);
+              }}
+              onConfirmTx={confirmTx}
+              onToggleIgnored={toggleTxIgnored}
+              onCategorySelect={handleCategorySelectForTx}
+              onLinkToProject={handleLinkToProjectForTx}
+              onProjectSelect={handleProjectSelectForTx}
+              onAccountSelect={handleAccountSelectForTx}
+              onCreateProject={(name) => addProject({ name })}
+              onOpenLinkRecurring={(tx, ruleId) => {
+                setLinkRecurringTx(tx);
+                setLinkRecurringInitialRuleId(ruleId);
+                setLinkRecurringOpen(true);
+              }}
+              onOpenMergeFuture={(tx, futureId) => {
+                setMergeFutureTx(tx);
+                setMergeFutureInitialId(futureId);
+                setMergeFutureOpen(true);
+              }}
+              onDismissFutureMatch={dismissFutureMatch}
+              onDismissRecurringMatch={dismissRecurringMatch}
+              onMergeProjectItem={handleMergeProjectItem}
+              onDismissProjectItemMatch={dismissProjectItemMatch}
+              onApplyProjectSuggestion={handleApplyProjectSuggestion}
+              onDismissProjectSuggestion={dismissProjectSuggestion}
+              onEditTx={openEditTx}
+              onDeleteTx={(tx) => {
+                setTxToDelete(tx);
+                setDeleteTxDialogOpen(true);
+              }}
+              onEditProjectItem={openEditProjectItem}
+              onProjectItemCategorySelect={handleProjectItemCategorySelect}
+              onProjectItemProjectSelect={handleProjectItemProjectSelect}
+              onProjectItemAccountSelect={handleProjectItemAccountSelect}
+              onDeleteProjectItem={(item) => {
+                setProjectItemToDelete(item);
+                setDeleteProjectItemDialogOpen(true);
+              }}
+            />
+          )}
+        </section>
+      )}
+
+      {activeLens === 'recurring' && (
+        <section
+          key="lens-recurring"
+          ref={lensSheetRef}
+          aria-label="Recurring schedules"
+          className="animate-lens-enter rounded-3xl bg-[#F4F3EF] p-5 sm:p-7 space-y-5"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="text-xl sm:text-[23px] font-semibold tracking-[-0.022em] text-foreground">
+                  Recurring Schedules
+                </h2>
+                <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-semibold text-foreground/75 tabular-nums">
+                  {recurringOnly.length}
+                </span>
+              </div>
+              <p className="text-sm text-muted-foreground">
+                {recurringView === 'category'
+                  ? 'Recurring expenses grouped by category.'
+                  : 'Repeating income, bills, and transfers.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <SegmentedControl
+                ariaLabel="Recurring view mode"
+                value={recurringView}
+                onValueChange={setRecurringView}
+                options={[
+                  { value: 'list', label: <><List className="h-3.5 w-3.5" /><span>List</span></> },
+                  { value: 'category', label: <><Layers className="h-3.5 w-3.5" /><span>By Category</span></> },
+                ]}
+              />
+              <Button size="sm" onClick={openAddRt}>
+                <Plus className="h-3.5 w-3.5" /> Add Recurring
+              </Button>
+            </div>
+          </div>
+
+          {recurringView === 'category' ? (
+            <RecurringCategoryView
+              recurringTransactions={recurringTransactions}
+              existingCategories={existingCategories}
+              cadence={recurringCadence}
+              onCadenceChange={setRecurringCadence}
+              onUpdateCategory={(rt, cat) => updateRecurringTransaction({ ...rt, category: cat })}
+              onLinkToProject={(rt, projId, catName, estId) => handleLinkToProjectForRt(rt, projId, catName, estId)}
+              onPayToday={handlePayRecurringToday}
               onToggleIgnored={toggleRtIgnored}
               onEdit={openEditRt}
-              onConvertToRecurring={(est) => convertRtEstimateMode(est, false)}
-              onDelete={(est) => { setRtToDelete(est); setDeleteRtDialogOpen(true); }}
+              onDelete={(rt) => { setRtToDelete(rt); setDeleteRtDialogOpen(true); }}
             />
-          </section>
-        </TabsContent>
-      </Tabs>
-
-      {/* Past Transactions Date-Grouped Feed */}
-      <section aria-label="Past transactions" className="rounded-3xl bg-card p-6 sm:p-7 space-y-5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="text-xl font-semibold tracking-[-0.02em] text-foreground">Past Transactions</h2>
-            <span className="rounded-full bg-white/85 px-2.5 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
-              {filteredPastTransactions.length}
-              {pastFilterPreset !== "all" && ` of ${pastTransactions.length}`}
-            </span>
-            {unverifiedCount > 0 && (
-              <span className="rounded-full bg-amber-100/90 px-2.5 py-0.5 text-xs font-semibold text-amber-800 tabular-nums">
-                {unverifiedCount} unverified
-              </span>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            {visiblePastSelectableRows.length > 0 && transactionsLayout === 'feed' && (
-              <label className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer select-none mr-1">
-                <Checkbox
-                  checked={allPastSelected ? true : somePastSelected ? "indeterminate" : false}
-                  onCheckedChange={toggleSelectAllPast}
-                  aria-label="Select all past regular transactions"
-                />
-                <span>Select all</span>
-              </label>
-            )}
-
-            <SegmentedControl
-              ariaLabel="Past transactions date filter"
-              value={pastFilterPreset}
-              onValueChange={(next) => {
-                if (next === "custom" && pastFilterPreset !== "custom") {
-                  const range = getPresetRange(pastFilterPreset);
-                  if (range.from && !customFrom) setCustomFrom(range.from);
-                  if (range.to && !customTo) setCustomTo(range.to);
-                }
-                setPastFilterPreset(next);
-              }}
-              options={[
-                { value: "all", label: "All" },
-                { value: "7d", label: "Last 7 days" },
-                { value: "last_week", label: "This week", title: "Current week (Mon–Sun)" },
-                { value: "last_month", label: "This month", title: "Current calendar month" },
-                { value: "custom", label: "Custom" },
-              ]}
+          ) : (
+            <RecurringListFeed
+              layout={transactionsLayout}
+              items={recurringOnly}
+              transactions={transactions}
+              accounts={accounts}
+              accountById={accountById}
+              projects={projects}
+              projectItems={projectItems}
+              existingCategories={existingCategories}
+              onUpdateRecurring={updateRecurringTransaction}
+              onLinkToProject={handleLinkToProjectForRt}
+              onSelectAccount={handleAccountSelectForRt}
+              onCreateProject={(name) => addProject({ name })}
+              onPayToday={handlePayRecurringToday}
+              onToggleIgnored={toggleRtIgnored}
+              onEdit={openEditRt}
+              onDelete={(rt) => { setRtToDelete(rt); setDeleteRtDialogOpen(true); }}
             />
+          )}
+        </section>
+      )}
 
-            {pastFilterPreset === "custom" && (
-              <div className="flex items-center gap-1.5 text-xs">
-                <Input
-                  type="date"
-                  aria-label="Filter start date"
-                  value={customFrom}
-                  onChange={(e) => setCustomFrom(e.target.value)}
-                  className="h-8 text-xs w-32 rounded-full px-3 py-1 tabular-nums"
-                />
-                <span className="text-muted-foreground">to</span>
-                <Input
-                  type="date"
-                  aria-label="Filter end date"
-                  value={customTo}
-                  onChange={(e) => setCustomTo(e.target.value)}
-                  className="h-8 text-xs w-32 rounded-full px-3 py-1 tabular-nums"
-                />
-                {(customFrom || customTo) && (
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    className="text-muted-foreground hover:text-foreground"
-                    onClick={() => {
-                      setCustomFrom("");
-                      setCustomTo("");
-                    }}
-                    title="Clear dates"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </Button>
-                )}
+      {activeLens === 'estimates' && (
+        <section
+          key="lens-estimates"
+          ref={lensSheetRef}
+          aria-label="Daily spending estimates"
+          className="animate-lens-enter rounded-3xl bg-[#F4F3EF] p-5 sm:p-7 space-y-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="text-xl sm:text-[23px] font-semibold tracking-[-0.022em] text-foreground">
+                  Daily Estimates
+                </h2>
+                <span className="rounded-full bg-[#E8F4FD] px-2.5 py-0.5 text-xs font-semibold text-[#0369A1] tabular-nums">
+                  {estimatesOnly.length}
+                </span>
               </div>
-            )}
-          </div>
-        </div>
-
-        {hiddenUnverifiedPastCount > 0 && (
-          <div className="rounded-2xl bg-amber-50/95 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
-            <span>
-              <strong>{hiddenUnverifiedPastCount}</strong> unverified{" "}
-              {hiddenUnverifiedPastCount === 1 ? "transaction is" : "transactions are"} outside the current date filter.
-            </span>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              className="h-7 text-xs bg-white/90 hover:bg-white text-amber-900 shrink-0"
-              onClick={() => setPastFilterPreset("all")}
-            >
-              Show all
+              <p className="text-sm text-muted-foreground">
+                Daily-prorated expense and revenue forecasts — never written as past entries.
+              </p>
+            </div>
+            <Button size="sm" onClick={openAddEstimate}>
+              <Plus className="h-3.5 w-3.5" /> Add Estimate
             </Button>
           </div>
-        )}
 
-        {pastFeedRows.length === 0 ? (
-          <div className="py-8 flex flex-col items-center text-center gap-3">
-            <EmptyLedgerArt className="w-24 h-auto" />
-            <p className="text-sm text-muted-foreground">
-              {pastTransactions.length === 0
-                ? "No past transactions yet."
-                : "No transactions found for the selected date range."}
-            </p>
-            {pastTransactions.length > 0 && pastFilterPreset !== "all" && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setPastFilterPreset("all");
-                  setCustomFrom("");
-                  setCustomTo("");
-                }}
-              >
-                Clear filter
-              </Button>
-            )}
-          </div>
-        ) : transactionsLayout === 'table' ? (
-          <TransactionsTable
-            rows={pastFeedRows}
-            selectableList={visiblePastSelectableRows}
-            selectedTxIds={selectedTxIds}
-            settledIds={settledIds}
-            todayIso={today}
-            baseCurrency={baseCurrency}
-            accounts={accounts}
-            accountById={accountById}
-            projects={projects}
-            projectItems={projectItems}
-            recurringById={recurringById}
+          <EstimatesListFeed
+            layout={transactionsLayout}
+            items={estimatesOnly}
             existingCategories={existingCategories}
-            hasMergeCandidates={hasMergeCandidates}
-            futureMatchByTxId={futureMatchByTxId}
-            recurringMatchByTxId={recurringMatchByTxId}
-            projectItemMatchByTxId={projectItemMatchByTxId}
-            projectSuggestionByTxId={projectSuggestionByTxId}
-            isBalanceReconciliation={isBalanceReconciliation}
-            allSelected={allPastSelected}
-            someSelected={somePastSelected}
-            onToggleSelectAll={toggleSelectAllPast}
-            onRowSelect={(e, id, idx, isCheckbox) => handleSelection(e, id, idx, visiblePastSelectableRows, isCheckbox)}
-            onToggleTxPaid={(tx) => {
-              triggerIfSettling(tx.id, tx.paid);
-              toggleTxPaid(tx.id);
-            }}
-            onToggleProjectItemPaid={(item) => {
-              triggerIfSettling(item.id, item.paid);
-              toggleItemPaid(item.id);
-            }}
-            onConfirmTx={confirmTx}
-            onToggleIgnored={toggleTxIgnored}
-            onCategorySelect={handleCategorySelectForTx}
-            onLinkToProject={handleLinkToProjectForTx}
-            onProjectSelect={handleProjectSelectForTx}
-            onAccountSelect={handleAccountSelectForTx}
-            onCreateProject={(name) => addProject({ name })}
-            onOpenLinkRecurring={(tx, ruleId) => {
-              setLinkRecurringTx(tx);
-              setLinkRecurringInitialRuleId(ruleId);
-              setLinkRecurringOpen(true);
-            }}
-            onOpenMergeFuture={(tx, futureId) => {
-              setMergeFutureTx(tx);
-              setMergeFutureInitialId(futureId);
-              setMergeFutureOpen(true);
-            }}
-            onDismissFutureMatch={dismissFutureMatch}
-            onDismissRecurringMatch={dismissRecurringMatch}
-            onMergeProjectItem={handleMergeProjectItem}
-            onDismissProjectItemMatch={dismissProjectItemMatch}
-            onApplyProjectSuggestion={handleApplyProjectSuggestion}
-            onDismissProjectSuggestion={dismissProjectSuggestion}
-            onEditTx={openEditTx}
-            onDeleteTx={(tx) => {
-              setTxToDelete(tx);
-              setDeleteTxDialogOpen(true);
-            }}
-            onEditProjectItem={openEditProjectItem}
+            onUpdateEstimate={updateRecurringTransaction}
+            onToggleIgnored={toggleRtIgnored}
+            onEdit={openEditRt}
+            onConvertToRecurring={(est) => convertRtEstimateMode(est, false)}
+            onDelete={(est) => { setRtToDelete(est); setDeleteRtDialogOpen(true); }}
           />
-        ) : (
-          <DateGroupedFeed
-            rows={pastFeedRows}
-            selectableList={visiblePastSelectableRows}
-            selectedTxIds={selectedTxIds}
-            settledIds={settledIds}
-            todayIso={today}
-            baseCurrency={baseCurrency}
-            accounts={accounts}
-            accountById={accountById}
-            projects={projects}
-            projectItems={projectItems}
-            recurringById={recurringById}
-            existingCategories={existingCategories}
-            hasMergeCandidates={hasMergeCandidates}
-            futureMatchByTxId={futureMatchByTxId}
-            recurringMatchByTxId={recurringMatchByTxId}
-            projectItemMatchByTxId={projectItemMatchByTxId}
-            projectSuggestionByTxId={projectSuggestionByTxId}
-            isBalanceReconciliation={isBalanceReconciliation}
-            onRowSelect={(e, id, idx, isCheckbox) => handleSelection(e, id, idx, visiblePastSelectableRows, isCheckbox)}
-            onToggleTxPaid={(tx) => {
-              triggerIfSettling(tx.id, tx.paid);
-              toggleTxPaid(tx.id);
-            }}
-            onToggleProjectItemPaid={(item) => {
-              triggerIfSettling(item.id, item.paid);
-              toggleItemPaid(item.id);
-            }}
-            onConfirmTx={confirmTx}
-            onToggleIgnored={toggleTxIgnored}
-            onCategorySelect={handleCategorySelectForTx}
-            onLinkToProject={handleLinkToProjectForTx}
-            onProjectSelect={handleProjectSelectForTx}
-            onAccountSelect={handleAccountSelectForTx}
-            onCreateProject={(name) => addProject({ name })}
-            onOpenLinkRecurring={(tx, ruleId) => {
-              setLinkRecurringTx(tx);
-              setLinkRecurringInitialRuleId(ruleId);
-              setLinkRecurringOpen(true);
-            }}
-            onOpenMergeFuture={(tx, futureId) => {
-              setMergeFutureTx(tx);
-              setMergeFutureInitialId(futureId);
-              setMergeFutureOpen(true);
-            }}
-            onDismissFutureMatch={dismissFutureMatch}
-            onDismissRecurringMatch={dismissRecurringMatch}
-            onMergeProjectItem={handleMergeProjectItem}
-            onDismissProjectItemMatch={dismissProjectItemMatch}
-            onApplyProjectSuggestion={handleApplyProjectSuggestion}
-            onDismissProjectSuggestion={dismissProjectSuggestion}
-            onEditTx={openEditTx}
-            onDeleteTx={(tx) => {
-              setTxToDelete(tx);
-              setDeleteTxDialogOpen(true);
-            }}
-            onEditProjectItem={openEditProjectItem}
-          />
-        )}
-      </section>
+        </section>
+      )}
 
       {/* Receipt Import Dialog */}
       <ReceiptImportDialog open={receiptDialogOpen} onOpenChange={setReceiptDialogOpen} />
@@ -1626,7 +1925,7 @@ export function TransactionsManager() {
           </DialogHeader>
           <div className="space-y-4">
             {rtForm.isEstimate && (
-              <div className="rounded-lg border border-sky-200 dark:border-sky-800/70 bg-sky-50/80 dark:bg-sky-950/40 px-3 py-2 text-xs text-sky-900/85 dark:text-sky-200/85">
+              <div className="rounded-2xl bg-[#E8F4FD] px-3.5 py-2.5 text-xs text-[#0C4A6E]">
                 Used only as a daily-prorated reference for future projections. It will never generate past transactions.
               </div>
             )}
@@ -1745,11 +2044,11 @@ export function TransactionsManager() {
               const daily = getEstimateDailyRate(parsed, rtForm.frequency);
               const monthly = getEstimateMonthlyEquivalent(parsed, rtForm.frequency);
               return (
-                <div className="rounded-lg border border-sky-200/80 dark:border-sky-800/60 bg-sky-50/70 dark:bg-sky-950/35 px-3 py-2 flex items-center justify-between text-xs text-sky-900 dark:text-sky-200 tabular-nums">
-                  <span className="text-sky-800/75 dark:text-sky-300/75">Daily reference</span>
+                <div className="rounded-2xl bg-[#E8F4FD] px-3.5 py-2.5 flex items-center justify-between text-xs text-[#0C4A6E] tabular-nums">
+                  <span className="text-foreground/75">Daily reference</span>
                   <span className="font-semibold">
                     {formatCurrency(daily, rtForm.currency)} / day
-                    <span className="font-normal text-sky-800/70 dark:text-sky-300/70 ml-1.5">
+                    <span className="font-normal text-foreground/75 ml-1.5">
                       ({formatCurrency(monthly, rtForm.currency)} / 30d)
                     </span>
                   </span>
@@ -1759,7 +2058,7 @@ export function TransactionsManager() {
             {rtForm.isEstimate && (
               <label
                 htmlFor="rt-ignore-project-days"
-                className="flex items-start gap-2.5 rounded-lg border border-border/80 bg-muted/30 px-3 py-2.5 cursor-pointer select-none"
+                className="flex items-start gap-2.5 rounded-2xl bg-[#F4F3EF] px-3.5 py-2.5 cursor-pointer select-none"
               >
                 <Checkbox
                   id="rt-ignore-project-days"
@@ -1890,7 +2189,7 @@ export function TransactionsManager() {
                   </div>
                 )}
                 {/* Match Aliases & Variable Amount */}
-                <div className="space-y-2 rounded-md border p-3 bg-muted/20">
+                <div className="space-y-2 rounded-2xl p-3.5 bg-[#F4F3EF]">
                   <Label className="text-xs font-medium">Match Aliases (scraped names that auto-link here)</Label>
                   <div className="flex flex-wrap gap-1.5">
                     {rtForm.matchAliases.map(alias => (
@@ -2054,6 +2353,22 @@ export function TransactionsManager() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeleteTxDialogOpen(false)}>Cancel</Button>
             <Button variant="destructive" onClick={confirmDeleteTx}>Delete</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Project Item Dialog */}
+      <Dialog open={deleteProjectItemDialogOpen} onOpenChange={setDeleteProjectItemDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete Project Item</DialogTitle>
+          </DialogHeader>
+          <p className="text-muted-foreground">
+            Are you sure you want to delete <strong>{projectItemToDelete?.description}</strong>? This action cannot be undone.
+          </p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleteProjectItemDialogOpen(false)}>Cancel</Button>
+            <Button variant="destructive" onClick={confirmDeleteProjectItem}>Delete</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -1,4 +1,5 @@
 import { useState, useEffect, lazy, Suspense } from 'react';
+import { PhoneAutomationLinks } from '@/components/PhoneAutomationLinks';
 import { MobilePairArt } from '@/components/ui/SpotIllustrations';
 import {
   parsePairingFragment,
@@ -58,10 +59,8 @@ function getInitialSharedText(isMobile: boolean): string | null {
 
 function StandalonePairRecovery({
   onPaired,
-  onOpenFullApp,
 }: {
   onPaired: (config: PairingConfig) => void;
-  onOpenFullApp: () => void;
 }) {
   const [linkInput, setLinkInput] = useState('');
   const [error, setError] = useState('');
@@ -138,15 +137,7 @@ function StandalonePairRecovery({
           </div>
         </form>
 
-        <div className="text-center">
-          <button
-            type="button"
-            onClick={onOpenFullApp}
-            className="min-h-11 px-4 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
-          >
-            Open Full Budget App instead
-          </button>
-        </div>
+        <PhoneAutomationLinks />
       </div>
     </div>
   );
@@ -207,7 +198,6 @@ export default function App() {
     return (
       <StandalonePairRecovery
         onPaired={(config) => setMobilePairing(config)}
-        onOpenFullApp={() => setForceFullApp(true)}
       />
     );
   }

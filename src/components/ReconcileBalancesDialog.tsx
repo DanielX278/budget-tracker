@@ -1,0 +1,118 @@
+import { useState, useEffect, useCallback } from 'react';
+import { useData } from '@/contexts/DataContext';
+import { useAtmosphere } from '@/contexts/AtmosphereContext';
+import { useProjection } from '@/hooks/useProjection';
+import { convertCurrency } from '@/lib/currency-service';
+import { evaluateMathExpression } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
+import { MathInput } from '@/components/ui/MathInput';
+import { toast } from 'sonner';
+
+interface ReconcileBalancesDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+export function ReconcileBalancesDialog({ open, onOpenChange }: ReconcileBalancesDialogProps) {
+  const { accounts, updateAccount, addTransaction, reconcileAllPaid, baseCurrency } = useData();
+  const { triggerBloom } = useAtmosphere();
+  const projection = useProjection();
+
+  const [form, setForm] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (open) {
+      const initialForm: Record<string, string> = {};
+      accounts.forEach(a => {
+        initialForm[a.id] = a.balance.toString();
+      });
+      setForm(initialForm);
+    }
+  }, [open, accounts]);
+
+  const handleSubmit = useCallback(() => {
+    let newActualCashBase = 0;
+    const newBalances: Record<string, number> = {};
+
+    for (const account of accounts) {
+      const valStr = form[account.id];
+      const val = evaluateMathExpression(valStr);
+      if (isNaN(val)) {
+        toast.error(`Please enter a valid amount for ${account.name} (e.g. 100 or 50+50)`);
+        return;
+      }
+      newBalances[account.id] = val;
+      if (!account.excludeFromProjection) {
+        newActualCashBase += convertCurrency(val, account.currency, baseCurrency);
+      }
+    }
+
+    const discrepancy = newActualCashBase - projection.currentCash;
+
+    if (Math.abs(discrepancy) > 0.01) {
+      addTransaction({
+        description: 'Balance Reconciliation',
+        amount: Math.abs(discrepancy),
+        currency: baseCurrency,
+        type: discrepancy > 0 ? 'revenue' : 'expense',
+        date: new Date().toISOString().split('T')[0],
+        paid: true,
+        category: 'Adjustment',
+        source: 'manual',
+        reconciled: true,
+      });
+    }
+
+    accounts.forEach(account => {
+      const newVal = newBalances[account.id];
+      if (newVal !== account.balance) {
+        updateAccount({ ...account, balance: newVal });
+      }
+    });
+
+    reconcileAllPaid();
+
+    triggerBloom({ paletteOverride: 'forest', strength: 1.0 });
+    toast.success('Accounts updated and cash reconciled');
+    onOpenChange(false);
+  }, [accounts, form, projection.currentCash, addTransaction, updateAccount, reconcileAllPaid, baseCurrency, triggerBloom, onOpenChange]);
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Reconcile Balances</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm text-muted-foreground mb-2">
+          Enter the actual current balances for your accounts. A discrepancy transaction will be recorded for visible cash flow accounts, and past paid transactions will be archived from current cash calculations to reset your baseline. Excluded accounts are updated without affecting cash flow reconciliation.
+        </p>
+        <div className="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
+          {accounts.map(account => (
+            <div key={account.id} className="grid grid-cols-[1fr_132px] items-center gap-4">
+              <Label htmlFor={`reconcile-${account.id}`} className="flex items-center gap-1.5 min-w-0" title={account.name}>
+                <span className="truncate">{account.name} ({account.currency})</span>
+                {account.excludeFromProjection && (
+                  <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground shrink-0">
+                    Excluded
+                  </span>
+                )}
+              </Label>
+              <MathInput
+                id={`reconcile-${account.id}`}
+                value={form[account.id] ?? ''}
+                onValueChange={val => setForm(f => ({ ...f, [account.id]: val }))}
+                placeholder="0.00 or e.g. 10+5"
+              />
+            </div>
+          ))}
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button onClick={handleSubmit}>Reconcile &amp; Save</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -17,7 +17,8 @@ import {
   clearStoredVaultHandle,
   queryVaultPermission,
   requestVaultPermission,
-  pickVaultFolder,
+  pickVaultFolderDetailed,
+  type VaultCloudHint,
   writeVaultSnapshot,
   readVaultSnapshot,
   scanVaultInbox,
@@ -51,6 +52,7 @@ export interface SyncCoordinatorState {
   vaultSupported: boolean;
   vaultStatus: VaultConnectionStatus;
   vaultFolderName: string | null;
+  vaultCloudHint: (VaultCloudHint & { pickedName: string }) | null;
   vaultLastSavedAt: string | null;
   lastSyncAt: string | null;
   isSyncing: boolean;
@@ -72,6 +74,7 @@ export function useSyncCoordinator(params: SyncCoordinatorParams): SyncCoordinat
     vaultSupported ? 'disconnected' : 'unsupported',
   );
   const [vaultFolderName, setVaultFolderName] = useState<string | null>(null);
+  const [vaultCloudHint, setVaultCloudHint] = useState<(VaultCloudHint & { pickedName: string }) | null>(null);
   const [vaultLastSavedAt, setVaultLastSavedAt] = useState<string | null>(() => getLastVaultSavedAt());
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -296,8 +299,10 @@ export function useSyncCoordinator(params: SyncCoordinatorParams): SyncCoordinat
       return;
     }
     try {
-      const handle = await pickVaultFolder();
-      if (!handle) return;
+      const picked = await pickVaultFolderDetailed();
+      if (!picked) return;
+      const { handle } = picked;
+      setVaultCloudHint({ ...picked.cloud, pickedName: picked.pickedName });
       handleRef.current = handle;
       setVaultFolderName(handle.name);
 
@@ -357,6 +362,7 @@ export function useSyncCoordinator(params: SyncCoordinatorParams): SyncCoordinat
     }
     handleRef.current = null;
     setVaultFolderName(null);
+    setVaultCloudHint(null);
     setPendingDiskVault(null);
     setVaultStatus(vaultSupported ? 'disconnected' : 'unsupported');
     await clearStoredVaultHandle();
@@ -382,6 +388,7 @@ export function useSyncCoordinator(params: SyncCoordinatorParams): SyncCoordinat
     vaultSupported,
     vaultStatus,
     vaultFolderName,
+    vaultCloudHint,
     vaultLastSavedAt,
     lastSyncAt,
     isSyncing,

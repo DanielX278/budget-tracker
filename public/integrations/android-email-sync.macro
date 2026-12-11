@@ -28,6 +28,7 @@
         ],
         "m_textContent": "receipt|invoice|order|payment|charged|fattura|ricevuta|quittung|rechnung|reçu|€|\\$|CHF|£",
         "enableRegex": true,
+        "m_ignoreCase": true,
         "m_exactMatch": false,
         "m_excludes": false,
         "m_excludeApps": false,
@@ -47,7 +48,7 @@
           "urlToOpen": "https://api.todoist.com/api/v1/tasks",
           "requestType": 1,
           "contentType": "application/json",
-          "contentBodyText": "{\"project_id\":\"YOUR_SYNC_INBOX_PROJECT_ID\",\"content\":\"{\\\"source\\\":\\\"email\\\",\\\"source_os\\\":\\\"android\\\",\\\"app\\\":\\\"[not_app_name]\\\",\\\"subject\\\":\\\"[not_title]\\\",\\\"body\\\":\\\"[notification]\\\"}\"}",
+          "contentBodyText": "{\"project_id\":\"YOUR_SYNC_INBOX_PROJECT_ID\",\"content\":\"{\\\"source\\\":\\\"email\\\",\\\"source_os\\\":\\\"android\\\",\\\"app\\\":\\\"[not_app_name]\\\",\\\"subject\\\":\\\"[not_title]\\\",\\\"body\\\":\\\"[notification]\\\",\\\"big_text\\\":\\\"[not_text_big]\\\"}\"}",
           "contentBodySource": 0,
           "headerParams": [
             {

@@ -56,6 +56,8 @@ import {
   buildIosScreenTodoistPayloadTemplate,
   buildAndroidFolderMacroDroidTemplateJson,
   buildAndroidFolderEmailMacroDroidTemplateJson,
+  buildAndroidFolderScreenMacroDroidTemplateJson,
+  buildAndroidTodoistScreenMacroDroidTemplateJson,
 } from '../src/lib/mobileSyncSetup.ts';
 import {
   computeCaptureContentHash,
@@ -3608,4 +3610,79 @@ test('project-recurring computes open-ended, bounded, project-inherited bounds, 
   assert.equal(estCalc.unpaidSubItemsSum, 150);
   assert.equal(estCalc.subItemsSum, 250);
   assert.equal(estCalc.remainingAmount, 50); // 300 - 250
+});
+
+test('MacroDroid expanded big_text, multi-line JSONL recovery, and Read Screen (OCR) macros', () => {
+  const accounts: Account[] = [{ id: 'acc-rev', name: 'Revolut', currency: 'CHF', balance: 500 }];
+
+  // 1. Expanded notification text (`big_text`) supplies amount when `[notification]` is truncated
+  const expandedPayload = JSON.stringify({
+    source_os: 'android',
+    app: 'Revolut',
+    title: 'Card payment',
+    notification: 'You paid...',
+    big_text: 'You paid CHF 18.40 at Migros Zurich',
+  });
+  const parsedExpanded = parseTaskPayload(expandedPayload, { defaultCurrency: 'CHF', accounts });
+  assert.ok(parsedExpanded);
+  assert.equal(parsedExpanded.amount, 18.4);
+  assert.equal(parsedExpanded.currency, 'CHF');
+  assert.equal(parsedExpanded.matchedAccount?.id, 'acc-rev');
+
+  // 2. Unsubstituted `[not_text_big]` token is ignored cleanly
+  const unsubPayload = JSON.stringify({
+    source_os: 'android',
+    app: 'Google Wallet',
+    title: 'Coop Pronto',
+    notification: 'CHF 6.90 with Revolut',
+    big_text: '[not_text_big]',
+  });
+  const parsedUnsub = parseTaskPayload(unsubPayload, { defaultCurrency: 'CHF', accounts });
+  assert.ok(parsedUnsub);
+  assert.equal(parsedUnsub.amount, 6.9);
+  assert.ok(!parsedUnsub.description.includes('not_text_big'));
+
+  // 3. Multi-line JSONL from MacroDroid notification with embedded newline coalesces and parses
+  const multilineJsonl =
+    '{"source_os":"android","app":"Gmail","source":"email","subject":"Receipt from Uber",\n"body":"Total paid EUR 24.50"}\n';
+  const split = splitInboxTextEntries('jsonl', multilineJsonl);
+  assert.equal(split.length, 1);
+  const parsedMultiline = parseTaskPayload(split[0].rawText, { defaultCurrency: 'CHF', accounts });
+  assert.ok(parsedMultiline);
+  assert.equal(parsedMultiline.amount, 24.5);
+  assert.equal(parsedMultiline.currency, 'EUR');
+
+  // 4. Structured Read Screen (OCR) plain-text file parses date + screen body
+  const screenTxt = [
+    'source: screen',
+    'source_os: android',
+    'date: 2026-12-10T14:25:00',
+    'body: Order confirmed at Galaxus Total CHF 89.90',
+  ].join('\n');
+  const parsedScreen = parseTaskPayload(screenTxt, { defaultCurrency: 'CHF', accounts });
+  assert.ok(parsedScreen);
+  assert.equal(parsedScreen.amount, 89.9);
+  assert.equal(parsedScreen.currency, 'CHF');
+  assert.equal(parsedScreen.date, '2026-12-10');
+
+  // 5. Read Screen (OCR) MacroDroid 5.x .macro exports emit valid Gson structure
+  const folderScreen = JSON.parse(buildAndroidFolderScreenMacroDroidTemplateJson('/BudgetTracker/inbox'));
+  assert.equal(folderScreen.macroExportVersion, 1);
+  assert.equal(folderScreen.macro.m_triggerList[0].m_classType, 'QuickSettingsTileTrigger');
+  assert.equal(folderScreen.macro.m_actionList[0].m_classType, 'PauseAction');
+  assert.equal(folderScreen.macro.m_actionList[1].m_classType, 'ReadScreenContentsAction');
+  assert.equal(folderScreen.macro.m_actionList[2].m_classType, 'WriteToFileAction');
+  assert.equal(folderScreen.macro.m_actionList[2].m_append, false);
+
+  const todoistScreen = JSON.parse(buildAndroidTodoistScreenMacroDroidTemplateJson('tok_abc', 'proj_xyz'));
+  assert.equal(todoistScreen.macroExportVersion, 1);
+  assert.equal(todoistScreen.macro.m_triggerList[0].m_classType, 'QuickSettingsTileTrigger');
+  assert.equal(todoistScreen.macro.m_actionList[1].m_classType, 'ReadScreenContentsAction');
+  assert.equal(todoistScreen.macro.m_actionList[2].m_classType, 'HttpRequestAction');
+  assert.equal(todoistScreen.macro.m_actionList[2].requestConfig.headerParams[0].paramValue, 'Bearer tok_abc');
+
+  // 6. Notification macros set m_ignoreCase and include big_text
+  const emailMacro = JSON.parse(buildAndroidEmailMacroDroidTemplateJson('tok_abc', 'proj_xyz'));
+  assert.equal(emailMacro.macro.m_triggerList[0].m_ignoreCase, true);
+  assert.ok(emailMacro.macro.m_actionList[0].requestConfig.contentBodyText.includes('[not_text_big]'));
 });

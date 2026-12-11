@@ -11,6 +11,8 @@ import {
   buildAndroidEmailMacroDroidTemplateJson,
   buildAndroidFolderEmailMacroDroidTemplateJson,
   buildAndroidFolderMacroDroidTemplateJson,
+  buildAndroidFolderScreenMacroDroidTemplateJson,
+  buildAndroidTodoistScreenMacroDroidTemplateJson,
   buildMacroDroidTemplateJson,
 } from './mobileSyncSetup';
 import { buildZipBlob, type ZipEntry } from './zipBuilder';
@@ -144,6 +146,11 @@ export function getStarterKitManifest(options: StarterKitOptions): StarterKitIte
           description: 'MacroDroid macro that saves receipt email notifications into BudgetTracker/inbox/.',
           kind: 'macro',
         },
+        {
+          path: 'android-folder-screen.macro',
+          description: 'MacroDroid Quick Settings tile that reads text from the current screen into BudgetTracker/inbox/.',
+          kind: 'macro',
+        },
       );
     } else {
       items.push(
@@ -155,6 +162,11 @@ export function getStarterKitManifest(options: StarterKitOptions): StarterKitIte
         {
           path: 'android-email-sync.macro',
           description: 'Pre-filled MacroDroid macro that forwards receipt email notifications to Todoist.',
+          kind: 'macro',
+        },
+        {
+          path: 'android-todoist-screen.macro',
+          description: 'Pre-filled MacroDroid Quick Settings tile that reads text from the current screen to Todoist.',
           kind: 'macro',
         },
       );
@@ -241,6 +253,10 @@ export function buildStarterKitZipEntries(
           path: 'android-folder-emails.macro',
           data: buildAndroidFolderEmailMacroDroidTemplateJson(),
         },
+        {
+          path: 'android-folder-screen.macro',
+          data: buildAndroidFolderScreenMacroDroidTemplateJson(),
+        },
       );
     } else {
       entries.push(
@@ -251,6 +267,10 @@ export function buildStarterKitZipEntries(
         {
           path: 'android-email-sync.macro',
           data: buildAndroidEmailMacroDroidTemplateJson(options.todoistToken, options.todoistInboxId),
+        },
+        {
+          path: 'android-todoist-screen.macro',
+          data: buildAndroidTodoistScreenMacroDroidTemplateJson(options.todoistToken, options.todoistInboxId),
         },
       );
     }

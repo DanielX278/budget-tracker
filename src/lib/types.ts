@@ -53,6 +53,7 @@ export interface Project {
   id: string;
   name: string;
   archived?: boolean;
+  archivedAt?: string; // Optional ISO timestamp when the project was archived
   ignored?: boolean;
   startDate?: string; // Optional ISO date string (YYYY-MM-DD)
   endDate?: string; // Optional ISO date string (YYYY-MM-DD)
@@ -82,6 +83,7 @@ export interface ProjectItem {
   parentEstimateId?: string;
   amountFormula?: string;
   category?: string;
+  accountId?: string;
   originalDescription?: string; // Original planned or scraped description before rename/merge
 }
 

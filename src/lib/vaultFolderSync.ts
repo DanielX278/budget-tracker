@@ -171,15 +171,25 @@ export function splitInboxTextEntries(
   }
 
   if (fileKind === 'jsonl') {
-    return trimmed
+    const rawLines = trimmed
       .split(/\r?\n/)
       .map(l => l.trim())
-      .filter(Boolean)
-      .map((line, idx) => ({
-        entryIndex: idx,
-        kind: line.startsWith('{') ? ('json' as const) : ('text' as const),
-        rawText: line,
-      }));
+      .filter(Boolean);
+    // Coalesce multi-line JSON objects (e.g. MacroDroid notifications with embedded newlines)
+    const coalesced: string[] = [];
+    for (const line of rawLines) {
+      const prev = coalesced[coalesced.length - 1];
+      if (prev && prev.startsWith('{') && !prev.endsWith('}') && !line.startsWith('{')) {
+        coalesced[coalesced.length - 1] = `${prev} ${line}`;
+      } else {
+        coalesced.push(line);
+      }
+    }
+    return coalesced.map((line, idx) => ({
+      entryIndex: idx,
+      kind: line.startsWith('{') ? ('json' as const) : ('text' as const),
+      rawText: line,
+    }));
   }
 
   // Plain `.txt`: single JSON object saved by Apple Shortcuts "Save File" (e.g. Text.txt)
@@ -355,18 +365,79 @@ export async function ensureVaultSubdirectories(root: FsDirectoryHandle): Promis
   return { vaultDir, inboxDir, processedDir, failedDir };
 }
 
-export async function pickVaultFolder(): Promise<FsDirectoryHandle | null> {
+export const VAULT_ROOT_FOLDER_NAME = 'Budget Tracker';
+
+export type VaultCloudProvider = 'icloud' | 'onedrive' | 'gdrive' | 'dropbox' | 'other-sync' | 'unknown';
+
+export interface VaultCloudHint {
+  provider: VaultCloudProvider;
+  label: string | null;
+  /** True only when the folder name itself identifies a synced location. */
+  confident: boolean;
+}
+
+/**
+ * Browsers never expose the real path of a picked folder, so the only signal
+ * available is the folder name chosen by the user (e.g. "iCloud Drive",
+ * "com~apple~CloudDocs", "OneDrive - Acme", "Google Drive", "Dropbox").
+ */
+export function detectCloudHintFromName(name: string): VaultCloudHint {
+  const n = name.toLowerCase();
+  if (/icloud|clouddocs|mobile documents/.test(n)) return { provider: 'icloud', label: 'iCloud Drive', confident: true };
+  if (/onedrive/.test(n)) return { provider: 'onedrive', label: 'OneDrive', confident: true };
+  if (/google ?drive|googledrive/.test(n)) return { provider: 'gdrive', label: 'Google Drive', confident: true };
+  if (/dropbox/.test(n)) return { provider: 'dropbox', label: 'Dropbox', confident: true };
+  if (/syncthing|proton|mega|nextcloud|owncloud|box sync/.test(n)) return { provider: 'other-sync', label: 'a sync service', confident: true };
+  return { provider: 'unknown', label: null, confident: false };
+}
+
+export interface PickedVaultFolder {
+  handle: FsDirectoryHandle;
+  /** Name of the folder the user actually picked (parent of "Budget Tracker" when we created it). */
+  pickedName: string;
+  /** True when a new/child "Budget Tracker" folder was used instead of the picked folder itself. */
+  createdRoot: boolean;
+  cloud: VaultCloudHint;
+}
+
+async function hasChildDirectory(dir: FsDirectoryHandle, name: string): Promise<boolean> {
+  try {
+    await dir.getDirectoryHandle(name, { create: false });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The user picks the *location*; we create (or reuse) a "Budget Tracker" folder
+ * inside it, with `inbox/` etc. beneath. If the picked folder is already named
+ * "Budget Tracker" or already looks like a vault (has `vault/` or `inbox/`), it is used as-is.
+ */
+export async function pickVaultFolderDetailed(): Promise<PickedVaultFolder | null> {
   if (!isVaultFolderSupported()) return null;
   const picker = (window as WindowWithPicker).showDirectoryPicker!;
   try {
-    const handle = await picker({
+    const picked = await picker({
       id: 'budget-tracker-vault',
       mode: 'readwrite',
       startIn: 'documents',
     });
+    const alreadyRoot =
+      picked.name.trim().toLowerCase() === VAULT_ROOT_FOLDER_NAME.toLowerCase() ||
+      (await hasChildDirectory(picked, 'vault')) ||
+      (await hasChildDirectory(picked, 'inbox'));
+    const handle = alreadyRoot
+      ? picked
+      : await picked.getDirectoryHandle(VAULT_ROOT_FOLDER_NAME, { create: true });
     await ensureVaultSubdirectories(handle);
     await saveStoredVaultHandle(handle);
-    return handle;
+    return {
+      handle,
+      pickedName: picked.name,
+      createdRoot: !alreadyRoot,
+      cloud: detectCloudHintFromName(picked.name),
+    };
   } catch (err) {
     // User cancelled picker
     if (err instanceof DOMException && err.name === 'AbortError') {
@@ -374,6 +445,11 @@ export async function pickVaultFolder(): Promise<FsDirectoryHandle | null> {
     }
     throw err;
   }
+}
+
+export async function pickVaultFolder(): Promise<FsDirectoryHandle | null> {
+  const result = await pickVaultFolderDetailed();
+  return result?.handle ?? null;
 }
 
 // ─── Vault SQLite Read / Write ───────────────────────────────────────

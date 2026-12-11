@@ -96,6 +96,7 @@ CREATE TABLE IF NOT EXISTS projects (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   archived INTEGER NOT NULL DEFAULT 0,
+  archivedAt TEXT,
   ignored INTEGER NOT NULL DEFAULT 0,
   startDate TEXT,
   endDate TEXT,
@@ -125,6 +126,7 @@ CREATE TABLE IF NOT EXISTS project_items (
   parentEstimateId TEXT,
   amountFormula TEXT,
   category TEXT,
+  accountId TEXT,
   originalDescription TEXT,
   FOREIGN KEY (projectId) REFERENCES projects(id) ON DELETE CASCADE
 );
@@ -257,6 +259,9 @@ function runMigrationsAndDefaults(database: Database): void {
     if (!pColNames.includes('category')) {
       database.run("ALTER TABLE project_items ADD COLUMN category TEXT");
     }
+    if (!pColNames.includes('accountId')) {
+      database.run("ALTER TABLE project_items ADD COLUMN accountId TEXT");
+    }
     if (!pColNames.includes('originalDescription')) {
       database.run("ALTER TABLE project_items ADD COLUMN originalDescription TEXT");
     }
@@ -265,6 +270,9 @@ function runMigrationsAndDefaults(database: Database): void {
     const projColNames = projCols[0]?.values.map(row => row[1]) ?? [];
     if (!projColNames.includes('archived')) {
       database.run("ALTER TABLE projects ADD COLUMN archived INTEGER NOT NULL DEFAULT 0");
+    }
+    if (!projColNames.includes('archivedAt')) {
+      database.run("ALTER TABLE projects ADD COLUMN archivedAt TEXT");
     }
     if (!projColNames.includes('ignored')) {
       database.run("ALTER TABLE projects ADD COLUMN ignored INTEGER NOT NULL DEFAULT 0");
@@ -591,6 +599,7 @@ interface ProjectRow {
   id: string;
   name: string;
   archived: number;
+  archivedAt?: string | null;
   ignored?: number;
   startDate?: string | null;
   endDate?: string | null;
@@ -606,9 +615,9 @@ export function getAllProjects(): ProjectRow[] {
 
 export function insertProject(p: ProjectRow): void {
   runSQL(
-    'INSERT INTO projects (id, name, archived, ignored, startDate, endDate, emergencyPercent, budgetBaseline, budgetBaselineCurrency, budgetLockedAt) VALUES (:id, :name, :archived, :ignored, :startDate, :endDate, :emergencyPercent, :budgetBaseline, :budgetBaselineCurrency, :budgetLockedAt)',
+    'INSERT INTO projects (id, name, archived, archivedAt, ignored, startDate, endDate, emergencyPercent, budgetBaseline, budgetBaselineCurrency, budgetLockedAt) VALUES (:id, :name, :archived, :archivedAt, :ignored, :startDate, :endDate, :emergencyPercent, :budgetBaseline, :budgetBaselineCurrency, :budgetLockedAt)',
     {
-      ':id': p.id, ':name': p.name, ':archived': p.archived, ':ignored': p.ignored ?? 0,
+      ':id': p.id, ':name': p.name, ':archived': p.archived, ':archivedAt': p.archivedAt ?? null, ':ignored': p.ignored ?? 0,
       ':startDate': p.startDate ?? null, ':endDate': p.endDate ?? null,
       ':emergencyPercent': p.emergencyPercent ?? null,
       ':budgetBaseline': p.budgetBaseline ?? null,
@@ -620,9 +629,9 @@ export function insertProject(p: ProjectRow): void {
 
 export function updateProjectRow(p: ProjectRow): void {
   runSQL(
-    'UPDATE projects SET name = :name, archived = :archived, ignored = :ignored, startDate = :startDate, endDate = :endDate, emergencyPercent = :emergencyPercent, budgetBaseline = :budgetBaseline, budgetBaselineCurrency = :budgetBaselineCurrency, budgetLockedAt = :budgetLockedAt WHERE id = :id',
+    'UPDATE projects SET name = :name, archived = :archived, archivedAt = :archivedAt, ignored = :ignored, startDate = :startDate, endDate = :endDate, emergencyPercent = :emergencyPercent, budgetBaseline = :budgetBaseline, budgetBaselineCurrency = :budgetBaselineCurrency, budgetLockedAt = :budgetLockedAt WHERE id = :id',
     {
-      ':id': p.id, ':name': p.name, ':archived': p.archived, ':ignored': p.ignored ?? 0,
+      ':id': p.id, ':name': p.name, ':archived': p.archived, ':archivedAt': p.archivedAt ?? null, ':ignored': p.ignored ?? 0,
       ':startDate': p.startDate ?? null, ':endDate': p.endDate ?? null,
       ':emergencyPercent': p.emergencyPercent ?? null,
       ':budgetBaseline': p.budgetBaseline ?? null,
@@ -659,6 +668,7 @@ interface ProjectItemRow {
   parentEstimateId?: string | null;
   amountFormula?: string | null;
   category?: string | null;
+  accountId?: string | null;
   originalDescription?: string | null;
 }
 
@@ -668,7 +678,7 @@ export function getAllProjectItems(): ProjectItemRow[] {
 
 export function insertProjectItem(pi: ProjectItemRow): void {
   runSQL(
-    'INSERT INTO project_items (id, projectId, description, amount, currency, type, paid, paidDate, date, ignored, reconciled, linkedTransactionId, isEstimate, isEmergency, excludeFromEmergency, closed, parentEstimateId, amountFormula, category, originalDescription) VALUES (:id, :projectId, :description, :amount, :currency, :type, :paid, :paidDate, :date, :ignored, :reconciled, :linkedTransactionId, :isEstimate, :isEmergency, :excludeFromEmergency, :closed, :parentEstimateId, :amountFormula, :category, :originalDescription)',
+    'INSERT INTO project_items (id, projectId, description, amount, currency, type, paid, paidDate, date, ignored, reconciled, linkedTransactionId, isEstimate, isEmergency, excludeFromEmergency, closed, parentEstimateId, amountFormula, category, accountId, originalDescription) VALUES (:id, :projectId, :description, :amount, :currency, :type, :paid, :paidDate, :date, :ignored, :reconciled, :linkedTransactionId, :isEstimate, :isEmergency, :excludeFromEmergency, :closed, :parentEstimateId, :amountFormula, :category, :accountId, :originalDescription)',
     {
       ':id': pi.id, ':projectId': pi.projectId, ':description': pi.description, ':amount': pi.amount,
       ':currency': pi.currency, ':type': pi.type, ':paid': pi.paid, ':paidDate': pi.paidDate,
@@ -681,6 +691,7 @@ export function insertProjectItem(pi: ProjectItemRow): void {
       ':parentEstimateId': pi.parentEstimateId ?? null,
       ':amountFormula': pi.amountFormula ?? null,
       ':category': pi.category ?? null,
+      ':accountId': pi.accountId ?? null,
       ':originalDescription': pi.originalDescription ?? null,
     },
   );
@@ -688,7 +699,7 @@ export function insertProjectItem(pi: ProjectItemRow): void {
 
 export function updateProjectItemRow(pi: ProjectItemRow): void {
   runSQL(
-    'UPDATE project_items SET projectId = :projectId, description = :description, amount = :amount, currency = :currency, type = :type, paid = :paid, paidDate = :paidDate, date = :date, ignored = :ignored, reconciled = :reconciled, linkedTransactionId = :linkedTransactionId, isEstimate = :isEstimate, isEmergency = :isEmergency, excludeFromEmergency = :excludeFromEmergency, closed = :closed, parentEstimateId = :parentEstimateId, amountFormula = :amountFormula, category = :category, originalDescription = :originalDescription WHERE id = :id',
+    'UPDATE project_items SET projectId = :projectId, description = :description, amount = :amount, currency = :currency, type = :type, paid = :paid, paidDate = :paidDate, date = :date, ignored = :ignored, reconciled = :reconciled, linkedTransactionId = :linkedTransactionId, isEstimate = :isEstimate, isEmergency = :isEmergency, excludeFromEmergency = :excludeFromEmergency, closed = :closed, parentEstimateId = :parentEstimateId, amountFormula = :amountFormula, category = :category, accountId = :accountId, originalDescription = :originalDescription WHERE id = :id',
     {
       ':id': pi.id, ':projectId': pi.projectId, ':description': pi.description, ':amount': pi.amount,
       ':currency': pi.currency, ':type': pi.type, ':paid': pi.paid, ':paidDate': pi.paidDate,
@@ -701,6 +712,7 @@ export function updateProjectItemRow(pi: ProjectItemRow): void {
       ':parentEstimateId': pi.parentEstimateId ?? null,
       ':amountFormula': pi.amountFormula ?? null,
       ':category': pi.category ?? null,
+      ':accountId': pi.accountId ?? null,
       ':originalDescription': pi.originalDescription ?? null,
     },
   );

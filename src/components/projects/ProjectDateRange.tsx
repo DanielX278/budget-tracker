@@ -159,8 +159,8 @@ function MiniCalendarPopover({
           className={cn(
             'inline-flex items-center rounded px-0.5 py-0.5 text-xs transition-colors cursor-pointer underline underline-offset-4',
             value
-              ? 'text-muted-foreground decoration-muted-foreground/60 hover:text-foreground hover:decoration-foreground font-medium'
-              : 'text-muted-foreground/70 decoration-dashed decoration-muted-foreground/40 hover:text-muted-foreground hover:decoration-muted-foreground'
+              ? 'text-foreground/80 decoration-foreground/45 hover:text-foreground hover:decoration-foreground font-medium'
+              : 'text-muted-foreground decoration-dashed decoration-muted-foreground/60 hover:text-foreground hover:decoration-foreground'
           )}
         >
           {displayLabel}
@@ -292,7 +292,7 @@ export function ProjectDateRange({ startDate, endDate, onChange }: ProjectDateRa
 
   return (
     <div className="inline-flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-      <Calendar className="h-3.5 w-3.5 text-muted-foreground/70 shrink-0 mr-0.5" />
+      <Calendar className="h-3.5 w-3.5 text-muted-foreground shrink-0 mr-0.5" />
       <span>From</span>
       <MiniCalendarPopover
         value={startDate}

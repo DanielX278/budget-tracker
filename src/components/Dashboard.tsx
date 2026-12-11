@@ -1,7 +1,8 @@
-import { useState, useCallback, useMemo } from 'react';
-import { Plus, ChevronDown, Mail, Smartphone, EyeOff } from 'lucide-react';
+import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
+import { Plus, ChevronDown, Mail, Smartphone, EyeOff, Calendar, RefreshCw, Calculator } from 'lucide-react';
 import { useProjection } from '@/hooks/useProjection';
 import { useData } from '@/contexts/DataContext';
+import { useAtmosphere } from '@/contexts/AtmosphereContext';
 import { formatCurrency, convertCurrency } from '@/lib/currency-service';
 import { getEstimateBudgetCalculations, getProjectEmergencyAmount, getProjectUnpaidSummary } from '@/lib/estimate-utils';
 import {
@@ -15,11 +16,8 @@ import {
   type FutureMatchCandidate,
   type RecurringOccurrenceMatchCandidate,
 } from '@/lib/future-matcher';
-import type { Currency, ProjectItem, RecurringTransaction, Transaction } from '@/lib/types';
-import { SUPPORTED_CURRENCIES, CURRENCY_NAMES } from '@/lib/types';
+import type { Currency, Project, ProjectItem, RecurringTransaction, Transaction } from '@/lib/types';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
-import { SegmentedControl } from '@/components/ui/segmented-control';
 import { PaidStatusToggle } from '@/components/ui/PaidStatusToggle';
 import { ExpenseDescription } from '@/components/ui/ExpenseDescription';
 import { EmptyLedgerArt, EmptyProjectsArt } from '@/components/ui/SpotIllustrations';
@@ -29,55 +27,124 @@ import {
   useRecentlySettled,
 } from '@/lib/expense-status';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
 import {
-  evaluateMathExpression,
   cn,
   sortTransactionsDesc,
   sortTransactionsAsc,
   sortProjectItemsAsc,
   formatDisplayDate,
 } from '@/lib/utils';
-import { MathInput } from '@/components/ui/MathInput';
 import { CategoryCell } from '@/components/transactions/CategoryCell';
+import { ProjectCell } from '@/components/transactions/ProjectCell';
 import { TransactionFormDialog } from '@/components/transactions/TransactionFormDialog';
 import { LinkRecurringDialog } from '@/components/transactions/LinkRecurringDialog';
 import { MergeFutureDialog } from '@/components/transactions/MergeFutureDialog';
 import { MergeCurrencyConflictDialog } from '@/components/transactions/MergeCurrencyConflictDialog';
+import { ReconcileBalancesDialog } from '@/components/ReconcileBalancesDialog';
+import { QuickCalcOverlay } from '@/components/projects/QuickCalcOverlay';
+import {
+  getInMemoryQuickCalcState,
+  setInMemoryQuickCalcState,
+  hasInMemoryQuickCalcContent,
+  type QuickCalcState,
+} from '@/lib/quick-calc';
 import {
   findBestProjectItemMatch,
   findBestProjectSuggestion,
+  isProjectActiveOnDate,
   type ProjectItemMatch,
   type ProjectSuggestion,
 } from '@/lib/project-matcher';
 import { getEffectiveCashflowType } from '@/lib/transfer-utils';
-import { CashflowBridgeHero } from '@/components/dashboard/CashflowBridgeHero';
+import { CashflowBridgeHero, type SpotlightProjectPreview } from '@/components/dashboard/CashflowBridgeHero';
 import { CashflowBreakdownSheet } from '@/components/dashboard/CashflowBreakdownSheet';
 import { NeedsReviewBanner } from '@/components/dashboard/NeedsReviewBanner';
 
-const MONTHS_OPTIONS = [1, 3, 6, 12, 24];
+const DAY_MS = 86_400_000;
+
+function parseIsoUtcMs(iso: string): number {
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+  return Date.UTC(y, m - 1, d);
+}
+
+function computeProjectBudgetProgress(
+  project: Project,
+  projectItems: ProjectItem[],
+  baseCurrency: Currency,
+) {
+  const items = projectItems.filter(i => i.projectId === project.id && !i.ignored);
+  const standaloneItems = items.filter(i => !i.isEstimate && !i.parentEstimateId && i.type !== 'revenue' && i.type !== 'transfer');
+  const estimateBudgets = items.filter(i => i.isEstimate && i.type !== 'revenue');
+
+  let paidBudget = 0;
+  let remainingBudget = 0;
+  let totalBudget = 0;
+
+  for (const item of standaloneItems) {
+    const inBase = convertCurrency(item.amount, item.currency, baseCurrency);
+    totalBudget += inBase;
+    if (item.paid) paidBudget += inBase;
+    else remainingBudget += inBase;
+  }
+
+  for (const est of estimateBudgets) {
+    const calc = getEstimateBudgetCalculations(est, projectItems, baseCurrency);
+    totalBudget += calc.effectiveAmountCHF;
+    paidBudget += calc.effectivePaidCHF;
+    remainingBudget += calc.effectiveUnpaidCHF;
+  }
+
+  const emergencyReserve = getProjectEmergencyAmount(project, projectItems, baseCurrency);
+  totalBudget += emergencyReserve;
+  remainingBudget += emergencyReserve;
+
+  const budgetProgressPct = totalBudget > 0 ? Math.min(100, Math.round((paidBudget / totalBudget) * 100)) : 0;
+
+  return {
+    totalBudget,
+    paidBudget,
+    remainingBudget,
+    budgetProgressPct,
+  };
+}
 
 export function Dashboard() {
   const { settledIds, triggerIfSettling } = useRecentlySettled();
+  const { triggerImpulse, triggerBloom } = useAtmosphere();
   const {
-    accounts, addAccount,
+    accounts,
     categories, addCategory,
     projects, addProject, projectItems, updateProjectItem, mergeTransactionWithProjectItem,
     projectCategoriesEnabled,
     transactions, updateTransaction, updateTransactionsBatch, deleteTransaction,
     recurringTransactions,
     baseCurrency, ratesVersion,
-    projectionMonths: selectedMonths, setProjectionMonths: handleMonthsChange,
+    projectionMonths: selectedMonths, setProjectionMonths,
     projectionDate: selectedDate, setProjectionDate,
   } = useData();
   const projection = useProjection();
 
-  // Account dialog state
-  const [accountDialogOpen, setAccountDialogOpen] = useState(false);
-  const [accountForm, setAccountForm] = useState({ name: '', currency: baseCurrency, balance: '', excludeFromProjection: false });
+  // Hovered/focused project preview for the single Runway FluxKnot
+  const [spotlightProject, setSpotlightProject] = useState<SpotlightProjectPreview | null>(null);
+
+  // Reconcile Balances dialog state
+  const [reconcileDialogOpen, setReconcileDialogOpen] = useState(false);
+
+  // Ephemeral Quick Calc overlay (shared in-memory state with Projects)
+  const [quickCalcOpen, setQuickCalcOpen] = useState(false);
+  const [quickCalcState, setQuickCalcStateRaw] = useState<QuickCalcState>(() => getInMemoryQuickCalcState());
+  const setQuickCalcState: React.Dispatch<React.SetStateAction<QuickCalcState>> = useCallback((action) => {
+    setQuickCalcStateRaw(prev => {
+      const next = typeof action === 'function' ? action(prev) : action;
+      setInMemoryQuickCalcState(next);
+      return next;
+    });
+  }, []);
+  const quickCalcHasContent = useMemo(
+    () => hasInMemoryQuickCalcContent(quickCalcState),
+    [quickCalcState],
+  );
 
   const accountById = useMemo(() => new Map(accounts.map(a => [a.id, a])), [accounts]);
   const visibleAccounts = useMemo(
@@ -90,6 +157,14 @@ export function Dashboard() {
             convertCurrency(a.balance, a.currency, baseCurrency),
         ),
     [accounts, baseCurrency],
+  );
+  const totalPositiveAccountBalance = useMemo(
+    () =>
+      visibleAccounts.reduce(
+        (sum, acc) => sum + Math.max(0, convertCurrency(acc.balance, acc.currency, baseCurrency)),
+        0,
+      ),
+    [visibleAccounts, baseCurrency],
   );
 
   // Transaction dialog state (add + edit)
@@ -114,6 +189,16 @@ export function Dashboard() {
   const [dismissedProjectItemMatches, setDismissedProjectItemMatches] = useState<Set<string>>(new Set());
   const [dismissedProjectSuggestions, setDismissedProjectSuggestions] = useState<Set<string>>(new Set());
   const [pendingProjectMerge, setPendingProjectMerge] = useState<{ tx: Transaction; match: ProjectItemMatch } | null>(null);
+
+  // Active-today spotlight inline drawer toggle
+  const [openSpotlightIds, setOpenSpotlightIds] = useState<Set<string>>(new Set());
+  const toggleSpotlightDrawer = useCallback((projectId: string) => {
+    setOpenSpotlightIds(prev => {
+      const next = new Set(prev);
+      if (next.has(projectId)) next.delete(projectId); else next.add(projectId);
+      return next;
+    });
+  }, []);
 
   const dismissFutureMatch = useCallback((txId: string) => {
     setDismissedFutureMatches(prev => {
@@ -180,6 +265,36 @@ export function Dashboard() {
     });
   }, []);
 
+  // Derived dates and unverified queue
+  const today = new Date().toISOString().split('T')[0];
+  const unverifiedTransactions = useMemo(
+    () => sortTransactionsDesc(transactions.filter(t => t.needsReview)),
+    [transactions],
+  );
+
+  // Track dialog-driven triage resolution (MergeFutureDialog / LinkRecurringDialog) cleanly without double-firing
+  const handledTriageSignalRef = useRef(false);
+  const prevUnverifiedCountRef = useRef(unverifiedTransactions.length);
+
+  useEffect(() => {
+    const prev = prevUnverifiedCountRef.current;
+    const curr = unverifiedTransactions.length;
+    prevUnverifiedCountRef.current = curr;
+
+    if (handledTriageSignalRef.current) {
+      handledTriageSignalRef.current = false;
+      return;
+    }
+
+    if (prev > 0 && curr < prev) {
+      if (curr === 0) {
+        triggerBloom({ paletteOverride: 'forest', strength: 0.95 });
+      } else {
+        triggerImpulse(0.85);
+      }
+    }
+  }, [unverifiedTransactions.length, triggerBloom, triggerImpulse]);
+
   const activeProjectsSummary = useMemo(() => {
     void ratesVersion;
     return projects
@@ -187,29 +302,66 @@ export function Dashboard() {
       .map(project => ({
         project,
         summary: getProjectUnpaidSummary(project.id, projectItems, baseCurrency),
+        budget: computeProjectBudgetProgress(project, projectItems, baseCurrency),
       }));
   }, [projects, projectItems, baseCurrency, ratesVersion]);
 
+  // Context-Adaptive State B: Active Today Projects spanning today's date
+  const activeTodayProjects = useMemo(() => {
+    void ratesVersion;
+    const todayMs = parseIsoUtcMs(today);
+    return activeProjectsSummary
+      .filter(({ project }) => !project.ignored && isProjectActiveOnDate(project, today))
+      .map(({ project, summary, budget }) => {
+        const startIso = project.startDate?.slice(0, 10);
+        const endIso = project.endDate?.slice(0, 10);
+        let dateProgressPct: number | null = null;
+        let dayLabel = 'Active today';
+        let daysLeftLabel: string | null = null;
+        let rangeLabel = '';
+
+        if (startIso && endIso) {
+          const low = startIso <= endIso ? startIso : endIso;
+          const high = startIso <= endIso ? endIso : startIso;
+          const startMs = parseIsoUtcMs(low);
+          const endMs = parseIsoUtcMs(high);
+          const totalDays = Math.max(1, Math.round((endMs - startMs) / DAY_MS) + 1);
+          const elapsedDays = Math.min(totalDays, Math.max(1, Math.round((todayMs - startMs) / DAY_MS) + 1));
+          const daysRemaining = Math.max(0, totalDays - elapsedDays);
+          dateProgressPct = Math.round((elapsedDays / totalDays) * 100);
+          dayLabel = `Day ${elapsedDays} of ${totalDays}`;
+          daysLeftLabel = daysRemaining === 0 ? 'Ends today' : `${daysRemaining}d left`;
+          rangeLabel = `${formatDisplayDate(low)} – ${formatDisplayDate(high)}`;
+        } else if (startIso) {
+          rangeLabel = `Started ${formatDisplayDate(startIso)}`;
+        } else if (endIso) {
+          const endMs = parseIsoUtcMs(endIso);
+          const daysRemaining = Math.max(0, Math.round((endMs - todayMs) / DAY_MS));
+          daysLeftLabel = daysRemaining === 0 ? 'Ends today' : `${daysRemaining}d left`;
+          rangeLabel = `Ends ${formatDisplayDate(endIso)}`;
+        }
+
+        return {
+          project,
+          summary,
+          budget,
+          dateProgressPct,
+          dayLabel,
+          daysLeftLabel,
+          rangeLabel,
+        };
+      });
+  }, [activeProjectsSummary, today, ratesVersion]);
+
+  const handleMonthsChange = useCallback((months: number) => {
+    setProjectionMonths(months);
+    triggerBloom({ strength: 0.45 });
+  }, [setProjectionMonths, triggerBloom]);
+
   const handleDateChange = useCallback((dateStr: string) => {
     setProjectionDate(dateStr || null);
-  }, [setProjectionDate]);
-
-  const handleAddAccount = useCallback(() => {
-    const balance = evaluateMathExpression(accountForm.balance);
-    if (!accountForm.name.trim() || isNaN(balance)) {
-      toast.error('Please enter a valid amount (e.g. 100 or 50+50)');
-      return;
-    }
-    addAccount({
-      name: accountForm.name.trim(),
-      currency: accountForm.currency,
-      balance,
-      excludeFromProjection: accountForm.excludeFromProjection,
-    });
-    toast.success('Account added');
-    setAccountDialogOpen(false);
-    setAccountForm({ name: '', currency: baseCurrency, balance: '', excludeFromProjection: false });
-  }, [accountForm, addAccount, baseCurrency]);
+    triggerBloom({ strength: 0.45 });
+  }, [setProjectionDate, triggerBloom]);
 
   const openAddTx = useCallback(() => {
     setEditingTx(null);
@@ -225,10 +377,17 @@ export function Dashboard() {
     const tx = transactions.find(t => t.id === id);
     if (tx) {
       const wasUnpaid = !tx.paid;
+      const isClearingLast = unverifiedTransactions.length === 1 && unverifiedTransactions[0].id === id;
+      handledTriageSignalRef.current = true;
       updateTransaction({ ...tx, paid: true, needsReview: false });
+      if (isClearingLast) {
+        triggerBloom({ paletteOverride: 'forest', strength: 0.95 });
+      } else {
+        triggerImpulse(0.85);
+      }
       toast.success(wasUnpaid ? 'Transaction marked as paid & confirmed' : 'Transaction confirmed');
     }
-  }, [transactions, updateTransaction]);
+  }, [transactions, unverifiedTransactions, updateTransaction, triggerBloom, triggerImpulse]);
 
   const futureMatchByTxId = useMemo(() => {
     const map = new Map<string, FutureMatchCandidate>();
@@ -290,12 +449,19 @@ export function Dashboard() {
     match: ProjectItemMatch,
     useItemAmount: boolean,
   ) => {
+    const isClearingLast = tx.needsReview && unverifiedTransactions.length === 1 && unverifiedTransactions[0].id === tx.id;
+    handledTriageSignalRef.current = true;
     mergeTransactionWithProjectItem(tx.id, match.item.id, { useItemName: true, useItemAmount });
+    if (isClearingLast) {
+      triggerBloom({ paletteOverride: 'forest', strength: 0.95 });
+    } else {
+      triggerImpulse(0.85);
+    }
     const path = match.parentEstimate
       ? `${match.project.name} > ${match.parentEstimate.description} > ${match.item.description}`
       : `${match.project.name} > ${match.item.description}`;
     toast.success(`Merged with "${path}" & verified`);
-  }, [mergeTransactionWithProjectItem]);
+  }, [mergeTransactionWithProjectItem, unverifiedTransactions, triggerBloom, triggerImpulse]);
 
   const handleMergeProjectItem = useCallback((tx: Transaction, match: ProjectItemMatch) => {
     if (tx.currency !== match.item.currency) {
@@ -330,6 +496,7 @@ export function Dashboard() {
     estimateBudgetId?: string,
   ) => {
     updateTransaction({ ...tx, projectId, estimateBudgetId });
+    triggerImpulse(0.65);
     const proj = projects.find(p => p.id === projectId);
     const est = estimateBudgetId ? projectItems.find(i => i.id === estimateBudgetId) : undefined;
     if (proj && est) {
@@ -337,7 +504,7 @@ export function Dashboard() {
     } else if (proj) {
       toast.success(`Attached to project "${proj.name}"`);
     }
-  }, [updateTransaction, projects, projectItems]);
+  }, [updateTransaction, projects, projectItems, triggerImpulse]);
 
   const handleTransactionLinkToProject = useCallback((
     tx: Transaction,
@@ -346,7 +513,7 @@ export function Dashboard() {
     estimateBudgetId?: string,
   ) => {
     if (!categories.some(c => c.name.toLowerCase() === projectName.toLowerCase())) {
-      addCategory({ name: projectName, color: '#000000', icon: 'Folder' });
+      addCategory({ name: projectName, color: '#16181D', icon: 'Folder' });
     }
     updateTransaction({ ...tx, category: projectName, projectId, estimateBudgetId });
     const estDesc = estimateBudgetId ? projectItems.find(i => i.id === estimateBudgetId)?.description : undefined;
@@ -365,22 +532,23 @@ export function Dashboard() {
   const toggleTxPaid = useCallback((id: string) => {
     const tx = transactions.find(t => t.id === id);
     if (tx) {
-      updateTransaction({ ...tx, paid: !tx.paid });
+      const settling = !tx.paid;
+      updateTransaction({ ...tx, paid: settling });
+      if (settling) triggerImpulse(0.55);
       toast.success(`Transaction marked as ${tx.paid ? 'unpaid' : 'paid'}`);
     }
-  }, [transactions, updateTransaction]);
+  }, [transactions, updateTransaction, triggerImpulse]);
 
   const toggleProjectItemPaid = useCallback((id: string) => {
     const item = projectItems.find(i => i.id === id);
     if (item) {
-      updateProjectItem({ ...item, paid: !item.paid });
+      const settling = !item.paid;
+      updateProjectItem({ ...item, paid: settling });
+      if (settling) triggerImpulse(0.55);
       toast.success(`Item marked as ${item.paid ? 'unpaid' : 'paid'}`);
     }
-  }, [projectItems, updateProjectItem]);
+  }, [projectItems, updateProjectItem, triggerImpulse]);
 
-  // Derived data
-  const today = new Date().toISOString().split('T')[0];
-  const unverifiedTransactions = sortTransactionsDesc(transactions.filter(t => t.needsReview));
   const isBalanceReconciliation = (t: Transaction) =>
     (t.description === 'Mise à jour' || t.description === 'Balance Reconciliation') && t.category === 'Adjustment';
   const recentTransactions = sortTransactionsDesc(
@@ -395,9 +563,11 @@ export function Dashboard() {
   const confirmAllUnverified = useCallback(() => {
     const ids = transactions.filter(t => t.needsReview).map(t => t.id);
     if (ids.length === 0) return;
+    handledTriageSignalRef.current = true;
     updateTransactionsBatch(ids, { paid: true, needsReview: false });
+    triggerBloom({ paletteOverride: 'forest', strength: 1.0 });
     toast.success(`Confirmed ${ids.length} transaction${ids.length === 1 ? '' : 's'}`);
-  }, [transactions, updateTransactionsBatch]);
+  }, [transactions, updateTransactionsBatch, triggerBloom]);
 
   const ignoredProjectIds = new Set(projects.filter(p => p.ignored).map(p => p.id));
   const ignoredEstimateIds = new Set(
@@ -496,35 +666,7 @@ export function Dashboard() {
 
   return (
     <div className="space-y-8">
-      {/* Open Editorial Header */}
-      <header className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div className="space-y-1.5">
-          <h1 className="text-3xl sm:text-[38px] font-semibold tracking-[-0.03em] leading-[1.1] text-foreground">
-            Financial Overview
-          </h1>
-          <p className="text-[15.5px] text-muted-foreground">
-            Live liquidity and forward runway across every account and commitment.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <SegmentedControl
-            ariaLabel="Projection months"
-            value={selectedDate ? '' : String(selectedMonths)}
-            onValueChange={(v) => handleMonthsChange(Number(v))}
-            options={MONTHS_OPTIONS.map((m) => ({ value: String(m), label: `${m}mo` }))}
-          />
-          <Input
-            type="date"
-            aria-label="Projection target date"
-            className="w-auto h-9 rounded-full text-xs tabular-nums px-3.5"
-            value={selectedDate || ''}
-            onChange={(e) => handleDateChange(e.target.value)}
-          />
-        </div>
-      </header>
-
-      {/* Focal Pastel Bento Hero + Horizon Cashflow Bridge */}
+      {/* 1. Asymmetric Runway Hero Stage + Unboxed Flux Knot */}
       <CashflowBridgeHero
         baseCurrency={baseCurrency}
         currentCash={projection.currentCash}
@@ -534,11 +676,16 @@ export function Dashboard() {
         totalInvestments={projection.totalInvestments}
         activeAccountsCount={visibleAccounts.length}
         activeRecurringCount={activeRecurringCount}
+        unverifiedCount={unverifiedTransactions.length}
         selectedDate={selectedDate}
         selectedMonths={selectedMonths}
+        onMonthsChange={handleMonthsChange}
+        onDateChange={handleDateChange}
+        spotlightProject={spotlightProject}
       />
 
-      {/* Dynamic Needs Review Amber Bento (collapsed cleanly when empty) */}
+      {/* 2. Context-Adaptive Priority Band */}
+      {/* State A: Triage Sunset Banner (when unverified captures await review) */}
       <NeedsReviewBanner
         transactions={unverifiedTransactions}
         accountById={accountById}
@@ -580,9 +727,190 @@ export function Dashboard() {
         }}
       />
 
-      {/* Operational Workspace: Cash Flow Equation + Recent Activity & Accounts/Projects */}
+      {/* State B: Active Today Project Spotlight Capsule (collapses cleanly in State C) */}
+      {activeTodayProjects.length > 0 && (
+        <section aria-label="Active today projects" className="space-y-4">
+          {activeTodayProjects.map(({ project, summary, budget, dateProgressPct, dayLabel, daysLeftLabel, rangeLabel }) => {
+            const unpaidCount = summary.unpaidEntries.length;
+            const settledCount = Math.max(0, summary.totalActiveCount - unpaidCount);
+            const isDrawerOpen = unpaidCount > 0 && openSpotlightIds.has(project.id);
+            const barWidth = dateProgressPct !== null ? dateProgressPct : budget.budgetProgressPct;
+
+            return (
+              <div
+                key={project.id}
+                onMouseEnter={() => setSpotlightProject({ name: project.name, progressPct: budget.budgetProgressPct })}
+                onMouseLeave={() => setSpotlightProject(null)}
+                onFocus={() => setSpotlightProject({ name: project.name, progressPct: budget.budgetProgressPct })}
+                onBlur={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget)) {
+                    setSpotlightProject(null);
+                  }
+                }}
+                className="rounded-[32px] bg-[#E8F4FD] px-6 sm:px-7 py-5 sm:py-6 space-y-4 transition-colors duration-200"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className="h-2.5 w-2.5 rounded-full bg-[#0369A1] shrink-0" aria-hidden="true" />
+                      <h2 className="text-lg sm:text-xl font-semibold tracking-[-0.02em] text-foreground truncate">
+                        {project.name}
+                      </h2>
+                      <span className="inline-flex items-center rounded-full bg-white/90 px-3 py-0.5 text-xs font-semibold text-sky-800 tabular-nums">
+                        {dayLabel}
+                        {daysLeftLabel ? ` · ${daysLeftLabel}` : ''}
+                      </span>
+                    </div>
+                    {rangeLabel && (
+                      <p className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground/75 pl-5 tabular-nums">
+                        <Calendar className="h-3.5 w-3.5 text-sky-800 shrink-0" aria-hidden="true" />
+                        <span>{rangeLabel}</span>
+                      </p>
+                    )}
+                  </div>
+
+                  {unpaidCount > 0 && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      aria-expanded={isDrawerOpen}
+                      onClick={() => toggleSpotlightDrawer(project.id)}
+                      className="h-9 rounded-full bg-white/90 hover:bg-white text-foreground px-4 text-xs font-semibold gap-1.5"
+                    >
+                      <span>{isDrawerOpen ? 'Hide items' : `Inspect ${unpaidCount} unpaid`}</span>
+                      <ChevronDown
+                        className={cn(
+                          'h-3.5 w-3.5 text-sky-800 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+                          isDrawerOpen && 'rotate-180',
+                        )}
+                      />
+                    </Button>
+                  )}
+                </div>
+
+                {/* Date / Budget Progress Bar */}
+                <div className="space-y-1.5">
+                  <div className="h-2 w-full rounded-full bg-sky-900/10 overflow-hidden" aria-hidden="true">
+                    <div
+                      className="h-full rounded-full bg-[#0369A1] transition-[width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                      style={{ width: `${Math.min(100, Math.max(barWidth, 4))}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Concise Raised White Summary Strip */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 rounded-[24px] bg-white/85 px-4 sm:px-5 py-3.5 tabular-nums">
+                  <div className="space-y-0.5">
+                    <span className="block text-xs font-semibold text-foreground/75">
+                      Settled items
+                    </span>
+                    <span className="block text-[14.5px] font-bold text-foreground">
+                      {unpaidCount === 0 && summary.totalActiveCount > 0
+                        ? `All settled (${summary.totalActiveCount})`
+                        : `${settledCount} of ${summary.totalActiveCount} paid`}
+                    </span>
+                  </div>
+
+                  <div className="space-y-0.5">
+                    <span className="block text-xs font-semibold text-foreground/75">
+                      Spent so far
+                    </span>
+                    <span className="block text-[14.5px] font-bold text-sky-900">
+                      {formatCurrency(budget.paidBudget, baseCurrency)}
+                      {budget.totalBudget > 0 && (
+                        <span className="text-xs font-medium text-foreground/70">
+                          {' '}/ {formatCurrency(budget.totalBudget, baseCurrency)}
+                        </span>
+                      )}
+                    </span>
+                  </div>
+
+                  <div className="space-y-0.5">
+                    <span className="block text-xs font-semibold text-foreground/75">
+                      Remaining budget
+                    </span>
+                    <span className="block text-[14.5px] font-bold text-emerald-800">
+                      {formatCurrency(budget.remainingBudget, baseCurrency)}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Expandable Unpaid Items inside Spotlight */}
+                {isDrawerOpen && (
+                  <div className="rounded-2xl bg-white/90 p-3 space-y-1">
+                    {summary.unpaidEntries.map(entry => {
+                      const { item, amount, parentEstimateName } = entry;
+                      const itemColor =
+                        item.type === 'revenue'
+                          ? 'text-emerald-700'
+                          : item.type === 'investment'
+                            ? 'text-amber-800'
+                            : 'text-rose-700';
+                      const itemPrefix = item.type === 'revenue' ? '+' : '−';
+
+                      return (
+                        <div
+                          key={item.id}
+                          className={cn(
+                            'flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 hover:bg-[#F4F3EF]/80 transition-colors',
+                            getExpenseRowStatusClasses({
+                              paid: item.paid,
+                              date: item.date,
+                              ignored: item.ignored,
+                              justSettled: settledIds.has(item.id),
+                            }),
+                          )}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <PaidStatusToggle
+                              paid={item.paid}
+                              date={item.date}
+                              ignored={item.ignored}
+                              size="sm"
+                              onToggle={() => {
+                                triggerIfSettling(item.id, item.paid);
+                                toggleProjectItemPaid(item.id);
+                              }}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-baseline gap-1 min-w-0 text-[13.5px]">
+                                {parentEstimateName && (
+                                  <span className="text-muted-foreground truncate max-w-[40%] shrink-0">
+                                    {parentEstimateName} ·
+                                  </span>
+                                )}
+                                <ExpenseDescription
+                                  description={item.description}
+                                  originalDescription={item.originalDescription}
+                                  paid={item.paid}
+                                  ignored={item.ignored}
+                                />
+                              </div>
+                              {item.date && (
+                                <span className="text-xs text-muted-foreground tabular-nums">
+                                  Expected {formatDisplayDate(item.date)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <span className={cn('text-[13.5px] font-semibold tabular-nums whitespace-nowrap', itemColor)}>
+                            {itemPrefix}{formatCurrency(amount, item.currency)}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </section>
+      )}
+
+      {/* 3. Operational Workspace: Cash Flow Equation + Recent Activity & Accounts/Projects */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-6">
+        <div className="lg:col-span-6 space-y-5">
           <CashflowBreakdownSheet
             baseCurrency={baseCurrency}
             projection={projection}
@@ -605,12 +933,28 @@ export function Dashboard() {
             computeOccurrences={computeOccurrences}
             getOccurrenceDates={getOccurrenceDates}
           />
+
+          <button
+            type="button"
+            onClick={() => setQuickCalcOpen(true)}
+            title="Open ephemeral quick calculation & comparison scratchpad"
+            className="relative inline-flex h-24 w-24 flex-col items-center justify-center gap-2 rounded-[24px] bg-card text-foreground hover:bg-accent active:scale-[0.985] transition-all duration-150 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Calculator className="h-5 w-5 text-foreground" aria-hidden="true" />
+            <span className="text-xs font-semibold tracking-[-0.005em]">Quick Calc</span>
+            {quickCalcHasContent && (
+              <span
+                className="absolute top-3 right-3 h-2 w-2 rounded-full bg-sky-700"
+                aria-label="Active scratchpad in memory"
+              />
+            )}
+          </button>
         </div>
 
         {/* Right Column: Recent Activity, Active Accounts, Active Projects */}
         <div className="lg:col-span-6 space-y-6">
-          {/* Recent Activity — Editorial Row Sheet */}
-          <section aria-label="Recent transactions" className="rounded-3xl bg-card p-6 sm:p-7 space-y-4">
+          {/* Recent Activity — Warm-Stone Editorial Row Sheet */}
+          <section aria-label="Recent transactions" className="rounded-[32px] bg-card p-6 sm:p-7 space-y-4">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h2 className="text-xl font-semibold tracking-[-0.02em] text-foreground">Recent Activity</h2>
@@ -644,14 +988,14 @@ export function Dashboard() {
                     <div
                       key={tx.id}
                       className={cn(
-                        'group py-2.5 px-2 -mx-2 rounded-xl hover:bg-white/85 transition-colors flex items-center justify-between gap-3',
+                        'group py-2.5 px-2.5 -mx-2.5 rounded-xl hover:bg-white/90 has-[[data-state=open]]:bg-white/90 transition-colors duration-150 flex items-center justify-between gap-3',
                         getExpenseRowStatusClasses({
                           paid: tx.paid,
                           date: tx.date,
                           ignored: tx.ignored,
                           justSettled: settledIds.has(tx.id),
                         }),
-                        tx.needsReview && 'bg-amber-50/75 hover:bg-amber-50',
+                        tx.needsReview && 'bg-[#FEF5E4]/85 hover:bg-[#FEF5E4]',
                       )}
                     >
                       <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -670,11 +1014,11 @@ export function Dashboard() {
                             {tx.needsReview && (
                               tx.source === 'email' ? (
                                 <span title="Scraped from email receipt">
-                                  <Mail className="h-3.5 w-3.5 text-amber-700 shrink-0" />
+                                  <Mail className="h-3.5 w-3.5 text-amber-800 shrink-0" />
                                 </span>
                               ) : (
                                 <span title="Imported from mobile/Todoist">
-                                  <Smartphone className="h-3.5 w-3.5 text-amber-700 shrink-0" />
+                                  <Smartphone className="h-3.5 w-3.5 text-amber-800 shrink-0" />
                                 </span>
                               )
                             )}
@@ -692,19 +1036,67 @@ export function Dashboard() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2.5 shrink-0">
-                        <div className={cn(!tx.category && 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity')}>
-                          <CategoryCell
-                            category={tx.category}
-                            projectId={tx.projectId}
-                            estimateBudgetId={tx.estimateBudgetId}
-                            description={tx.description}
-                            onSelect={(cat) => handleTransactionCategorySelect(tx, cat)}
-                            onLinkToProject={(projId, catName, estId) => handleTransactionLinkToProject(tx, projId, catName, estId)}
-                            existingCategories={existingCategories}
-                            suppressToast
-                          />
-                        </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {(() => {
+                          const onlyProject = Boolean(tx.projectId && !tx.category);
+                          const revealLeftClasses =
+                            'w-0 overflow-hidden opacity-0 group-hover:w-auto group-hover:overflow-visible group-hover:opacity-100 group-hover:mr-2 group-focus-within:w-auto group-focus-within:overflow-visible group-focus-within:opacity-100 group-focus-within:mr-2 has-[[data-state=open]]:w-auto has-[[data-state=open]]:overflow-visible has-[[data-state=open]]:opacity-100 has-[[data-state=open]]:mr-2 transition-opacity duration-150';
+                          const revealRightClasses =
+                            'w-0 overflow-hidden opacity-0 group-hover:w-auto group-hover:overflow-visible group-hover:opacity-100 group-focus-within:w-auto group-focus-within:overflow-visible group-focus-within:opacity-100 has-[[data-state=open]]:w-auto has-[[data-state=open]]:overflow-visible has-[[data-state=open]]:opacity-100 transition-opacity duration-150';
+                          const projectEl = (
+                            <div
+                              className={cn(
+                                !tx.projectId
+                                  ? revealLeftClasses
+                                  : !onlyProject && 'mr-2',
+                              )}
+                            >
+                              <ProjectCell
+                                projectId={tx.projectId}
+                                estimateBudgetId={tx.estimateBudgetId}
+                                projects={projects}
+                                projectItems={projectItems}
+                                onSelect={(projId, estId) => handleTransactionProjectSelect(tx, projId, estId)}
+                                onCreateProject={(name) => addProject({ name })}
+                                disabled={tx.ignored}
+                              />
+                            </div>
+                          );
+                          const categoryEl = (
+                            <div
+                              className={cn(
+                                !tx.category && (onlyProject ? revealLeftClasses : revealRightClasses),
+                              )}
+                            >
+                              <CategoryCell
+                                category={tx.category}
+                                projectId={tx.projectId}
+                                estimateBudgetId={tx.estimateBudgetId}
+                                description={tx.description}
+                                onSelect={(cat) => handleTransactionCategorySelect(tx, cat)}
+                                onLinkToProject={(projId, catName, estId) => handleTransactionLinkToProject(tx, projId, catName, estId)}
+                                existingCategories={existingCategories}
+                                compactIconOnly={Boolean(tx.projectId)}
+                                suppressToast
+                              />
+                            </div>
+                          );
+                          return (
+                            <div className="flex items-center">
+                              {onlyProject ? (
+                                <>
+                                  {categoryEl}
+                                  {projectEl}
+                                </>
+                              ) : (
+                                <>
+                                  {projectEl}
+                                  {categoryEl}
+                                </>
+                              )}
+                            </div>
+                          );
+                        })()}
                         <span className="text-[14.5px] whitespace-nowrap tabular-nums">
                           <span className={getExpenseAmountClasses({ paid: tx.paid, ignored: tx.ignored, colorClass: color })}>
                             {prefix}{formatCurrency(tx.amount, tx.currency)}
@@ -719,16 +1111,22 @@ export function Dashboard() {
           </section>
 
           {/* Active Accounts Sheet */}
-          <section aria-label="Active accounts" className="rounded-3xl bg-card p-6 sm:p-7 space-y-4">
+          <section aria-label="Active accounts" className="rounded-[32px] bg-card p-6 sm:p-7 space-y-4">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h2 className="text-xl font-semibold tracking-[-0.02em] text-foreground">Active Accounts</h2>
-                <p className="text-sm text-muted-foreground">
+                <p className="text-sm text-muted-foreground tabular-nums">
                   {visibleAccounts.length} {visibleAccounts.length === 1 ? 'account' : 'accounts'} included in forecast
                 </p>
               </div>
-              <Button size="sm" variant="outline" onClick={() => setAccountDialogOpen(true)}>
-                <Plus className="h-3.5 w-3.5" /> Add
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => setReconcileDialogOpen(true)}
+                disabled={accounts.length === 0}
+                className="bg-white/90 hover:bg-white"
+              >
+                <RefreshCw className="h-3.5 w-3.5" /> Reconcile
               </Button>
             </div>
 
@@ -736,32 +1134,50 @@ export function Dashboard() {
               <p className="text-sm text-muted-foreground py-2">No visible accounts yet.</p>
             ) : (
               <div className="divide-y divide-border/45">
-                {visibleAccounts.map(account => (
-                  <div key={account.id} className="py-2.5 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="text-[14.5px] font-medium text-foreground truncate">{account.name}</span>
-                      <span className="font-mono text-[11px] font-medium text-muted-foreground rounded-full bg-white/80 px-2 py-0.5 shrink-0">
-                        {account.currency}
-                      </span>
-                    </div>
-                    <div className="text-right tabular-nums shrink-0">
-                      <p className="text-[14.5px] font-semibold text-foreground">
-                        {formatCurrency(account.balance, account.currency)}
-                      </p>
-                      {account.currency !== baseCurrency && (
-                        <p className="text-xs text-muted-foreground">
-                          ≈ {formatCurrency(convertCurrency(account.balance, account.currency, baseCurrency), baseCurrency)}
+                {visibleAccounts.map(account => {
+                  const balanceInBase = convertCurrency(account.balance, account.currency, baseCurrency);
+                  const sharePct =
+                    totalPositiveAccountBalance > 0 && balanceInBase > 0
+                      ? Math.min(100, (balanceInBase / totalPositiveAccountBalance) * 100)
+                      : 0;
+
+                  return (
+                    <div key={account.id} className="py-3 flex items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-[14.5px] font-medium text-foreground truncate">{account.name}</span>
+                          <span className="font-mono text-xs font-medium text-foreground/75 rounded-full bg-white/90 px-2 py-0.5 shrink-0">
+                            {account.currency}
+                          </span>
+                        </div>
+                        {sharePct > 0 && (
+                          <div className="w-28 h-1 rounded-full bg-foreground/[0.07] overflow-hidden" aria-hidden="true">
+                            <div
+                              className="h-full rounded-full bg-[#0369A1]/70 transition-[width] duration-400 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                              style={{ width: `${Math.max(sharePct, 3)}%` }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                      <div className="text-right tabular-nums shrink-0">
+                        <p className="text-[14.5px] font-semibold text-foreground">
+                          {formatCurrency(account.balance, account.currency)}
                         </p>
-                      )}
+                        {account.currency !== baseCurrency && (
+                          <p className="text-xs text-muted-foreground">
+                            ≈ {formatCurrency(balanceInBase, baseCurrency)}
+                          </p>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>
 
-          {/* Active Projects Sheet (folds unpaid count & total cleanly into header) */}
-          <section aria-label="Active projects" className="rounded-3xl bg-card p-6 sm:p-7 space-y-4">
+          {/* Active Projects Sheet */}
+          <section aria-label="Active projects" className="rounded-[32px] bg-card p-6 sm:p-7 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-xl font-semibold tracking-[-0.02em] text-foreground">Active Projects</h2>
@@ -779,7 +1195,7 @@ export function Dashboard() {
               </div>
             ) : (
               <div className="divide-y divide-border/45">
-                {activeProjectsSummary.map(({ project, summary }) => {
+                {activeProjectsSummary.map(({ project, summary, budget }) => {
                   const { totalActiveCount, unpaidEntries, netUnpaidInBase } = summary;
                   const unpaidCount = unpaidEntries.length;
                   const isOpen = unpaidCount > 0 && openProjects.has(project.id);
@@ -798,6 +1214,8 @@ export function Dashboard() {
                     return (
                       <div
                         key={project.id}
+                        onMouseEnter={() => setSpotlightProject({ name: project.name, progressPct: budget.budgetProgressPct })}
+                        onMouseLeave={() => setSpotlightProject(null)}
                         className={cn(
                           'py-3 flex justify-between items-center gap-3',
                           project.ignored && 'opacity-50',
@@ -807,7 +1225,7 @@ export function Dashboard() {
                           {project.ignored && <EyeOff className="h-3.5 w-3.5 text-muted-foreground shrink-0" />}
                           <span className="truncate">{project.name}</span>
                         </span>
-                        <span className="text-xs font-medium text-emerald-700 tabular-nums shrink-0">
+                        <span className="text-xs font-semibold text-emerald-700 tabular-nums shrink-0">
                           All settled ({totalActiveCount})
                         </span>
                       </div>
@@ -815,11 +1233,16 @@ export function Dashboard() {
                   }
 
                   return (
-                    <div key={project.id} className={cn('py-1', project.ignored && 'opacity-50')}>
+                    <div
+                      key={project.id}
+                      onMouseEnter={() => setSpotlightProject({ name: project.name, progressPct: budget.budgetProgressPct })}
+                      onMouseLeave={() => setSpotlightProject(null)}
+                      className={cn('py-1', project.ignored && 'opacity-50')}
+                    >
                       <button
                         type="button"
                         aria-expanded={isOpen}
-                        className="w-full rounded-xl px-2.5 py-2.5 -mx-2.5 text-left hover:bg-white/85 transition-colors cursor-pointer space-y-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="w-full rounded-xl px-2.5 py-2.5 -mx-2.5 text-left hover:bg-white/90 transition-colors duration-150 cursor-pointer space-y-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         onClick={() => toggleProjectPreview(project.id)}
                       >
                         <div className="flex justify-between items-center gap-2">
@@ -831,12 +1254,12 @@ export function Dashboard() {
                             <span className="text-xs font-medium text-muted-foreground tabular-nums">
                               {unpaidCount}/{totalActiveCount} unpaid
                             </span>
-                            <span className={cn('text-[14px] font-semibold tabular-nums', netToneClass)}>
+                            <span className={cn('text-sm font-semibold tabular-nums', netToneClass)}>
                               {netPrefix}{formatCurrency(Math.abs(netUnpaidInBase), baseCurrency)}
                             </span>
                             <ChevronDown
                               className={cn(
-                                'h-4 w-4 text-muted-foreground transition-transform duration-150 shrink-0',
+                                'h-4 w-4 text-muted-foreground transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] shrink-0',
                                 isOpen && 'rotate-180 text-foreground',
                               )}
                             />
@@ -866,7 +1289,7 @@ export function Dashboard() {
                               <div
                                 key={item.id}
                                 className={cn(
-                                  'flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 hover:bg-white/80 transition-colors',
+                                  'flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 hover:bg-white/85 transition-colors duration-150',
                                   getExpenseRowStatusClasses({
                                     paid: item.paid,
                                     date: item.date,
@@ -901,7 +1324,7 @@ export function Dashboard() {
                                       />
                                     </div>
                                     {item.date && (
-                                      <span className="text-[11px] text-muted-foreground tabular-nums">
+                                      <span className="text-xs text-muted-foreground tabular-nums">
                                         Expected {formatDisplayDate(item.date)}
                                       </span>
                                     )}
@@ -924,55 +1347,20 @@ export function Dashboard() {
         </div>
       </div>
 
-      {/* Account Dialog */}
-      <Dialog open={accountDialogOpen} onOpenChange={(open) => {
-        setAccountDialogOpen(open);
-        if (!open) setAccountForm({ name: '', currency: baseCurrency, balance: '', excludeFromProjection: false });
-      }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Add Account</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="acc-name">Account Name</Label>
-              <Input id="acc-name" value={accountForm.name} onChange={e => setAccountForm(f => ({ ...f, name: e.target.value }))} placeholder="e.g. Main Checking" />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="acc-currency">Currency</Label>
-              <Select value={accountForm.currency} onValueChange={(v) => setAccountForm(f => ({ ...f, currency: v as Currency }))}>
-                <SelectTrigger id="acc-currency"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {SUPPORTED_CURRENCIES.map(c => <SelectItem key={c} value={c}>{c} — {CURRENCY_NAMES[c]}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="acc-balance">Current Balance</Label>
-              <MathInput id="acc-balance" value={accountForm.balance} onValueChange={val => setAccountForm(f => ({ ...f, balance: val }))} placeholder="0.00 or e.g. 100+50" />
-            </div>
-            <div className="flex items-start space-x-2.5 pt-1">
-              <Checkbox
-                id="acc-exclude"
-                checked={accountForm.excludeFromProjection}
-                onCheckedChange={(checked) => setAccountForm(f => ({ ...f, excludeFromProjection: checked === true }))}
-              />
-              <div className="grid gap-1 leading-none">
-                <Label htmlFor="acc-exclude" className="cursor-pointer">
-                  Exclude from cash flow &amp; projections
-                </Label>
-                <p className="text-xs text-muted-foreground">
-                  Hidden from Dashboard and cash flow projections (e.g. investments or emergency funds).
-                </p>
-              </div>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setAccountDialogOpen(false)}>Cancel</Button>
-            <Button onClick={handleAddAccount}>Add Account</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* Reconcile Balances Dialog */}
+      <ReconcileBalancesDialog
+        open={reconcileDialogOpen}
+        onOpenChange={setReconcileDialogOpen}
+      />
+
+      {/* Quick Calc Ephemeral Overlay */}
+      <QuickCalcOverlay
+        open={quickCalcOpen}
+        onOpenChange={setQuickCalcOpen}
+        baseCurrency={baseCurrency}
+        state={quickCalcState}
+        onStateChange={setQuickCalcState}
+      />
 
       {/* Transaction Dialog (Add & Edit) */}
       <TransactionFormDialog

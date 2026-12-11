@@ -22,8 +22,10 @@ import {
   buildIosShortcutPayloadTemplate,
   buildAndroidFolderMacroDroidTemplateJson,
   buildAndroidFolderEmailMacroDroidTemplateJson,
+  buildAndroidFolderScreenMacroDroidTemplateJson,
   buildMacroDroidTemplateJson,
   buildAndroidEmailMacroDroidTemplateJson,
+  buildAndroidTodoistScreenMacroDroidTemplateJson,
   type OsPairId,
 } from '@/lib/mobileSyncSetup';
 
@@ -83,6 +85,16 @@ export function OsPairSetupWizard({
       ? buildAndroidFolderEmailMacroDroidTemplateJson()
       : buildAndroidEmailMacroDroidTemplateJson(todoistToken, todoistInboxId);
     const filename = isFolder ? 'android-folder-emails.macro' : 'android-email-sync.macro';
+    triggerFileDownload(filename, content, 'application/json');
+    toast.success(`Downloaded ${filename}`);
+  };
+
+  const downloadAndroidScreen = () => {
+    const isFolder = androidMode === 'folder';
+    const content = isFolder
+      ? buildAndroidFolderScreenMacroDroidTemplateJson()
+      : buildAndroidTodoistScreenMacroDroidTemplateJson(todoistToken, todoistInboxId);
+    const filename = isFolder ? 'android-folder-screen.macro' : 'android-todoist-screen.macro';
     triggerFileDownload(filename, content, 'application/json');
     toast.success(`Downloaded ${filename}`);
   };
@@ -276,7 +288,7 @@ export function OsPairSetupWizard({
                 <CreditCard className="h-3.5 w-3.5 text-primary" />
                 1. Google Wallet &amp; Banking Notifications (MacroDroid)
               </div>
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap gap-1.5">
                 <Button type="button" size="sm" variant="secondary" className="h-7 text-xs gap-1" onClick={downloadAndroidPayments}>
                   <Download className="h-3 w-3" />
                   Payments .macro
@@ -284,6 +296,10 @@ export function OsPairSetupWizard({
                 <Button type="button" size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={downloadAndroidEmails}>
                   <Download className="h-3 w-3" />
                   Emails .macro
+                </Button>
+                <Button type="button" size="sm" variant="outline" className="h-7 text-xs gap-1" onClick={downloadAndroidScreen}>
+                  <Download className="h-3 w-3" />
+                  Read Screen .macro
                 </Button>
               </div>
             </div>
@@ -306,10 +322,10 @@ export function OsPairSetupWizard({
           <div className="rounded-lg border p-3 space-y-1.5">
             <div className="font-semibold flex items-center gap-1.5 text-foreground">
               <Share2 className="h-3.5 w-3.5 text-primary" />
-              2. 1-Tap Screenshots, Receipt Photos &amp; Emails (Android Share Sheet)
+              2. 1-Tap Screenshots, Receipt Photos, PDFs &amp; Emails (Android Share Sheet)
             </div>
             <p className="text-muted-foreground leading-relaxed">
-              Once published on HTTPS (GitHub Pages), scan the QR code in Chrome and tap <strong>Install / Add to Home Screen</strong>. <strong>Quick Capture</strong> registers as a native Android Share Target — tap <strong>Share → Budget Tracker</strong> on any receipt photo, bank screenshot, or email text to queue &amp; parse it immediately!
+              Once published on HTTPS (GitHub Pages), scan the QR code in Chrome and tap <strong>Install / Add to Home Screen</strong>. <strong>Quick Capture</strong> registers as a native Android Share Target — tap <strong>Share → Budget Tracker</strong> on any receipt photo, bank screenshot, PDF invoice, or <code>.eml</code> file to queue &amp; parse it immediately!
             </p>
           </div>
         </div>

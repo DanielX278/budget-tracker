@@ -6,6 +6,9 @@ import {
   ShieldOff, ArrowUpRight, Lock, CheckCircle2, RotateCcw, Calculator, Repeat, Unlink, Info
 } from 'lucide-react';
 import { useData } from '@/contexts/DataContext';
+import { useAtmosphere } from '@/contexts/AtmosphereContext';
+import { FluxKnot } from '@/components/flux/FluxKnot';
+import { buildProjectSculptureShape } from '@/components/flux/fluxShapes';
 import { formatCurrency, convertCurrency } from '@/lib/currency-service';
 import type { Project, ProjectItem, Currency, TransactionType, RecurrenceFrequency, RecurringTransaction, Transaction } from '@/lib/types';
 import { SUPPORTED_CURRENCIES, CURRENCY_NAMES } from '@/lib/types';
@@ -55,6 +58,8 @@ import {
   getProjectRecurringSummary,
   getRecurringGroupedProjectItemIds,
 } from '@/lib/project-recurring';
+
+type ProjectsLens = 'active' | 'wishlists' | 'archived';
 
 function formatYMD(d: Date): string {
   const y = d.getFullYear();
@@ -194,7 +199,12 @@ export function ProjectsManager() {
     categories, projectCategoriesEnabled,
     baseCurrency, ratesVersion,
   } = useData();
+  const { triggerImpulse } = useAtmosphere();
   const { settledIds, triggerIfSettling } = useRecentlySettled();
+
+  // Unified 3-lens switcher & hovered/focused project for FluxKnot morphing
+  const [activeLens, setActiveLens] = useState<ProjectsLens>('active');
+  const [focusedProjectId, setFocusedProjectId] = useState<string | null>(null);
 
   const existingCategories = useMemo(
     () => categories.map(c => c.name).filter(Boolean),
@@ -532,8 +542,9 @@ export function ProjectsManager() {
       budgetLockedAt: today,
     });
 
+    triggerImpulse(0.65);
     toast.success(`Plan locked at ${formatCurrency(baseline, baseCurrency)}`);
-  }, [getProjectStats, projectItems, addProjectItem, updateProject, baseCurrency]);
+  }, [getProjectStats, projectItems, addProjectItem, updateProject, baseCurrency, triggerImpulse]);
 
   // Project CRUD
   const openAddProject = useCallback(() => {
@@ -1054,9 +1065,10 @@ export function ProjectsManager() {
         paid: isNowPaid,
         paidDate: isNowPaid ? new Date().toISOString().split('T')[0] : undefined
       });
+      if (isNowPaid) triggerImpulse(0.65);
       toast.success(`Item marked as ${isNowPaid ? 'paid' : 'unpaid'}`);
     }
-  }, [projectItems, updateProjectItem]);
+  }, [projectItems, updateProjectItem, triggerImpulse]);
 
   const toggleItemIgnored = useCallback((id: string) => {
     const item = projectItems.find(i => i.id === id);
@@ -1077,7 +1089,11 @@ export function ProjectsManager() {
 
   const toggleProjectArchived = useCallback((project: Project) => {
     const isNowArchived = !project.archived;
-    updateProject({ ...project, archived: isNowArchived });
+    updateProject({
+      ...project,
+      archived: isNowArchived,
+      archivedAt: isNowArchived ? new Date().toISOString() : undefined,
+    });
     toast.success(isNowArchived ? 'Project archived' : 'Project unarchived');
   }, [updateProject]);
 
@@ -1170,7 +1186,73 @@ export function ProjectsManager() {
 
   const activeProjects = useMemo(() => projects.filter(p => !p.archived && !p.name.toLowerCase().includes('wishlist')), [projects]);
   const wishlistProjects = useMemo(() => projects.filter(p => !p.archived && p.name.toLowerCase().includes('wishlist')), [projects]);
-  const archivedProjects = useMemo(() => projects.filter(p => p.archived), [projects]);
+  const archivedProjects = useMemo(() => {
+    return projects
+      .filter(p => p.archived)
+      .sort((a, b) => {
+        const aTime = a.archivedAt ?? '';
+        const bTime = b.archivedAt ?? '';
+        if (aTime !== bTime) return bTime.localeCompare(aTime);
+        const aDate = a.endDate ?? a.startDate ?? '';
+        const bDate = b.endDate ?? b.startDate ?? '';
+        if (aDate !== bDate) return bDate.localeCompare(aDate);
+        return a.name.localeCompare(b.name);
+      });
+  }, [projects]);
+
+  const aggregateTotals = useMemo(() => {
+    const scopeProjects = activeLens === 'wishlists'
+      ? wishlistProjects
+      : activeLens === 'archived'
+        ? archivedProjects
+        : activeProjects;
+    let total = 0;
+    let paid = 0;
+    let unpaid = 0;
+    for (const proj of scopeProjects) {
+      if (proj.ignored) continue;
+      const s = getProjectStats(proj.id);
+      const hasEmergEst = projectItems.some(i => i.projectId === proj.id && i.isEstimate && i.isEmergency && !i.ignored);
+      const emergPct = proj.budgetBaseline == null && !hasEmergEst && proj.emergencyPercent && proj.emergencyPercent > 0
+        ? proj.emergencyPercent
+        : 0;
+      const emergAmt = emergPct > 0 ? Math.max(0, s.total) * (emergPct / 100) : 0;
+      total += s.total + emergAmt;
+      paid += s.paid;
+      unpaid += s.unpaid + emergAmt;
+    }
+    return { total, paid, unpaid };
+  }, [activeLens, activeProjects, wishlistProjects, archivedProjects, getProjectStats, projectItems]);
+
+  const focusedProject = useMemo(() => {
+    const currentList = activeLens === 'wishlists'
+      ? wishlistProjects
+      : activeLens === 'archived'
+        ? archivedProjects
+        : activeProjects;
+    if (focusedProjectId) {
+      const found = currentList.find(p => p.id === focusedProjectId);
+      if (found) return found;
+    }
+    return currentList[0] ?? activeProjects[0] ?? wishlistProjects[0] ?? null;
+  }, [activeLens, activeProjects, wishlistProjects, archivedProjects, focusedProjectId]);
+
+  const projectFluxShape = useMemo(() => {
+    if (!focusedProject) {
+      return buildProjectSculptureShape({
+        name: activeLens === 'wishlists' ? 'Wishlist' : 'Project',
+        isWishlist: activeLens === 'wishlists',
+        progressPct: 0,
+      });
+    }
+    const stats = getProjectStats(focusedProject.id);
+    const pct = stats.total > 0 ? Math.min(100, Math.max(0, (stats.paid / stats.total) * 100)) : 0;
+    return buildProjectSculptureShape({
+      name: focusedProject.name,
+      isWishlist: focusedProject.name.toLowerCase().includes('wishlist'),
+      progressPct: pct,
+    });
+  }, [focusedProject, activeLens, getProjectStats]);
 
   const renderProject = (project: Project) => {
     const stats = getProjectStats(project.id);
@@ -1232,24 +1314,29 @@ export function ProjectsManager() {
       <AccordionItem
         key={project.id}
         value={project.id}
+        onMouseEnter={() => setFocusedProjectId(project.id)}
+        onFocus={() => setFocusedProjectId(project.id)}
         className={cn(
-          'border-b-0 rounded-3xl mb-4 transition-colors overflow-hidden',
-          isWishlist
-            ? 'bg-violet-50/65'
-            : project.archived
-              ? 'bg-card/70'
-              : 'bg-card',
+          'border-b-0 rounded-[36px] mb-4 transition-colors overflow-hidden',
+          project.archived
+            ? 'bg-[#F4F3EF]/85'
+            : 'bg-[#F4F3EF]',
           project.ignored && 'opacity-55 grayscale-[0.6]',
         )}
       >
-        <AccordionPrimitive.Header className="group/proj flex items-center justify-between gap-2 px-5 sm:px-6 py-4">
+        <AccordionPrimitive.Header
+          className={cn(
+            'group/proj flex items-center justify-between gap-2 px-6 sm:px-7 py-5 transition-colors',
+            isWishlist && 'bg-[#F3EEFF]',
+          )}
+        >
           <AccordionPrimitive.Trigger className="flex flex-1 items-center justify-between gap-3 text-left font-medium transition-all hover:no-underline [&[data-state=open]>svg]:rotate-180 cursor-pointer min-w-0">
             <div className="flex items-center gap-2.5 flex-wrap min-w-0">
-              <span className={cn('text-base sm:text-lg font-semibold tracking-tight truncate', (project.archived || project.ignored) && 'text-muted-foreground')}>
+              <span className={cn('text-base sm:text-[18px] font-semibold tracking-[-0.015em] truncate', (project.archived || project.ignored) && 'text-muted-foreground')}>
                 {project.name}
               </span>
               <span
-                className="inline-flex items-center rounded-full bg-white/85 px-2.5 py-0.5 text-xs font-semibold text-foreground tabular-nums"
+                className="inline-flex items-center rounded-full bg-white px-3 py-0.5 text-xs font-semibold text-foreground tabular-nums"
                 title={
                   hasEmergency
                     ? `${formatCurrency(stats.total, baseCurrency)} + ${formatCurrency(emergencyAmount, baseCurrency)} (${emergencyPct}% emergency)`
@@ -1263,12 +1350,12 @@ export function ProjectsManager() {
               {isLocked && baselineInBase != null && (
                 <span
                   className={cn(
-                    'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium tabular-nums',
+                    'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums',
                     !hasMeaningfulDelta
-                      ? 'bg-white/75 text-foreground/75'
+                      ? 'bg-white/85 text-foreground/80'
                       : baselineDelta > 0
-                        ? 'bg-rose-100/90 text-rose-800'
-                        : 'bg-emerald-100/90 text-emerald-800',
+                        ? 'bg-[#FFEBEF] text-[#881337]'
+                        : 'bg-[#E7F8F0] text-[#064E3B]',
                   )}
                   title={`Locked plan: ${formatCurrency(baselineInBase, baseCurrency)}${project.budgetLockedAt ? ` on ${formatDisplayDate(project.budgetLockedAt)}` : ''}`}
                 >
@@ -1276,13 +1363,13 @@ export function ProjectsManager() {
                   <span>
                     {!hasMeaningfulDelta
                       ? 'On plan'
-                      : `${baselineDelta > 0 ? '+' : '-'}${formatCurrency(Math.abs(baselineDelta), baseCurrency)}`}
+                      : `${baselineDelta > 0 ? '+' : '−'}${formatCurrency(Math.abs(baselineDelta), baseCurrency)}`}
                   </span>
                 </span>
               )}
               {project.ignored && (
                 <span
-                  className="inline-flex items-center gap-1 rounded-full bg-white/70 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground"
+                  className="inline-flex items-center gap-1 rounded-full bg-white/80 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground"
                   title="Hidden from future projections — preview only"
                 >
                   <EyeOff className="h-3 w-3 shrink-0" />
@@ -1301,30 +1388,30 @@ export function ProjectsManager() {
                 return (
                   <span
                     className={cn(
-                      'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium',
+                      'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold',
                       isActiveNow
-                        ? 'bg-teal-100/90 text-teal-800'
-                        : 'bg-white/70 text-foreground/70',
+                        ? 'bg-[#E6FAF6] text-[#0F766E]'
+                        : 'bg-white/80 text-foreground/75',
                     )}
                     title={isActiveNow ? 'Currently active — unverified transactions during these dates will suggest this project' : 'Project date range'}
                   >
                     <Calendar className="h-3 w-3 shrink-0" />
                     <span>{dateLabel}</span>
                     {isActiveNow && (
-                      <span className="inline-block h-1.5 w-1.5 rounded-full bg-teal-600" />
+                      <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#0F766E]" />
                     )}
                   </span>
                 );
               })()}
               {project.archived && (
-                <span className="inline-flex items-center rounded-full bg-white/70 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                <span className="inline-flex items-center rounded-full bg-white/80 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
                   Archived
                 </span>
               )}
             </div>
             <ChevronDown className="pointer-events-none size-4 shrink-0 text-muted-foreground transition-transform duration-200" />
           </AccordionPrimitive.Trigger>
-          <div className="flex items-center gap-0.5 shrink-0 sm:opacity-60 sm:group-hover/proj:opacity-100 sm:focus-within:opacity-100 transition-opacity">
+          <div className="flex items-center gap-0.5 shrink-0 sm:opacity-65 sm:group-hover/proj:opacity-100 sm:focus-within:opacity-100 transition-opacity">
             <Button
               variant="ghost"
               size="icon-xs"
@@ -1356,14 +1443,14 @@ export function ProjectsManager() {
           </div>
         </AccordionPrimitive.Header>
 
-        <AccordionContent className="px-5 sm:px-6 pb-5 pt-0">
-          <div className="space-y-4 pt-1">
+        <AccordionContent className="px-6 sm:px-7 pb-6 pt-3">
+          <div className="space-y-4">
             {/* Editorial Summary Strip + Proportional Paid vs Remaining Bar (zero nested cards) */}
             <div className="space-y-2.5 pb-1">
               <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
                 <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1.5">
                   <div>
-                    <span className="text-[11px] font-medium uppercase tracking-wider text-foreground/60 block">
+                    <span className="text-xs font-medium text-foreground/75 block">
                       Total{hasEmergency ? ` (+${emergencyPct}% buffer)` : ''}
                     </span>
                     <span className="text-base font-bold tabular-nums text-foreground">
@@ -1375,7 +1462,7 @@ export function ProjectsManager() {
                       )}
                       {isLocked && baselineInBase != null && (
                         <span
-                          className="ml-2 text-xs font-normal text-foreground/65"
+                          className="ml-2 text-xs font-normal text-foreground/75"
                           title={`Locked plan: ${formatCurrency(baselineInBase, baseCurrency)}${project.budgetLockedAt ? ` on ${formatDisplayDate(project.budgetLockedAt)}` : ''}`}
                         >
                           Plan {formatCurrency(baselineInBase, baseCurrency)}
@@ -1395,7 +1482,7 @@ export function ProjectsManager() {
                   </div>
 
                   <div>
-                    <span className="text-[11px] font-medium uppercase tracking-wider text-emerald-800/80 block">
+                    <span className="text-xs font-medium text-emerald-800 block">
                       Paid
                     </span>
                     <span className="text-base font-semibold tabular-nums text-emerald-800">
@@ -1404,8 +1491,8 @@ export function ProjectsManager() {
                   </div>
 
                   <div>
-                    <span className="text-[11px] font-medium uppercase tracking-wider text-amber-800/80 block">
-                      Unpaid
+                    <span className="text-xs font-medium text-amber-800 block">
+                      Remaining
                     </span>
                     <span className="text-base font-semibold tabular-nums text-amber-800">
                       {formatCurrency(stats.unpaid, baseCurrency)}
@@ -1414,16 +1501,16 @@ export function ProjectsManager() {
                 </div>
 
                 {currentEffectiveTotal > 0 && (
-                  <span className="text-xs font-medium tabular-nums text-foreground/65">
+                  <span className="text-xs font-semibold tabular-nums text-foreground/75">
                     {paidPct.toFixed(0)}% settled
                   </span>
                 )}
               </div>
 
               {currentEffectiveTotal > 0 && (
-                <div className="h-1.5 w-full rounded-full bg-black/[0.06] overflow-hidden">
+                <div className="h-2 w-full rounded-full bg-black/[0.06] overflow-hidden">
                   <div
-                    className="h-full rounded-full bg-emerald-600 transition-all duration-500 ease-out"
+                    className="h-full rounded-full bg-emerald-700 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
                     style={{ width: `${paidPct}%` }}
                   />
                 </div>
@@ -1612,7 +1699,7 @@ export function ProjectsManager() {
                                 </span>
                               </div>
 
-                              <div className="flex items-center gap-1.5 text-[11px] text-foreground/65 mt-0.5 flex-wrap">
+                              <div className="flex items-center gap-1.5 text-[11px] text-foreground/75 mt-0.5 flex-wrap">
                                 {isEmergencyEst ? (
                                   calc.subItemsCount === 0 && calc.absorbedOverdrafts.length === 0 ? (
                                     <span>Buffer ready · catches expenses &amp; overbudgets</span>
@@ -1701,7 +1788,7 @@ export function ProjectsManager() {
                                           ? `${calc.breakdownFormula}`
                                           : formatCurrency(calc.subItemsSum, item.currency)}
                                     </span>
-                                    <span className="text-xs text-foreground/55 line-through">
+                                    <span className="text-xs text-foreground/75 line-through">
                                       (est. {formatCurrency(item.amount, item.currency)})
                                     </span>
                                   </>
@@ -1725,7 +1812,7 @@ export function ProjectsManager() {
                                           ? `${calc.breakdownFormula}`
                                           : formatCurrency(0, item.currency)}
                                     </span>
-                                    <span className="text-xs text-foreground/60">
+                                    <span className="text-xs text-foreground/75">
                                       / {formatCurrency(item.amount, item.currency)}
                                     </span>
                                   </>
@@ -1778,7 +1865,7 @@ export function ProjectsManager() {
                                       : 'Closed'}
                                   </span>
                                 ) : (
-                                  <span className="text-foreground/65">
+                                  <span className="text-foreground/75">
                                     {formatCurrency(calc.remainingAmount, item.currency)} {isEmergencyEst ? 'buffer left' : 'remaining'}
                                   </span>
                                 )}
@@ -2164,17 +2251,45 @@ export function ProjectsManager() {
   };
 
   return (
-    <div className="space-y-10">
-      {/* Page Header + Active Projects */}
-      <section className="space-y-5">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="space-y-1">
-            <h1 className="text-3xl font-bold tracking-tight text-foreground">Projects</h1>
-            <p className="text-sm text-muted-foreground">
-              Planned budgets, multi-item estimates, and wishlists
-            </p>
+    <div className="space-y-7">
+      {/* Asymmetric Open Porcelain Top Stage */}
+      <header className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+        <div className="lg:col-span-7 xl:col-span-8 space-y-4">
+          <div className="space-y-2">
+            <h1 className="text-3xl sm:text-[40px] font-bold tracking-[-0.032em] leading-[1.08] text-foreground">
+              Projects
+            </h1>
+            <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2 pt-1 tabular-nums">
+              <div>
+                <span className="text-xs font-medium text-muted-foreground block">
+                  {activeLens === 'wishlists' ? 'Wishlists' : activeLens === 'archived' ? 'Archived' : 'Active'}
+                </span>
+                <span className="text-xl sm:text-2xl font-bold tracking-[-0.02em] text-foreground">
+                  {formatCurrency(aggregateTotals.total, baseCurrency)}
+                </span>
+              </div>
+              <div>
+                <span className="text-xs font-medium text-emerald-800 block">Paid</span>
+                <span className="text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-emerald-800">
+                  {formatCurrency(aggregateTotals.paid, baseCurrency)}
+                </span>
+              </div>
+              <div>
+                <span className="text-xs font-medium text-amber-800 block">Remaining</span>
+                <span className="text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-amber-800">
+                  {formatCurrency(aggregateTotals.unpaid, baseCurrency)}
+                </span>
+              </div>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Button size="sm" onClick={openAddProject}>
+              <Plus className="h-4 w-4" /> New Project
+            </Button>
+            <Button variant="secondary" size="sm" onClick={openAddWishlist}>
+              <Gift className="h-4 w-4" /> New Wishlist
+            </Button>
             <Button
               variant="secondary"
               size="sm"
@@ -2185,82 +2300,162 @@ export function ProjectsManager() {
               <span>Quick Calc</span>
               {quickCalcHasContent && (
                 <span
-                  className="ml-0.5 h-1.5 w-1.5 rounded-full bg-sky-600"
+                  className="ml-0.5 h-1.5 w-1.5 rounded-full bg-sky-700"
                   aria-label="Active scratchpad in memory"
                 />
               )}
             </Button>
-            <Button size="sm" onClick={openAddProject}>
-              <Plus className="h-4 w-4" /> Add Project
-            </Button>
           </div>
         </div>
 
-        {activeProjects.length === 0 ? (
-          <div className="rounded-3xl bg-card px-6 py-12 text-center flex flex-col items-center gap-3">
-            <EmptyProjectsArt className="h-24 w-auto" />
-            <div className="space-y-1">
-              <p className="text-sm font-semibold text-foreground">No active projects yet</p>
+        <div className="lg:col-span-5 xl:col-span-4 flex items-center justify-center lg:justify-end">
+          <FluxKnot
+            shape={projectFluxShape}
+            palette={focusedProject?.name.toLowerCase().includes('wishlist') || activeLens === 'wishlists' ? 'portfolio' : undefined}
+            energy="calm"
+            interactive
+            className="h-[144px] sm:h-[168px] lg:h-[184px] w-full max-w-[360px]"
+            ariaLabel={
+              focusedProject
+                ? `Sculpture for ${focusedProject.name}`
+                : 'Projects kinetic sculpture'
+            }
+          />
+        </div>
+      </header>
+
+      {/* Unified 3-Lens Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="overflow-x-auto max-w-full pb-1 -mb-1">
+          <SegmentedControl
+            ariaLabel="Projects lens"
+            value={activeLens}
+            onValueChange={(next) => {
+              setActiveLens(next);
+              setFocusedProjectId(null);
+            }}
+            options={[
+              {
+                value: 'active',
+                label: (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>Active Projects</span>
+                    <span className="rounded-full bg-black/[0.06] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-foreground/80">
+                      {activeProjects.length}
+                    </span>
+                  </span>
+                ),
+              },
+              {
+                value: 'wishlists',
+                label: (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>Wishlists</span>
+                    <span className="rounded-full bg-[#F3EEFF] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-violet-800">
+                      {wishlistProjects.length}
+                    </span>
+                  </span>
+                ),
+              },
+              {
+                value: 'archived',
+                label: (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>Archived</span>
+                    <span className="rounded-full bg-black/[0.06] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-foreground/80">
+                      {archivedProjects.length}
+                    </span>
+                  </span>
+                ),
+              },
+            ]}
+          />
+        </div>
+
+        {activeLens === 'wishlists' && (
+          <Button variant="secondary" size="sm" onClick={handleSyncTodoist} disabled={isSyncingTodoist}>
+            {isSyncingTodoist ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+            Sync Todoist
+          </Button>
+        )}
+      </div>
+
+      {/* Active Lens Content */}
+      {activeLens === 'active' && (
+        <section key="lens-active" aria-label="Active projects" className="animate-lens-enter space-y-4">
+          {activeProjects.length === 0 ? (
+            <div className="rounded-[36px] bg-[#F4F3EF] px-6 py-12 text-center flex flex-col items-center gap-3">
+              <EmptyProjectsArt className="h-24 w-auto" />
+              <div className="space-y-1">
+                <h2 className="text-base font-semibold text-foreground">No active projects yet</h2>
+                <p className="text-xs text-muted-foreground max-w-sm">
+                  Create a project to group planned expenses, set estimate budgets, and track what is paid vs. remaining.
+                </p>
+              </div>
+              <Button size="sm" className="mt-1" onClick={openAddProject}>
+                <Plus className="h-4 w-4" /> New Project
+              </Button>
+            </div>
+          ) : (
+            <>
+              <h2 className="sr-only">Active Projects</h2>
+              <Accordion type="multiple" className="w-full">
+                {activeProjects.map(renderProject)}
+              </Accordion>
+            </>
+          )}
+        </section>
+      )}
+
+      {activeLens === 'wishlists' && (
+        <section key="lens-wishlists" aria-label="Wishlists" className="animate-lens-enter space-y-4">
+          {wishlistProjects.length === 0 ? (
+            <div className="rounded-[36px] bg-[#F3EEFF] px-6 py-12 text-center flex flex-col items-center gap-3">
+              <EmptyProjectsArt className="h-24 w-auto" />
+              <div className="space-y-1">
+                <h2 className="text-base font-semibold text-foreground">No wishlists yet</h2>
+                <p className="text-xs text-foreground/75 max-w-sm">
+                  Capture aspirational purchases separately from active budgets, or sync a wishlist from Todoist.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2 mt-1">
+                <Button size="sm" onClick={openAddWishlist}>
+                  <Plus className="h-4 w-4" /> New Wishlist
+                </Button>
+                <Button variant="secondary" size="sm" className="bg-white hover:bg-white/90" onClick={handleSyncTodoist} disabled={isSyncingTodoist}>
+                  {isSyncingTodoist ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                  Sync Todoist
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <h2 className="sr-only">Wishlists</h2>
+              <Accordion type="multiple" className="w-full">
+                {wishlistProjects.map(renderProject)}
+              </Accordion>
+            </>
+          )}
+        </section>
+      )}
+
+      {activeLens === 'archived' && (
+        <section key="lens-archived" aria-label="Archived projects" className="animate-lens-enter space-y-4">
+          {archivedProjects.length === 0 ? (
+            <div className="rounded-[36px] bg-[#F4F3EF] px-6 py-12 text-center flex flex-col items-center gap-2">
+              <h2 className="text-base font-semibold text-foreground">No archived projects</h2>
               <p className="text-xs text-muted-foreground max-w-sm">
-                Create a project to group planned expenses, set estimate budgets, and track what is paid vs. remaining.
+                Once a project has zero remaining unpaid items, you can archive it to keep your active workspace focused.
               </p>
             </div>
-            <Button size="sm" className="mt-1" onClick={openAddProject}>
-              <Plus className="h-4 w-4" /> Add Project
-            </Button>
-          </div>
-        ) : (
-          <Accordion type="multiple" className="w-full">
-            {activeProjects.map(renderProject)}
-          </Accordion>
-        )}
-      </section>
-
-      {/* Wishlists */}
-      <section className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <h2 className="text-xl font-semibold tracking-tight text-foreground">Wishlists</h2>
-            {wishlistProjects.length > 0 && (
-              <span className="inline-flex items-center rounded-full bg-violet-100/80 text-violet-800 px-2.5 py-0.5 text-xs font-medium tabular-nums">
-                {wishlistProjects.length}
-              </span>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-            <Button variant="secondary" size="sm" onClick={handleSyncTodoist} disabled={isSyncingTodoist}>
-              {isSyncingTodoist ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-              Sync Todoist
-            </Button>
-            <Button size="sm" variant="secondary" onClick={openAddWishlist}>
-              <Plus className="h-4 w-4" /> Add Wishlist
-            </Button>
-          </div>
-        </div>
-
-        {wishlistProjects.length === 0 ? (
-          <div className="rounded-3xl bg-violet-50/55 px-6 py-10 text-center text-sm text-foreground/70">
-            No wishlists yet. Add one or sync from Todoist.
-          </div>
-        ) : (
-          <Accordion type="multiple" className="w-full">
-            {wishlistProjects.map(renderProject)}
-          </Accordion>
-        )}
-      </section>
-
-      {/* Archived Projects */}
-      {archivedProjects.length > 0 && (
-        <section className="space-y-4 opacity-80 hover:opacity-100 transition-opacity duration-200">
-          <div className="flex items-center gap-2.5">
-            <h2 className="text-xl font-semibold tracking-tight text-muted-foreground">Archived Projects</h2>
-            <span className="inline-flex items-center rounded-full bg-card px-2.5 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
-              {archivedProjects.length}
-            </span>
-          </div>
-          <Accordion type="multiple" className="w-full">
-            {archivedProjects.map(renderProject)}
-          </Accordion>
+          ) : (
+            <>
+              <h2 className="sr-only">Archived Projects</h2>
+              <Accordion type="multiple" className="w-full">
+                {archivedProjects.map(renderProject)}
+              </Accordion>
+            </>
+          )}
         </section>
       )}
 

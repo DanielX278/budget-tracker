@@ -124,6 +124,7 @@ function rowToProject(row: ReturnType<typeof getAllProjects>[0]): Project {
     id: row.id,
     name: row.name,
     archived: !!row.archived,
+    archivedAt: row.archivedAt ?? undefined,
     ignored: !!row.ignored,
     startDate: row.startDate ?? undefined,
     endDate: row.endDate ?? undefined,
@@ -149,6 +150,7 @@ function rowToProjectItem(row: ReturnType<typeof getAllProjectItems>[0]): Projec
     parentEstimateId: row.parentEstimateId ?? undefined,
     amountFormula: row.amountFormula ?? undefined,
     category: row.category ?? undefined,
+    accountId: row.accountId ?? undefined,
     originalDescription: row.originalDescription ?? undefined,
   };
 }
@@ -173,6 +175,7 @@ function projectItemToRow(item: ProjectItem) {
     parentEstimateId: item.parentEstimateId ?? null,
     amountFormula: item.amountFormula ?? null,
     category: item.category ?? null,
+    accountId: item.accountId ?? null,
     originalDescription: item.originalDescription ?? null,
   };
 }
@@ -787,11 +790,14 @@ export function DataProvider({ children }: { children: ReactNode }) {
   // --- Projects ---
   const addProject = useCallback((project: Omit<Project, 'id'>) => {
     const id = generateId();
-    const nextProj: Project = { ...project, id, archived: project.archived || false, ignored: project.ignored || false };
+    const archived = project.archived || false;
+    const archivedAt = archived ? (project.archivedAt ?? new Date().toISOString()) : undefined;
+    const nextProj: Project = { ...project, id, archived, archivedAt, ignored: project.ignored || false };
     insertProject({
       id,
       name: project.name,
-      archived: project.archived ? 1 : 0,
+      archived: archived ? 1 : 0,
+      archivedAt: archivedAt ?? null,
       ignored: project.ignored ? 1 : 0,
       startDate: project.startDate ?? null,
       endDate: project.endDate ?? null,
@@ -807,8 +813,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }, [persistAndBroadcast]);
 
   const updateProject = useCallback((project: Project) => {
+    const existing = projectsRef.current.find(p => p.id === project.id);
+    const archivedAt = project.archived
+      ? (project.archivedAt ?? existing?.archivedAt ?? new Date().toISOString())
+      : undefined;
     const normalized: Project = {
       ...project,
+      archivedAt,
       emergencyPercent: project.emergencyPercent != null && project.emergencyPercent > 0 ? project.emergencyPercent : undefined,
       budgetBaseline: project.budgetBaseline != null ? project.budgetBaseline : undefined,
       budgetBaselineCurrency: project.budgetBaseline != null ? project.budgetBaselineCurrency : undefined,
@@ -818,6 +829,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       id: normalized.id,
       name: normalized.name,
       archived: normalized.archived ? 1 : 0,
+      archivedAt: normalized.archivedAt ?? null,
       ignored: normalized.ignored ? 1 : 0,
       startDate: normalized.startDate ?? null,
       endDate: normalized.endDate ?? null,

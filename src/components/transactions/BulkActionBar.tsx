@@ -90,13 +90,13 @@ export function BulkActionBar({
 
   return (
     <>
-      <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 animate-in fade-in slide-in-from-bottom-5 duration-200 max-w-[calc(100vw-2rem)]">
-        <div className="flex flex-wrap items-center justify-center gap-1.5 px-3 py-2 bg-white/95 backdrop-blur-md border border-border/70 shadow-[0_16px_40px_-12px_rgba(22,24,29,0.2)] rounded-full">
-          <Badge className="font-semibold text-xs px-3 py-1 shrink-0 select-none tabular-nums">
+      <div className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 animate-in fade-in slide-in-from-bottom-5 duration-200 max-w-[calc(100vw-2rem)]">
+        <div className="flex flex-wrap items-center justify-center gap-1.5 px-3 py-2 bg-white/95 backdrop-blur-md ring-1 ring-black/[0.07] shadow-[0_14px_38px_-12px_rgba(22,24,29,0.16)] rounded-full">
+          <Badge className="bg-[#16181D] text-white font-semibold text-xs px-3 py-1 shrink-0 select-none tabular-nums rounded-full border-0">
             {selectedCount} selected
           </Badge>
 
-          <div className="h-4 w-px bg-border shrink-0" />
+          <div className="h-4 w-px bg-[#E4E2DC] shrink-0" />
 
           {/* Bulk Category Popover */}
           <Popover
@@ -107,13 +107,13 @@ export function BulkActionBar({
             }}
           >
             <PopoverTrigger asChild>
-              <Button variant="outline" size="sm" className="h-8 text-xs font-normal gap-1.5 shrink-0">
-                <Tag className="h-3.5 w-3.5 opacity-70" />
+              <Button variant="secondary" size="sm" className="h-8 text-xs font-medium gap-1.5 shrink-0">
+                <Tag className="h-3.5 w-3.5 opacity-75" />
                 <span>Category</span>
-                <ChevronDown className="h-3 w-3 opacity-50" />
+                <ChevronDown className="h-3 w-3 opacity-60" />
               </Button>
             </PopoverTrigger>
-            <PopoverContent className="w-60 p-2" align="center" side="top">
+            <PopoverContent className="w-60 p-2 rounded-2xl" align="center" side="top">
               <div className="space-y-2">
                 <div className="px-1 py-0.5 text-xs font-medium text-muted-foreground">
                   Apply category to {selectedCount} items
@@ -184,13 +184,13 @@ export function BulkActionBar({
           {/* Bulk Project Popover */}
           <Popover open={projectOpen} onOpenChange={setProjectOpen}>
             <PopoverTrigger asChild>
-              <Button variant="outline" size="sm" className="h-8 text-xs font-normal gap-1.5 shrink-0">
-                <FolderOpen className="h-3.5 w-3.5 opacity-70" />
+              <Button variant="secondary" size="sm" className="h-8 text-xs font-medium gap-1.5 shrink-0">
+                <FolderOpen className="h-3.5 w-3.5 opacity-75" />
                 <span>Project</span>
-                <ChevronDown className="h-3 w-3 opacity-50" />
+                <ChevronDown className="h-3 w-3 opacity-60" />
               </Button>
             </PopoverTrigger>
-            <PopoverContent className="w-72 p-2" align="center" side="top">
+            <PopoverContent className="w-72 p-2 rounded-2xl" align="center" side="top">
               <ProjectPickerList
                 projects={projects}
                 projectItems={projectItems}
@@ -239,13 +239,13 @@ export function BulkActionBar({
               }}
             >
               <PopoverTrigger asChild>
-                <Button variant="outline" size="sm" className="h-8 text-xs font-normal gap-1.5 shrink-0">
-                  <Landmark className="h-3.5 w-3.5 opacity-70" />
+                <Button variant="secondary" size="sm" className="h-8 text-xs font-medium gap-1.5 shrink-0">
+                  <Landmark className="h-3.5 w-3.5 opacity-75" />
                   <span>Account</span>
-                  <ChevronDown className="h-3 w-3 opacity-50" />
+                  <ChevronDown className="h-3 w-3 opacity-60" />
                 </Button>
               </PopoverTrigger>
-              <PopoverContent className="w-60 p-2" align="center" side="top">
+              <PopoverContent className="w-60 p-2 rounded-2xl" align="center" side="top">
                 <div className="space-y-2">
                   <div className="px-1 py-0.5 text-xs font-medium text-muted-foreground">
                     Assign account ({selectedCount} items)
@@ -304,13 +304,13 @@ export function BulkActionBar({
             </Popover>
           )}
 
-          <div className="h-4 w-px bg-border shrink-0" />
+          <div className="h-4 w-px bg-[#E4E2DC] shrink-0" />
 
           {/* Mark Paid / Unpaid Quick Actions */}
           <Button
             variant="ghost"
             size="sm"
-            className="h-8 text-xs font-normal gap-1.5 shrink-0 text-muted-foreground hover:text-foreground"
+            className="h-8 text-xs font-medium gap-1.5 shrink-0 text-foreground/80 hover:text-foreground"
             onClick={() => onApplyPaid(true)}
             title="Mark selected as paid"
           >
@@ -321,7 +321,7 @@ export function BulkActionBar({
           <Button
             variant="ghost"
             size="sm"
-            className="h-8 text-xs font-normal gap-1.5 shrink-0 text-muted-foreground hover:text-foreground"
+            className="h-8 text-xs font-medium gap-1.5 shrink-0 text-foreground/80 hover:text-foreground"
             onClick={() => onApplyPaid(false)}
             title="Mark selected as unpaid"
           >
@@ -329,13 +329,13 @@ export function BulkActionBar({
             <span>Mark Unpaid</span>
           </Button>
 
-          <div className="h-4 w-px bg-border shrink-0" />
+          <div className="h-4 w-px bg-[#E4E2DC] shrink-0" />
 
           {/* Delete Action */}
           <Button
             variant="ghost"
             size="sm"
-            className="h-8 text-xs font-normal text-destructive hover:bg-destructive/10 hover:text-destructive gap-1.5 shrink-0"
+            className="h-8 text-xs font-medium text-rose-700 hover:bg-[#FFEBEF] hover:text-rose-800 gap-1.5 shrink-0"
             onClick={() => setConfirmDeleteOpen(true)}
             title="Delete selected transactions"
           >

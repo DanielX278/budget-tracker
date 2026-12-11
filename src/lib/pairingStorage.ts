@@ -297,7 +297,13 @@ export function syncCompanionInstallMetadata(config: PairingConfig): void {
           title: 'share_title',
           text: 'share_text',
           url: 'share_url',
-          files: [{ name: 'receipt_images', accept: ['image/*'] }],
+          files: [
+            { name: 'receipt_images', accept: ['image/*'] },
+            {
+              name: 'receipt_documents',
+              accept: ['application/pdf', '.pdf', 'message/rfc822', '.eml', 'text/plain', '.txt'],
+            },
+          ],
         },
       },
     };

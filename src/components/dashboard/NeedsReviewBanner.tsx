@@ -79,37 +79,41 @@ export function NeedsReviewBanner({
   return (
     <section
       aria-label="Transactions needing review"
-      className="rounded-3xl bg-amber-50/90 p-6 sm:p-7 space-y-4"
+      className="rounded-[32px] bg-[#FEF5E4] p-6 sm:p-7 space-y-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <h2 className="text-xl font-semibold tracking-[-0.02em] text-foreground">
-            Needs Review
-          </h2>
-          <span className="inline-flex items-center justify-center rounded-full bg-amber-700 px-2.5 py-0.5 text-xs font-semibold text-white tabular-nums">
-            {transactions.length}
-          </span>
+        <div className="space-y-0.5">
+          <div className="flex items-center gap-2.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-[#B45309] shrink-0" aria-hidden="true" />
+            <h2 className="text-xl font-semibold tracking-[-0.02em] text-foreground">
+              Needs Review
+            </h2>
+            <span className="inline-flex items-center justify-center rounded-full bg-[#B45309] px-2.5 py-0.5 text-xs font-semibold text-white tabular-nums">
+              {transactions.length}
+            </span>
+          </div>
+          <p className="text-[13.5px] text-foreground/75 pl-5">
+            Confirm captures or resolve smart matches to keep your runway current.
+          </p>
         </div>
 
         <div className="flex items-center gap-2">
-          {transactions.length > 1 && (
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={onConfirmAll}
-              className="h-8 gap-1.5 bg-white/90 hover:bg-white text-foreground text-xs"
-            >
-              <CheckCheck className="h-3.5 w-3.5 text-emerald-700" />
-              Confirm All
-            </Button>
-          )}
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={onConfirmAll}
+            className="h-9 rounded-full gap-1.5 bg-white/95 hover:bg-white text-foreground px-4 text-xs font-semibold"
+          >
+            <CheckCheck className="h-3.5 w-3.5 text-emerald-700" />
+            Confirm All
+          </Button>
           <Popover>
             <PopoverTrigger asChild>
               <Button
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                className="text-foreground/70 hover:text-foreground hover:bg-white/70"
+                className="rounded-full text-foreground/75 hover:text-foreground hover:bg-white/75"
                 title="What appears here?"
                 aria-label="About unverified transactions"
               >
@@ -149,33 +153,33 @@ export function NeedsReviewBanner({
           const eff = getEffectiveCashflowType(tx, accountById);
           const amountColor =
             eff === 'revenue'
-              ? 'text-emerald-700'
+              ? 'text-emerald-800'
               : eff === 'investment'
                 ? 'text-amber-800'
                 : eff === null
-                  ? 'text-muted-foreground'
+                  ? 'text-foreground/70'
                   : 'text-foreground';
           const prefix = eff === 'revenue' ? '+' : eff === null ? '' : '−';
 
           return (
             <div
               key={tx.id}
-              className="group rounded-2xl bg-white/88 hover:bg-white px-4 py-3 transition-colors flex flex-col gap-2"
+              className="group rounded-2xl bg-white/92 hover:bg-white px-4 py-3.5 transition-colors duration-150 flex flex-col gap-2.5"
             >
               <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
                 <div className="flex items-start gap-2.5 min-w-0 flex-1">
                   <span className="mt-1 shrink-0">
                     {!tx.paid ? (
                       <span title="Planned transaction overdue (7+ days unpaid)">
-                        <CalendarClock className="h-4 w-4 text-amber-700" />
+                        <CalendarClock className="h-4 w-4 text-amber-800" />
                       </span>
                     ) : tx.source === 'email' ? (
                       <span title="Scraped from email receipt — needs confirmation">
-                        <Mail className="h-4 w-4 text-amber-700" />
+                        <Mail className="h-4 w-4 text-amber-800" />
                       </span>
                     ) : (
                       <span title="Imported from Todoist/mobile — needs verification">
-                        <Smartphone className="h-4 w-4 text-amber-700" />
+                        <Smartphone className="h-4 w-4 text-amber-800" />
                       </span>
                     )}
                   </span>
@@ -184,15 +188,15 @@ export function NeedsReviewBanner({
                     <div className="flex items-center gap-1.5 min-w-0">
                       {tx.recurringId && (
                         <span title={`Matched recurring: ${recurringById.get(tx.recurringId)?.description ?? 'Recurring'}`}>
-                          <Repeat className="h-3.5 w-3.5 text-foreground/70 shrink-0" />
+                          <Repeat className="h-3.5 w-3.5 text-foreground/75 shrink-0" />
                         </span>
                       )}
                       <span className="text-[15px] font-medium text-foreground truncate">{tx.description}</span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-foreground/65 tabular-nums">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-foreground/75 tabular-nums">
                       <span>{formatDisplayDate(tx.date)}</span>
                       {!tx.paid && (
-                        <span className="font-medium text-amber-800">· Overdue unpaid</span>
+                        <span className="font-semibold text-amber-800">· Overdue unpaid</span>
                       )}
                       {tx.recurringId && (
                         <span className="truncate">
@@ -231,13 +235,14 @@ export function NeedsReviewBanner({
                     {prefix}{formatCurrency(tx.amount, tx.currency)}
                   </span>
 
-                  <div className="flex items-center gap-0.5">
+                  <div className="flex items-center gap-1">
                     <Button
                       variant="secondary"
                       size="icon-sm"
-                      className="h-8 w-8 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800"
+                      className="h-8 w-8 rounded-full bg-[#E7F8F0] text-emerald-800 hover:bg-emerald-100 hover:text-emerald-900"
                       onClick={() => onConfirm(tx.id)}
                       title={!tx.paid ? 'Mark as paid & confirm' : 'Confirm transaction'}
+                      aria-label={!tx.paid ? `Mark ${tx.description} as paid and confirm` : `Confirm ${tx.description}`}
                     >
                       <Check className="h-4 w-4" />
                     </Button>
@@ -245,9 +250,10 @@ export function NeedsReviewBanner({
                       <Button
                         variant="ghost"
                         size="icon-sm"
-                        className={cn('h-8 w-8', tx.recurringId ? 'text-foreground' : 'text-muted-foreground')}
+                        className={cn('h-8 w-8 rounded-full', tx.recurringId ? 'text-foreground' : 'text-foreground/70 hover:text-foreground')}
                         onClick={() => onOpenLinkRecurring(tx)}
                         title={tx.recurringId ? `Linked to: ${recurringById.get(tx.recurringId)?.description ?? 'Recurring'}` : 'Make recurring or link'}
+                        aria-label="Make recurring or link"
                       >
                         <Repeat className="h-3.5 w-3.5" />
                       </Button>
@@ -255,9 +261,10 @@ export function NeedsReviewBanner({
                         <Button
                           variant="ghost"
                           size="icon-sm"
-                          className={cn('h-8 w-8', futureMatch ? 'text-sky-700' : 'text-muted-foreground')}
+                          className={cn('h-8 w-8 rounded-full', futureMatch ? 'text-sky-700' : 'text-foreground/70 hover:text-foreground')}
                           onClick={() => onOpenMergeFuture(tx, futureMatch?.transaction.id)}
                           title={futureMatch ? `Merge with "${futureMatch.transaction.description}"` : 'Merge with planned transaction'}
+                          aria-label="Merge with planned transaction"
                         >
                           <GitMerge className="h-3.5 w-3.5" />
                         </Button>
@@ -265,18 +272,20 @@ export function NeedsReviewBanner({
                       <Button
                         variant="ghost"
                         size="icon-sm"
-                        className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                        className="h-8 w-8 rounded-full text-foreground/70 hover:text-foreground"
                         onClick={() => onEdit(tx)}
                         title="Edit transaction"
+                        aria-label={`Edit ${tx.description}`}
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </Button>
                       <Button
                         variant="ghost"
                         size="icon-sm"
-                        className="h-8 w-8 text-rose-700 hover:text-rose-800 hover:bg-rose-50"
+                        className="h-8 w-8 rounded-full text-rose-700 hover:text-rose-800 hover:bg-[#FFEBEF]"
                         onClick={() => onDelete(tx)}
                         title="Delete transaction"
+                        aria-label={`Delete ${tx.description}`}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>

@@ -2,6 +2,31 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Typed custom properties so Material-You atmosphere shifts crossfade smoothly */
+@property --atm-container {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #E8F4FD;
+}
+
+@property --atm-container-strong {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #D3E9FB;
+}
+
+@property --atm-accent {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0369A1;
+}
+
+@property --atm-ink {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0C4A6E;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -35,6 +60,10 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-atm-container: var(--atm-container);
+  --color-atm-container-strong: var(--atm-container-strong);
+  --color-atm-accent: var(--atm-accent);
+  --color-atm-ink: var(--atm-ink);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -80,9 +109,29 @@
   --sidebar-border: oklch(0.912 0.008 88);
   --sidebar-ring: oklch(0.58 0.016 262);
 
+  /* Material-You Dynamic Atmosphere Defaults (Ocean / WCAG AA >= 4.5:1) */
+  --atm-container: #E8F4FD;
+  --atm-container-strong: #D3E9FB;
+  --atm-accent: #0369A1;
+  --atm-ink: #0C4A6E;
+
+  /* Semantic M3 Domain Containers (DESIGN.md) */
+  --m3-surplus-container: #E7F8F0;
+  --m3-surplus-accent: #047857;
+  --m3-ocean-container: #E8F4FD;
+  --m3-ocean-accent: #0369A1;
+  --m3-triage-container: #FEF5E4;
+  --m3-triage-accent: #B45309;
+  --m3-alert-container: #FFEBEF;
+  --m3-alert-accent: #BE123C;
+  --m3-wishlist-container: #F3EEFF;
+  --m3-wishlist-accent: #6D28D9;
+  --m3-vault-container: #E6FAF6;
+  --m3-vault-accent: #0F766E;
+
   /* Tonal motion & estimate wash tokens */
   --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-ui: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-ui: cubic-bezier(0.22, 1, 0.36, 1);
   --estimate-wash-default: oklch(0.205 0.014 265 / 0.06);
   --estimate-wash-amber: oklch(0.769 0.188 70.08 / 0.16);
   --estimate-wash-destructive: oklch(0.577 0.22 18 / 0.14);
@@ -93,6 +142,13 @@
   --status-planned-accent: oklch(0.45 0.012 262 / 0.30);
   --status-overdue-accent: oklch(0.515 0.215 17.5 / 0.78);
   --status-settled-flash: oklch(0.6 0.14 160 / 0.12);
+
+  /* Smooth crossfade for dynamic atmosphere tokens */
+  transition:
+    --atm-container 650ms var(--ease-out-expo),
+    --atm-container-strong 650ms var(--ease-out-expo),
+    --atm-accent 650ms var(--ease-out-expo),
+    --atm-ink 650ms var(--ease-out-expo);
 }
 
 .dark {
@@ -148,12 +204,24 @@
   body {
     @apply bg-background text-foreground;
     font-family: var(--font-sans);
-    caret-color: var(--foreground);
+    caret-color: var(--atm-accent);
   }
 
+  /* Atmosphere-tinted selection maintaining high readability */
   ::selection {
-    background-color: oklch(0.88 0.05 225 / 0.55);
+    background-color: color-mix(in oklab, var(--atm-accent) 18%, var(--atm-container));
     color: var(--foreground);
+  }
+
+  /* Porcelain-palette focus ring baseline for unstyled interactive elements */
+  :focus-visible {
+    outline: 2px solid color-mix(in oklab, var(--atm-accent) 70%, transparent);
+    outline-offset: 2px;
+  }
+
+  a {
+    text-underline-offset: 0.22em;
+    text-decoration-thickness: 1.5px;
   }
 
   h1,
@@ -176,6 +244,32 @@
 
   h3 {
     @apply text-base font-semibold;
+  }
+
+  /* Custom warm-porcelain scrollbars */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #D2CFC7 transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: #D6D3CB;
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: #B7B3A9;
   }
 }
 
@@ -216,6 +310,16 @@ body {
   );
 }
 
+/* Smooth tonal surface helper */
+.atm-surface {
+  transition:
+    background-color 520ms var(--ease-out-expo),
+    color 420ms var(--ease-out-expo),
+    border-color 420ms var(--ease-out-expo);
+}
+
+/* ─── Expressive Motion Keyframes (zero overshoot bounce) ─────────────────── */
+
 @keyframes paid-pop {
   0% {
     transform: scale(0.84);
@@ -254,6 +358,90 @@ body {
   }
 }
 
+@keyframes lens-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes surface-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.992);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes bloom-ring {
+  0% {
+    opacity: 0.5;
+    transform: scale(0.88);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+}
+
+@keyframes row-settle {
+  0% {
+    background-color: color-mix(in oklab, var(--atm-container-strong) 75%, transparent);
+    transform: translateY(2px);
+  }
+  100% {
+    background-color: transparent;
+    transform: translateY(0);
+  }
+}
+
+@keyframes dialog-overlay-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes dialog-overlay-out {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes dialog-content-in {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.984);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes dialog-content-out {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(4px) scale(0.988);
+  }
+}
+
 .animate-paid-pop {
   animation: paid-pop 240ms var(--ease-out-expo) both;
 }
@@ -270,11 +458,87 @@ body {
   animation: paid-row-settle 620ms var(--ease-out-expo) both;
 }
 
+.animate-lens-enter {
+  animation: lens-enter 260ms var(--ease-out-expo) both;
+}
+
+.animate-surface-rise {
+  animation: surface-rise 340ms var(--ease-out-expo) both;
+}
+
+.animate-bloom-ring {
+  animation: bloom-ring 620ms var(--ease-out-expo) forwards;
+}
+
+.animate-row-settle {
+  animation: row-settle 560ms var(--ease-out-expo) both;
+}
+
+/* Dialog choreography with @starting-style progressive enhancement */
+[data-slot="dialog-overlay"] {
+  transition: opacity 220ms var(--ease-out-expo);
+}
+
+[data-slot="dialog-overlay"][data-state="open"] {
+  animation: dialog-overlay-in 220ms var(--ease-out-expo) both;
+}
+
+[data-slot="dialog-overlay"][data-state="closed"] {
+  animation: dialog-overlay-out 160ms var(--ease-out-expo) both;
+}
+
+[data-slot="dialog-content"] {
+  transition:
+    opacity 240ms var(--ease-out-expo),
+    transform 240ms var(--ease-out-expo);
+}
+
+[data-slot="dialog-content"][data-state="open"] {
+  animation: dialog-content-in 240ms var(--ease-out-expo) both;
+}
+
+[data-slot="dialog-content"][data-state="closed"] {
+  animation: dialog-content-out 160ms var(--ease-out-expo) both;
+}
+
+@starting-style {
+  [data-slot="dialog-overlay"][data-state="open"] {
+    opacity: 0;
+  }
+
+  [data-slot="dialog-content"][data-state="open"] {
+    opacity: 0;
+    transform: translateY(8px) scale(0.984);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    transition: none;
+  }
+
+  html {
+    scroll-behavior: auto;
+  }
+
+  .atm-surface,
+  [data-slot="dialog-overlay"],
+  [data-slot="dialog-content"] {
+    transition: none;
+  }
+
   .animate-paid-pop,
   .animate-paid-check,
   .animate-overdue-pulse,
-  .animate-paid-settle {
+  .animate-paid-settle,
+  .animate-lens-enter,
+  .animate-surface-rise,
+  .animate-bloom-ring,
+  .animate-row-settle,
+  [data-slot="dialog-overlay"][data-state="open"],
+  [data-slot="dialog-overlay"][data-state="closed"],
+  [data-slot="dialog-content"][data-state="open"],
+  [data-slot="dialog-content"][data-state="closed"] {
     animation: none;
   }
 }

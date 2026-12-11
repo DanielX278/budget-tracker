@@ -39,6 +39,10 @@
         {
           "name": "receipt_images",
           "accept": ["image/*"]
+        },
+        {
+          "name": "receipt_documents",
+          "accept": ["application/pdf", ".pdf", "message/rfc822", ".eml", "text/plain", ".txt"]
         }
       ]
     }

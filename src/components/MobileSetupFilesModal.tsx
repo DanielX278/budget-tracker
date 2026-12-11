@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Check,
   CheckCircle2,
@@ -14,6 +14,8 @@ import {
   buildAndroidEmailMacroDroidTemplateJson,
   buildAndroidFolderEmailMacroDroidTemplateJson,
   buildAndroidFolderMacroDroidTemplateJson,
+  buildAndroidFolderScreenMacroDroidTemplateJson,
+  buildAndroidTodoistScreenMacroDroidTemplateJson,
   buildIosFolderApplePayTemplate,
   buildIosFolderScreenTemplate,
   buildIosFolderSiriTemplate,
@@ -29,6 +31,7 @@ interface MobileSetupFilesModalProps {
   open: boolean;
   onClose: () => void;
   metadata: DesktopSyncMetadata | null;
+  initialPlatform?: 'ios' | 'android';
 }
 
 const TODOIST_DEV_SETTINGS_URL = 'https://app.todoist.com/app/settings/integrations/developer';
@@ -38,14 +41,21 @@ export function MobileSetupFilesModal({
   open,
   onClose,
   metadata,
+  initialPlatform,
 }: MobileSetupFilesModalProps) {
   const [platform, setPlatform] = useState<'ios' | 'android'>(() =>
-    isIosDevice() ? 'ios' : 'android',
+    initialPlatform ?? (isIosDevice() ? 'ios' : 'android'),
   );
   const [channel, setChannel] = useState<'folder' | 'todoist'>('folder');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [localTodoistToken, setLocalTodoistToken] = useState('');
   const [localTodoistInboxId, setLocalTodoistInboxId] = useState('');
+
+  useEffect(() => {
+    if (open && initialPlatform) {
+      setPlatform(initialPlatform);
+    }
+  }, [open, initialPlatform]);
 
   if (!open) return null;
 
@@ -89,6 +99,16 @@ export function MobileSetupFilesModal({
         : buildAndroidEmailMacroDroidTemplateJson(effectiveToken, effectiveInboxId);
     const filename =
       channel === 'folder' ? 'android-folder-emails.macro' : 'android-email-sync.macro';
+    downloadFile(filename, content, 'application/json');
+  };
+
+  const downloadAndroidScreen = () => {
+    const content =
+      channel === 'folder'
+        ? buildAndroidFolderScreenMacroDroidTemplateJson()
+        : buildAndroidTodoistScreenMacroDroidTemplateJson(effectiveToken, effectiveInboxId);
+    const filename =
+      channel === 'folder' ? 'android-folder-screen.macro' : 'android-todoist-screen.macro';
     downloadFile(filename, content, 'application/json');
   };
 
@@ -295,6 +315,36 @@ export function MobileSetupFilesModal({
                   <Download className="h-3.5 w-3.5" />
                   Download Emails .macro
                 </button>
+              </div>
+
+              <div className="rounded-2xl bg-card p-3.5 space-y-2.5">
+                <div>
+                  <p className="text-xs font-semibold text-foreground">
+                    Read Screen (OCR)
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {channel === 'folder'
+                      ? 'android-folder-screen.macro · Quick Settings tile → Read Screen → inbox/'
+                      : 'android-todoist-screen.macro · Quick Settings tile → Read Screen → Todoist'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={downloadAndroidScreen}
+                  className="w-full min-h-10 inline-flex items-center justify-center gap-1.5 rounded-full bg-white hover:bg-white/80 py-2 px-3 text-xs font-semibold text-foreground transition-colors"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download Read Screen .macro
+                </button>
+              </div>
+
+              <div className="rounded-2xl bg-[#E6FAF6] p-3.5 space-y-1">
+                <p className="text-xs font-semibold text-foreground">
+                  Share screenshots, photos &amp; PDFs directly
+                </p>
+                <p className="text-[11px] text-foreground/75 leading-relaxed">
+                  Install Quick Capture from Chrome (<strong className="text-foreground">Add to Home screen</strong>). Then tap <strong className="text-foreground">Share → Budget Tracker</strong> on any screenshot, receipt photo, PDF invoice, or <code className="font-mono">.eml</code> file.
+                </p>
               </div>
             </div>
           )}

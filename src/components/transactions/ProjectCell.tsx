@@ -83,13 +83,19 @@ export function ProjectCell({
 
   if (disabled) {
     return currentProject ? (
-      <span className="opacity-70 font-medium text-xs inline-flex items-center gap-1.5 rounded-full bg-white/80 px-2.5 py-0.5 text-foreground">
-        <FolderOpen className="h-3 w-3 text-muted-foreground" />
-        <span>{currentProject.name}</span>
+      <span className="rounded-full bg-violet-50/95 text-violet-900 inline-flex items-center gap-1.5 py-0.5 px-2.5 font-medium text-xs">
+        <FolderOpen className="h-3 w-3 text-violet-700 shrink-0" />
+        <span className="max-w-[120px] truncate">{currentProject.name}</span>
         {currentEstimate && (
           <>
-            <span className="text-muted-foreground text-[11px]">›</span>
-            <span className={cn('font-semibold', currentEstimate.isEmergency ? 'text-rose-700' : 'text-sky-800')}>
+            <span className="text-violet-700/60 text-[11px]">›</span>
+            <span
+              className={cn(
+                'font-semibold max-w-[100px] truncate inline-flex items-center gap-0.5',
+                currentEstimate.isEmergency ? 'text-rose-700' : 'text-violet-800',
+              )}
+            >
+              {currentEstimate.isEmergency && <ShieldAlert className="h-3 w-3 shrink-0" />}
               {currentEstimate.description}
             </span>
           </>

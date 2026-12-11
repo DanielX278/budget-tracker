@@ -7,12 +7,55 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { useData } from '@/contexts/DataContext';
 import {
   getCategoryMeta,
-  getCategoryBadgeStyles,
 } from '@/lib/categories';
+import { hexToRgb, mixColors } from '@/lib/oklab';
 import { CategoryManagerDialog } from './CategoryManagerDialog';
 import { ProjectPickerList } from './ProjectPickerList';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+
+function relativeLuminance(hex: string): number {
+  const [r, g, b] = hexToRgb(hex).map((v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatio(fgHex: string, bgHex: string): number {
+  const l1 = relativeLuminance(fgHex);
+  const l2 = relativeLuminance(bgHex);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+function compositeOver(fgHex: string, bgHex: string, alpha: number): string {
+  const [fr, fg, fb] = hexToRgb(fgHex);
+  const [br, bg, bb] = hexToRgb(bgHex);
+  const r = Math.round(fr * alpha + br * (1 - alpha));
+  const g = Math.round(fg * alpha + bg * (1 - alpha));
+  const b = Math.round(fb * alpha + bb * (1 - alpha));
+  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+}
+
+/**
+ * Darkens a category hue in Oklab toward primary ink (#16181D) until it
+ * achieves >= 5.2:1 WCAG AA contrast against its tinted pill surface on
+ * white, warm-stone, and triage-sunset rows.
+ */
+function getAccessibleCategoryInk(color: string): string {
+  const normalized = /^#[0-9a-fA-F]{6}$/.test(color) ? color : '#64748b';
+  const pillAlpha = 0x18 / 255;
+  const worstBg = compositeOver(normalized, '#F4F3EF', pillAlpha);
+  const lightBg = compositeOver(normalized, '#FFFFFF', pillAlpha);
+
+  for (const t of [0.55, 0.65, 0.75, 0.85, 0.92]) {
+    const candidate = mixColors(normalized, '#16181D', t);
+    if (contrastRatio(candidate, worstBg) >= 5.2 && contrastRatio(candidate, lightBg) >= 5.2) {
+      return candidate;
+    }
+  }
+  return '#16181D';
+}
 
 interface CategoryCellProps {
   category?: string;
@@ -29,6 +72,7 @@ interface CategoryCellProps {
   suppressToast?: boolean;
   triggerVariant?: 'badge' | 'field';
   placeholder?: string;
+  compactIconOnly?: boolean;
 }
 
 export function CategoryCell({
@@ -46,6 +90,7 @@ export function CategoryCell({
   suppressToast = false,
   triggerVariant = 'badge',
   placeholder = 'Select category...',
+  compactIconOnly = false,
 }: CategoryCellProps) {
   const { categories, projects, projectItems, addProject } = useData();
   const [open, setOpen] = useState(false);
@@ -143,22 +188,22 @@ export function CategoryCell({
   };
 
   const meta = useMemo(() => getCategoryMeta(category, categories, projects), [category, categories, projects]);
-  const badgeStyles = useMemo(() => getCategoryBadgeStyles(meta.color), [meta.color]);
+  const accessibleInk = useMemo(() => getAccessibleCategoryInk(meta.color), [meta.color]);
 
   if (disabled) {
     return category ? (
       <span
-        className="opacity-70 font-medium text-xs inline-flex items-center gap-1.5 py-0.5 px-2.5 rounded-full"
+        className="font-medium text-xs inline-flex items-center gap-1.5 py-0.5 px-2.5 rounded-full"
         style={{
-          backgroundColor: `${meta.color}16`,
-          color: badgeStyles.iconColor,
+          backgroundColor: `${meta.color}18`,
+          color: accessibleInk,
         }}
       >
-        <CategoryIcon icon={meta.icon} className="h-3 w-3 shrink-0" style={{ color: badgeStyles.iconColor }} />
+        <CategoryIcon icon={meta.icon} className="h-3 w-3 shrink-0" style={{ color: accessibleInk }} />
         <span>{category}</span>
       </span>
     ) : (
-      <span className="text-xs text-muted-foreground/40">—</span>
+      <span className="text-xs text-muted-foreground/60">—</span>
     );
   }
 
@@ -187,13 +232,13 @@ export function CategoryCell({
                   className="inline-flex items-center gap-1.5 py-0.5 px-2.5 rounded-full font-medium text-xs max-w-[calc(100%-1.5rem)]"
                   style={{
                     backgroundColor: `${meta.color}18`,
-                    color: badgeStyles.iconColor,
+                    color: accessibleInk,
                   }}
                 >
                   <CategoryIcon
                     icon={meta.icon}
                     className="h-3 w-3 shrink-0"
-                    style={{ color: badgeStyles.iconColor }}
+                    style={{ color: accessibleInk }}
                   />
                   <span className="truncate">{category}</span>
                 </span>
@@ -206,25 +251,42 @@ export function CategoryCell({
             <button
               type="button"
               className="inline-flex items-center rounded-full cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring text-left"
-              title="Click to assign or edit category"
+              title={category ? `${category} — Click to assign or edit category` : 'Click to assign or edit category'}
+              aria-label={category ? `Category: ${category}` : 'Assign category'}
             >
               {category ? (
-                <span
-                  className={cn(
-                    "cursor-pointer hover:brightness-95 transition-all inline-flex items-center gap-1.5 py-0.5 px-2.5 rounded-full font-medium text-xs group/cat"
-                  )}
-                  style={{
-                    backgroundColor: `${meta.color}18`,
-                    color: badgeStyles.iconColor,
-                  }}
-                >
-                  <CategoryIcon
-                    icon={meta.icon}
-                    className="h-3 w-3 shrink-0"
-                    style={{ color: badgeStyles.iconColor }}
-                  />
-                  <span className="truncate max-w-[120px]">{category}</span>
-                </span>
+                compactIconOnly ? (
+                  <span
+                    className="cursor-pointer hover:brightness-95 transition-all inline-flex items-center justify-center h-5 w-5 rounded-full group/cat shrink-0"
+                    style={{
+                      backgroundColor: `${meta.color}18`,
+                      color: accessibleInk,
+                    }}
+                  >
+                    <CategoryIcon
+                      icon={meta.icon}
+                      className="h-3 w-3 shrink-0"
+                      style={{ color: accessibleInk }}
+                    />
+                  </span>
+                ) : (
+                  <span
+                    className={cn(
+                      "cursor-pointer hover:brightness-95 transition-all inline-flex items-center gap-1.5 py-0.5 px-2.5 rounded-full font-medium text-xs group/cat"
+                    )}
+                    style={{
+                      backgroundColor: `${meta.color}18`,
+                      color: accessibleInk,
+                    }}
+                  >
+                    <CategoryIcon
+                      icon={meta.icon}
+                      className="h-3 w-3 shrink-0"
+                      style={{ color: accessibleInk }}
+                    />
+                    <span className="truncate max-w-[120px]">{category}</span>
+                  </span>
+                )
               ) : (
                 <span className="text-xs text-muted-foreground hover:text-foreground hover:bg-white/90 rounded-full px-2 py-0.5 transition-colors inline-flex items-center gap-1 select-none">
                   <Plus className="h-3 w-3 opacity-70" /> Category

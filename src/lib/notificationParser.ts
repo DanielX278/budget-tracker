@@ -34,8 +34,28 @@ interface RawPayloadJson {
   app?: string;
   title?: string;
   notification?: string;
+  big_text?: string;
   text?: string;
   body?: string;
+}
+
+const UNSUBSTITUTED_MACRODROID_TOKEN_REGEX = /^\[(?:not_text_big|not_title|notification|not_app_name|lv=[^\]]+)\]$/i;
+
+function cleanMacroDroidField(value: unknown): string {
+  if (value === undefined || value === null) return '';
+  const trimmed = String(value).trim();
+  if (!trimmed || UNSUBSTITUTED_MACRODROID_TOKEN_REGEX.test(trimmed)) return '';
+  return trimmed;
+}
+
+function combineNotificationBody(primary: unknown, bigText: unknown): string {
+  const main = cleanMacroDroidField(primary);
+  const big = cleanMacroDroidField(bigText);
+  if (!big) return main;
+  if (!main) return big;
+  if (big.toLowerCase().includes(main.toLowerCase())) return big;
+  if (main.toLowerCase().includes(big.toLowerCase())) return main;
+  return `${main} — ${big}`;
 }
 
 const SYMBOL_TO_CURRENCY: Array<[RegExp, Currency]> = [
@@ -572,24 +592,52 @@ export function parseTaskPayload(
 
   const { defaultCurrency, accounts } = options;
 
+  // Structured plain-text screen capture saved by MacroDroid (`source: screen\nsource_os: android\ndate: ...\nbody: ...`)
+  if (/^source:\s*screen\b/i.test(text)) {
+    const dateMatch = text.match(/^date:\s*(.+)$/im);
+    const bodyMatch = text.match(/^body:\s*([\s\S]+)$/im);
+    const rawScreenBody = cleanMacroDroidField(bodyMatch?.[1] ?? text);
+    if (rawScreenBody) {
+      const inner = parseTaskPayload(rawScreenBody, { defaultCurrency, accounts });
+      if (inner) {
+        const rawDate = dateMatch?.[1]?.trim();
+        return {
+          ...inner,
+          date: rawDate ? (extractEmailDateIso(rawDate) ?? inner.date) : inner.date,
+          timestamp: rawDate ? (extractTimestampIso(rawDate) ?? inner.timestamp) : inner.timestamp,
+        };
+      }
+    }
+  }
+
   // Normalize curly quotes from iOS Shortcuts / mobile keyboards
   const normalizedQuotes = text.replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"');
   const jsonMatch = normalizedQuotes.match(/\{[\s\S]*\}/);
 
   if (jsonMatch) {
     try {
-      const parsed = JSON.parse(jsonMatch[0]) as RawPayloadJson;
+      let parsed: RawPayloadJson;
+      try {
+        parsed = JSON.parse(jsonMatch[0]) as RawPayloadJson;
+      } catch {
+        // MacroDroid notifications can contain literal newlines inside JSON string values; flatten & retry
+        parsed = JSON.parse(jsonMatch[0].replace(/\r?\n/g, ' ')) as RawPayloadJson;
+      }
       const isEmail =
         parsed.source?.toLowerCase() === 'email' ||
         ((parsed.from !== undefined || parsed.sender !== undefined || parsed.subject !== undefined) &&
           parsed.amount === undefined);
 
       if (isEmail) {
+        const emailBody = combineNotificationBody(
+          parsed.body ?? parsed.notification ?? parsed.text,
+          parsed.big_text,
+        );
         const emailResult = parseEmailReceipt(
           {
             from: parsed.from ?? parsed.sender,
-            subject: parsed.subject ?? parsed.title,
-            body: String(parsed.body ?? parsed.notification ?? parsed.text ?? ''),
+            subject: cleanMacroDroidField(parsed.subject ?? parsed.title) || undefined,
+            body: emailBody,
             date: parsed.date,
             requireReceiptKeyword: true,
           },
@@ -624,23 +672,28 @@ export function parseTaskPayload(
       const isAndroid =
         parsed.source_os?.toLowerCase() === 'android' ||
         parsed.notification !== undefined ||
+        parsed.big_text !== undefined ||
         parsed.title !== undefined ||
         parsed.text !== undefined ||
         parsed.body !== undefined ||
         parsed.app !== undefined;
 
+      const cleanedTitle = cleanMacroDroidField(parsed.title);
+      const cleanedNotifBody = combineNotificationBody(
+        parsed.notification ?? parsed.text ?? parsed.body,
+        parsed.big_text,
+      );
+      const cleanedApp = cleanMacroDroidField(parsed.app);
+
       // Match account first so we can inherit its currency if amount omits currency
       const { matchedAccount, accountHint } = matchAccountFromHints(
-        [parsed.card, parsed.app, parsed.title, parsed.notification, parsed.text, parsed.body],
+        [parsed.card, cleanedApp, cleanedTitle, cleanedNotifBody],
         accounts,
       );
       const fallbackCurrency = matchedAccount?.currency ?? defaultCurrency;
 
       if (isAndroid && parsed.amount === undefined) {
-        const title = String(parsed.title ?? '').trim();
-        const notifBody = String(parsed.notification ?? parsed.text ?? parsed.body ?? '').trim();
-        const app = String(parsed.app ?? '').trim();
-        const combined = [title, notifBody].filter(Boolean).join(' — ');
+        const combined = [cleanedTitle, cleanedNotifBody].filter(Boolean).join(' — ');
 
         const extracted = extractAmountAndCurrency(combined, fallbackCurrency);
         if (!extracted) return null;
@@ -652,7 +705,7 @@ export function parseTaskPayload(
         return {
           amount: extracted.amount,
           currency: explicitCur ?? extracted.currency,
-          description: parsed.merchant?.trim() || extractMerchantFromNotification(title, notifBody, app),
+          description: parsed.merchant?.trim() || extractMerchantFromNotification(cleanedTitle, cleanedNotifBody, cleanedApp),
           type: detectTypeFromText(combined, parsed.type),
           date: parsed.date,
           timestamp: extractTimestampIso(parsed.date),
