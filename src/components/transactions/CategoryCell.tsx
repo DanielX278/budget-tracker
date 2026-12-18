@@ -73,6 +73,7 @@ interface CategoryCellProps {
   triggerVariant?: 'badge' | 'field';
   placeholder?: string;
   compactIconOnly?: boolean;
+  needsAttention?: boolean;
 }
 
 export function CategoryCell({
@@ -91,6 +92,7 @@ export function CategoryCell({
   triggerVariant = 'badge',
   placeholder = 'Select category...',
   compactIconOnly = false,
+  needsAttention = false,
 }: CategoryCellProps) {
   const { categories, projects, projectItems, addProject } = useData();
   const [open, setOpen] = useState(false);
@@ -191,6 +193,22 @@ export function CategoryCell({
   const accessibleInk = useMemo(() => getAccessibleCategoryInk(meta.color), [meta.color]);
 
   if (disabled) {
+    if (compactIconOnly) {
+      return category ? (
+        <span
+          className="inline-flex items-center justify-center h-6 w-6 rounded-full shrink-0"
+          style={{
+            backgroundColor: `${meta.color}18`,
+            color: accessibleInk,
+          }}
+          title={category}
+        >
+          <CategoryIcon icon={meta.icon} className="h-4 w-4 shrink-0" style={{ color: accessibleInk }} />
+        </span>
+      ) : (
+        <span className="inline-flex h-5 w-5 shrink-0" aria-hidden="true" />
+      );
+    }
     return category ? (
       <span
         className="font-medium text-xs inline-flex items-center gap-1.5 py-0.5 px-2.5 rounded-full"
@@ -257,7 +275,7 @@ export function CategoryCell({
               {category ? (
                 compactIconOnly ? (
                   <span
-                    className="cursor-pointer hover:brightness-95 transition-all inline-flex items-center justify-center h-5 w-5 rounded-full group/cat shrink-0"
+                    className="cursor-pointer hover:brightness-95 transition-all inline-flex items-center justify-center h-6 w-6 rounded-full group/cat shrink-0"
                     style={{
                       backgroundColor: `${meta.color}18`,
                       color: accessibleInk,
@@ -265,7 +283,7 @@ export function CategoryCell({
                   >
                     <CategoryIcon
                       icon={meta.icon}
-                      className="h-3 w-3 shrink-0"
+                      className="h-4 w-4 shrink-0"
                       style={{ color: accessibleInk }}
                     />
                   </span>
@@ -287,8 +305,26 @@ export function CategoryCell({
                     <span className="truncate max-w-[120px]">{category}</span>
                   </span>
                 )
+              ) : compactIconOnly ? (
+                <span
+                  className={cn(
+                    'inline-flex h-5 w-5 items-center justify-center rounded-full border border-dashed transition-colors shrink-0 select-none',
+                    needsAttention
+                      ? 'border-foreground/45 text-foreground/75 hover:border-foreground/70 hover:text-foreground hover:bg-white/90'
+                      : 'border-foreground/35 text-foreground/60 hover:border-foreground/60 hover:text-foreground hover:bg-white/90',
+                  )}
+                >
+                  <Plus className="h-3 w-3" />
+                </span>
               ) : (
-                <span className="text-xs text-muted-foreground hover:text-foreground hover:bg-white/90 rounded-full px-2 py-0.5 transition-colors inline-flex items-center gap-1 select-none">
+                <span
+                  className={cn(
+                    'text-xs rounded-full px-2 py-0.5 transition-colors inline-flex items-center gap-1 select-none',
+                    needsAttention
+                      ? 'text-foreground/70 hover:text-foreground hover:bg-black/5'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-white/90',
+                  )}
+                >
                   <Plus className="h-3 w-3 opacity-70" /> Category
                 </span>
               )}

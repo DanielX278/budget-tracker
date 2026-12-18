@@ -1,0 +1,2 @@
+-keep class com.budgettracker.companion.** { *; }
+-dontwarn com.google.android.gms.**

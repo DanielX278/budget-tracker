@@ -13,7 +13,12 @@
  */
 import type { Account, Currency } from './types';
 import { blobToBase64, compressReceiptImage } from './mobileOutbox';
-import { ingestCapture, type CapturePipelineOptions } from './capturePipeline';
+import {
+  ingestCapture,
+  resolveCompanionEnvelope,
+  type CapturePipelineOptions,
+} from './capturePipeline';
+import { buildDesktopMetadata } from './phoneSync';
 
 // ─── Minimal File System Access API Types (for strict TS builds) ─────
 
@@ -54,7 +59,40 @@ export interface VaultMeta {
   schemaVersion: number;
   updatedAt: string;
   baseCurrency: Currency;
-  accounts: Array<{ id: string; name: string; currency: Currency }>;
+  visibleTotalInBase?: number;
+  lastReconciliationAt?: string;
+  accounts: Array<{
+    id: string;
+    name: string;
+    currency: Currency;
+    balance?: number;
+    balanceInBase?: number;
+    excludeFromProjection?: boolean;
+  }>;
+}
+
+export function buildVaultMeta(options: {
+  accounts: Account[];
+  baseCurrency: Currency;
+  currentCashInBase?: number;
+  lastReconciliationAt?: string | null;
+}): VaultMeta {
+  const desktopMeta = buildDesktopMetadata(
+    options.accounts,
+    options.baseCurrency,
+    options.currentCashInBase,
+    options.lastReconciliationAt,
+  );
+  return {
+    schemaVersion: 2,
+    updatedAt: desktopMeta.updatedAt ?? new Date().toISOString(),
+    baseCurrency: desktopMeta.baseCurrency,
+    visibleTotalInBase: desktopMeta.visibleTotalInBase,
+    ...(desktopMeta.lastReconciliationAt
+      ? { lastReconciliationAt: desktopMeta.lastReconciliationAt }
+      : {}),
+    accounts: desktopMeta.accounts,
+  };
 }
 
 export type VaultConnectionStatus = 'unsupported' | 'disconnected' | 'needs_permission' | 'connected';
@@ -467,19 +505,19 @@ async function writeFileBytes(dir: FsDirectoryHandle, filename: string, data: Bl
 export async function writeVaultSnapshot(
   root: FsDirectoryHandle,
   sqliteBytes: Uint8Array,
-  options: { accounts: Account[]; baseCurrency: Currency },
+  options: {
+    accounts: Account[];
+    baseCurrency: Currency;
+    currentCashInBase?: number;
+    lastReconciliationAt?: string | null;
+  },
 ): Promise<string> {
   const { vaultDir } = await ensureVaultSubdirectories(root);
   const copy = new Uint8Array(sqliteBytes.byteLength);
   copy.set(sqliteBytes);
 
-  const nowIso = new Date().toISOString();
-  const meta: VaultMeta = {
-    schemaVersion: 1,
-    updatedAt: nowIso,
-    baseCurrency: options.baseCurrency,
-    accounts: options.accounts.map(a => ({ id: a.id, name: a.name, currency: a.currency })),
-  };
+  const meta = buildVaultMeta(options);
+  const nowIso = meta.updatedAt;
 
   await writeFileBytes(vaultDir, 'budget.sqlite', copy);
   await writeFileBytes(vaultDir, 'meta.json', JSON.stringify(meta, null, 2));
@@ -710,9 +748,20 @@ export async function scanVaultInbox(
         const failureReasons: string[] = [];
 
         for (const entry of entries) {
+          const entryId = `folder:${name}#${entry.entryIndex}:${file.size}:${file.lastModified}`;
+          const companionEnv =
+            entry.kind === 'json'
+              ? resolveCompanionEnvelope(entry.rawText, {
+                  id: entryId,
+                  channel: 'folder',
+                  createdAt: fileMtimeIso,
+                  alwaysNeedsReview: true,
+                  silentToast: true,
+                })
+              : null;
           const res = await ingestCapture(
-            {
-              id: `folder:${name}#${entry.entryIndex}:${file.size}:${file.lastModified}`,
+            companionEnv ?? {
+              id: entryId,
               channel: 'folder',
               kind: entry.kind,
               rawText: entry.rawText,

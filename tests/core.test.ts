@@ -64,8 +64,10 @@ import {
   createInMemoryDedupeStore,
   ingestCapture,
   normalizeMerchantKey,
+  resolveCompanionEnvelope,
 } from '../src/lib/capturePipeline.ts';
 import {
+  buildVaultMeta,
   classifyInboxFilename,
   parseArchivedTimestampMs,
   pruneExpiredProcessedFiles,
@@ -3685,4 +3687,100 @@ test('MacroDroid expanded big_text, multi-line JSONL recovery, and Read Screen (
   const emailMacro = JSON.parse(buildAndroidEmailMacroDroidTemplateJson('tok_abc', 'proj_xyz'));
   assert.equal(emailMacro.macro.m_triggerList[0].m_ignoreCase, true);
   assert.ok(emailMacro.macro.m_actionList[0].requestConfig.contentBodyText.includes('[not_text_big]'));
+});
+
+test('resolveCompanionEnvelope unwraps Android notification and PDF+note captures and buildVaultMeta includes balances', async () => {
+  const accounts: Account[] = [
+    { id: 'acc-rev', name: 'Revolut', currency: 'EUR', balance: 412.5 },
+    { id: 'acc-ubs', name: 'UBS', currency: 'CHF', balance: 2500 },
+    { id: 'acc-hid', name: 'Savings', currency: 'CHF', balance: 9000, excludeFromProjection: true },
+  ];
+
+  // 1. VaultMeta carries live account balances & visibleTotalInBase for Android companion
+  const meta = buildVaultMeta({
+    accounts,
+    baseCurrency: 'CHF',
+    currentCashInBase: 2885.25,
+    lastReconciliationAt: '2026-12-16T10:00:00.000Z',
+  });
+  assert.equal(meta.schemaVersion, 2);
+  assert.equal(meta.baseCurrency, 'CHF');
+  assert.equal(meta.visibleTotalInBase, 2885.25);
+  assert.equal(meta.lastReconciliationAt, '2026-12-16T10:00:00.000Z');
+  assert.equal(meta.accounts.find((a) => a.id === 'acc-rev')?.balance, 412.5);
+  assert.equal(meta.accounts.find((a) => a.id === 'acc-hid')?.excludeFromProjection, true);
+
+  // 2. Android notification envelope with per-app accountHint unwraps and ingests cleanly
+  const notifEnvelopeJson = JSON.stringify({
+    capture_envelope: 1,
+    id: 'and_notif_1',
+    createdAt: '2026-12-16T14:00:00.000Z',
+    kind: 'notification',
+    accountHint: 'Revolut',
+    notification: {
+      source_os: 'android',
+      app: 'Google Wallet',
+      title: 'Migros Zurich',
+      notification: 'CHF 14.80 paid with contactless',
+    },
+  });
+  const unwrappedNotif = resolveCompanionEnvelope(notifEnvelopeJson, {
+    id: 'gdrive:file1',
+    channel: 'gdrive',
+    createdAt: '2026-12-16T14:00:05.000Z',
+  });
+  assert.ok(unwrappedNotif);
+  assert.equal(unwrappedNotif.id, 'and_notif_1');
+  assert.equal(unwrappedNotif.accountHint, 'Revolut');
+
+  const added: Array<Omit<Transaction, 'id'>> = [];
+  const dedupeStore = createInMemoryDedupeStore();
+  const notifRes = await ingestCapture(unwrappedNotif, {
+    addTransaction: (tx) => {
+      added.push(tx);
+      return `tx-${added.length}`;
+    },
+    accounts,
+    defaultCurrency: 'CHF',
+    dedupeStore,
+  });
+  assert.equal(notifRes.status, 'imported');
+  assert.equal(added[0].amount, 14.8);
+  assert.equal(added[0].currency, 'CHF');
+  assert.equal(added[0].accountId, 'acc-rev');
+
+  // 3. Shared PDF envelope with noteText parses offline even without a Gemini AI key
+  const pdfEnvelopeJson = JSON.stringify({
+    capture_envelope: 1,
+    id: 'and_pdf_1',
+    createdAt: '2026-12-16T14:15:00.000Z',
+    kind: 'file',
+    accountHint: 'UBS',
+    noteText: '48.90 CHF electricity bill',
+    fileBase64: 'JVBERi0xLjQ=',
+    fileMimeType: 'application/pdf',
+    fileName: 'electric-dec.pdf',
+  });
+  const unwrappedPdf = resolveCompanionEnvelope(pdfEnvelopeJson, {
+    id: 'gdrive:file2',
+    channel: 'gdrive',
+    createdAt: '2026-12-16T14:15:05.000Z',
+  });
+  assert.ok(unwrappedPdf);
+  const pdfRes = await ingestCapture(
+    { ...unwrappedPdf, aiToken: '' },
+    {
+      addTransaction: (tx) => {
+        added.push(tx);
+        return `tx-${added.length}`;
+      },
+      accounts,
+      defaultCurrency: 'CHF',
+      dedupeStore,
+    },
+  );
+  assert.equal(pdfRes.status, 'imported');
+  assert.equal(added[1].amount, 48.9);
+  assert.equal(added[1].currency, 'CHF');
+  assert.equal(added[1].accountId, 'acc-ubs');
 });

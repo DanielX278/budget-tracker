@@ -103,7 +103,8 @@ CREATE TABLE IF NOT EXISTS projects (
   emergencyPercent REAL,
   budgetBaseline REAL,
   budgetBaselineCurrency TEXT,
-  budgetLockedAt TEXT
+  budgetLockedAt TEXT,
+  defaultCurrency TEXT
 );
 
 CREATE TABLE IF NOT EXISTS project_items (
@@ -294,6 +295,9 @@ function runMigrationsAndDefaults(database: Database): void {
     }
     if (!projColNames.includes('budgetLockedAt')) {
       database.run("ALTER TABLE projects ADD COLUMN budgetLockedAt TEXT");
+    }
+    if (!projColNames.includes('defaultCurrency')) {
+      database.run("ALTER TABLE projects ADD COLUMN defaultCurrency TEXT");
     }
 
     const tCols = database.exec("PRAGMA table_info(transactions)");
@@ -607,6 +611,7 @@ interface ProjectRow {
   budgetBaseline?: number | null;
   budgetBaselineCurrency?: string | null;
   budgetLockedAt?: string | null;
+  defaultCurrency?: string | null;
 }
 
 export function getAllProjects(): ProjectRow[] {
@@ -615,7 +620,7 @@ export function getAllProjects(): ProjectRow[] {
 
 export function insertProject(p: ProjectRow): void {
   runSQL(
-    'INSERT INTO projects (id, name, archived, archivedAt, ignored, startDate, endDate, emergencyPercent, budgetBaseline, budgetBaselineCurrency, budgetLockedAt) VALUES (:id, :name, :archived, :archivedAt, :ignored, :startDate, :endDate, :emergencyPercent, :budgetBaseline, :budgetBaselineCurrency, :budgetLockedAt)',
+    'INSERT INTO projects (id, name, archived, archivedAt, ignored, startDate, endDate, emergencyPercent, budgetBaseline, budgetBaselineCurrency, budgetLockedAt, defaultCurrency) VALUES (:id, :name, :archived, :archivedAt, :ignored, :startDate, :endDate, :emergencyPercent, :budgetBaseline, :budgetBaselineCurrency, :budgetLockedAt, :defaultCurrency)',
     {
       ':id': p.id, ':name': p.name, ':archived': p.archived, ':archivedAt': p.archivedAt ?? null, ':ignored': p.ignored ?? 0,
       ':startDate': p.startDate ?? null, ':endDate': p.endDate ?? null,
@@ -623,13 +628,14 @@ export function insertProject(p: ProjectRow): void {
       ':budgetBaseline': p.budgetBaseline ?? null,
       ':budgetBaselineCurrency': p.budgetBaselineCurrency ?? null,
       ':budgetLockedAt': p.budgetLockedAt ?? null,
+      ':defaultCurrency': p.defaultCurrency ?? null,
     },
   );
 }
 
 export function updateProjectRow(p: ProjectRow): void {
   runSQL(
-    'UPDATE projects SET name = :name, archived = :archived, archivedAt = :archivedAt, ignored = :ignored, startDate = :startDate, endDate = :endDate, emergencyPercent = :emergencyPercent, budgetBaseline = :budgetBaseline, budgetBaselineCurrency = :budgetBaselineCurrency, budgetLockedAt = :budgetLockedAt WHERE id = :id',
+    'UPDATE projects SET name = :name, archived = :archived, archivedAt = :archivedAt, ignored = :ignored, startDate = :startDate, endDate = :endDate, emergencyPercent = :emergencyPercent, budgetBaseline = :budgetBaseline, budgetBaselineCurrency = :budgetBaselineCurrency, budgetLockedAt = :budgetLockedAt, defaultCurrency = :defaultCurrency WHERE id = :id',
     {
       ':id': p.id, ':name': p.name, ':archived': p.archived, ':archivedAt': p.archivedAt ?? null, ':ignored': p.ignored ?? 0,
       ':startDate': p.startDate ?? null, ':endDate': p.endDate ?? null,
@@ -637,6 +643,7 @@ export function updateProjectRow(p: ProjectRow): void {
       ':budgetBaseline': p.budgetBaseline ?? null,
       ':budgetBaselineCurrency': p.budgetBaselineCurrency ?? null,
       ':budgetLockedAt': p.budgetLockedAt ?? null,
+      ':defaultCurrency': p.defaultCurrency ?? null,
     },
   );
 }

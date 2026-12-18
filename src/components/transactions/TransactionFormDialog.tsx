@@ -1,17 +1,18 @@
 import { useState, useMemo, useCallback } from 'react';
 import { useData } from '@/contexts/DataContext';
-import type { Currency, Transaction, TransactionType } from '@/lib/types';
+import type { Currency, RecurrenceFrequency, Transaction, TransactionType } from '@/lib/types';
 import { SUPPORTED_CURRENCIES, CURRENCY_NAMES } from '@/lib/types';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
+import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { MathInput } from '@/components/ui/MathInput';
 import { CategoryCell } from '@/components/transactions/CategoryCell';
 import { ProjectCell } from '@/components/transactions/ProjectCell';
-import { evaluateMathExpression } from '@/lib/utils';
+import { cn, evaluateMathExpression } from '@/lib/utils';
 import { formatTransferAccounts } from '@/lib/transfer-utils';
 import { toast } from 'sonner';
 
@@ -20,6 +21,9 @@ interface TransactionFormDialogProps {
   onOpenChange: (open: boolean) => void;
   editingTx?: Transaction | null;
   confirmNeedsReviewOnSave?: boolean;
+  defaultPaid?: boolean;
+  defaultDate?: string;
+  mode?: 'default' | 'plan';
   contentClassName?: string;
   overlayClassName?: string;
 }
@@ -29,6 +33,9 @@ export function TransactionFormDialog({
   onOpenChange,
   editingTx = null,
   confirmNeedsReviewOnSave = false,
+  defaultPaid,
+  defaultDate,
+  mode = 'default',
   contentClassName,
   overlayClassName,
 }: TransactionFormDialogProps) {
@@ -36,9 +43,12 @@ export function TransactionFormDialog({
 
   return (
     <TransactionFormDialogInner
-      key={editingTx?.id ?? 'new'}
+      key={editingTx?.id ?? `new-${mode}`}
       editingTx={editingTx}
       confirmNeedsReviewOnSave={confirmNeedsReviewOnSave}
+      defaultPaid={defaultPaid}
+      defaultDate={defaultDate}
+      mode={mode}
       onClose={() => onOpenChange(false)}
       contentClassName={contentClassName}
       overlayClassName={overlayClassName}
@@ -49,14 +59,29 @@ export function TransactionFormDialog({
 interface InnerProps {
   editingTx: Transaction | null;
   confirmNeedsReviewOnSave: boolean;
+  defaultPaid?: boolean;
+  defaultDate?: string;
+  mode: 'default' | 'plan';
   onClose: () => void;
   contentClassName?: string;
   overlayClassName?: string;
 }
 
+function getLocalIsoDate(offsetDays = 0): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 function TransactionFormDialogInner({
   editingTx,
   confirmNeedsReviewOnSave,
+  defaultPaid,
+  defaultDate,
+  mode,
   onClose,
   contentClassName,
   overlayClassName,
@@ -73,7 +98,11 @@ function TransactionFormDialogInner({
     recurringTransactions,
     addTransaction,
     updateTransaction,
+    addRecurringTransaction,
   } = useData();
+
+  const [planKind, setPlanKind] = useState<'upcoming' | 'recurring'>('upcoming');
+  const isRecurringPlan = mode === 'plan' && !editingTx && planKind === 'recurring';
 
   const accountById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
 
@@ -91,6 +120,9 @@ function TransactionFormDialogInner({
     currency: Currency;
     type: TransactionType;
     date: string;
+    endDate: string;
+    frequency: RecurrenceFrequency;
+    variableAmount: boolean;
     paid: boolean;
     category: string;
     projectId?: string;
@@ -102,8 +134,11 @@ function TransactionFormDialogInner({
     amount: editingTx ? String(editingTx.amount) : '',
     currency: editingTx?.currency ?? baseCurrency,
     type: editingTx?.type ?? 'expense',
-    date: editingTx?.date ?? new Date().toISOString().split('T')[0],
-    paid: editingTx?.paid ?? false,
+    date: editingTx?.date ?? defaultDate ?? getLocalIsoDate(mode === 'plan' ? 1 : 0),
+    endDate: '',
+    frequency: 'monthly',
+    variableAmount: false,
+    paid: editingTx?.paid ?? (defaultPaid !== undefined ? defaultPaid : false),
     category: editingTx?.category ?? '',
     projectId: editingTx?.projectId,
     estimateBudgetId: editingTx?.estimateBudgetId,
@@ -142,6 +177,31 @@ function TransactionFormDialogInner({
       return;
     }
 
+    if (isRecurringPlan) {
+      if (form.endDate && form.date && form.endDate < form.date) {
+        toast.error('End date must be on or after start date');
+        return;
+      }
+      addRecurringTransaction({
+        description: resolvedDescription,
+        amount,
+        currency: form.currency,
+        type: form.type,
+        frequency: form.frequency,
+        startDate: form.date || getLocalIsoDate(0),
+        endDate: form.endDate || undefined,
+        category: form.category.trim() || undefined,
+        projectId: form.projectId || undefined,
+        estimateBudgetId: form.projectId ? form.estimateBudgetId || undefined : undefined,
+        accountId: form.accountId || undefined,
+        toAccountId: isTransfer || isInvestment ? form.toAccountId : undefined,
+        variableAmount: form.variableAmount || undefined,
+      });
+      toast.success('Recurring transaction added');
+      onClose();
+      return;
+    }
+
     const payload = {
       description: resolvedDescription,
       amount,
@@ -166,19 +226,39 @@ function TransactionFormDialogInner({
       toast.success(shouldConfirm ? 'Transaction saved & confirmed' : 'Transaction updated');
     } else {
       addTransaction(payload);
-      toast.success('Transaction added');
+      toast.success(mode === 'plan' ? 'Upcoming transaction planned' : 'Transaction added');
     }
     onClose();
-  }, [form, editingTx, confirmNeedsReviewOnSave, accountById, updateTransaction, addTransaction, onClose]);
+  }, [form, editingTx, confirmNeedsReviewOnSave, mode, isRecurringPlan, accountById, updateTransaction, addTransaction, addRecurringTransaction, onClose]);
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className={contentClassName} overlayClassName={overlayClassName}>
+      <DialogContent className={cn('max-h-[90vh] overflow-y-auto', contentClassName)} overlayClassName={overlayClassName}>
         <DialogHeader>
-          <DialogTitle>{editingTx ? 'Edit Transaction' : 'Add Transaction'}</DialogTitle>
+          <DialogTitle>
+            {editingTx
+              ? 'Edit Transaction'
+              : mode === 'plan'
+                ? planKind === 'recurring'
+                  ? 'Plan Recurring Transaction'
+                  : 'Plan Upcoming Transaction'
+                : 'Add Transaction'}
+          </DialogTitle>
         </DialogHeader>
 
         <div className="space-y-4">
+          {mode === 'plan' && !editingTx && (
+            <SegmentedControl<'upcoming' | 'recurring'>
+              ariaLabel="Planned transaction type"
+              fullWidth
+              value={planKind}
+              onValueChange={setPlanKind}
+              options={[
+                { value: 'upcoming', label: 'Upcoming' },
+                { value: 'recurring', label: 'Recurring' },
+              ]}
+            />
+          )}
           <div className="space-y-1.5">
             <Label htmlFor="tx-form-desc">
               Description {form.type === 'transfer' ? '(optional)' : ''}
@@ -266,27 +346,70 @@ function TransactionFormDialogInner({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4 items-end">
-            <div className="space-y-1.5">
-              <Label htmlFor="tx-form-date">Date</Label>
-              <Input
-                id="tx-form-date"
-                type="date"
-                value={form.date}
-                onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
-              />
+          {isRecurringPlan ? (
+            <>
+              <div className="space-y-1.5">
+                <Label htmlFor="tx-form-frequency">Frequency</Label>
+                <Select
+                  value={form.frequency}
+                  onValueChange={(v) => setForm((f) => ({ ...f, frequency: v as RecurrenceFrequency }))}
+                >
+                  <SelectTrigger id="tx-form-frequency">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="weekly">Weekly</SelectItem>
+                    <SelectItem value="fortnightly">Fortnightly</SelectItem>
+                    <SelectItem value="monthly">Monthly</SelectItem>
+                    <SelectItem value="yearly">Yearly</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="tx-form-start-date">Start Date</Label>
+                  <Input
+                    id="tx-form-start-date"
+                    type="date"
+                    value={form.date}
+                    onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="tx-form-end-date">End Date (optional)</Label>
+                  <Input
+                    id="tx-form-end-date"
+                    type="date"
+                    value={form.endDate}
+                    min={form.date || undefined}
+                    onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value }))}
+                  />
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="grid grid-cols-2 gap-4 items-end">
+              <div className="space-y-1.5">
+                <Label htmlFor="tx-form-date">Date</Label>
+                <Input
+                  id="tx-form-date"
+                  type="date"
+                  value={form.date}
+                  onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
+                />
+              </div>
+              <div className="flex items-center gap-2 h-9">
+                <Checkbox
+                  id="tx-form-paid"
+                  checked={form.paid}
+                  onCheckedChange={(c) => setForm((f) => ({ ...f, paid: Boolean(c) }))}
+                />
+                <Label htmlFor="tx-form-paid" className="cursor-pointer">
+                  Already paid
+                </Label>
+              </div>
             </div>
-            <div className="flex items-center gap-2 h-9">
-              <Checkbox
-                id="tx-form-paid"
-                checked={form.paid}
-                onCheckedChange={(c) => setForm((f) => ({ ...f, paid: Boolean(c) }))}
-              />
-              <Label htmlFor="tx-form-paid" className="cursor-pointer">
-                Already paid
-              </Label>
-            </div>
-          </div>
+          )}
 
           <div className="space-y-1.5">
             <Label htmlFor="tx-form-project">Project / Estimate (optional)</Label>
@@ -393,6 +516,18 @@ function TransactionFormDialogInner({
               </Select>
             </div>
           )}
+          {isRecurringPlan && (
+            <div className="flex items-center gap-2 pt-1">
+              <Checkbox
+                id="tx-form-var-amt"
+                checked={form.variableAmount}
+                onCheckedChange={(c) => setForm((f) => ({ ...f, variableAmount: Boolean(c) }))}
+              />
+              <Label htmlFor="tx-form-var-amt" className="text-xs text-muted-foreground cursor-pointer">
+                Variable amount — match incoming entries regardless of amount
+              </Label>
+            </div>
+          )}
         </div>
 
         <DialogFooter>
@@ -404,7 +539,11 @@ function TransactionFormDialogInner({
               ? confirmNeedsReviewOnSave && editingTx.needsReview
                 ? 'Save & Confirm'
                 : 'Save Changes'
-              : 'Add Transaction'}
+              : isRecurringPlan
+                ? 'Add Recurring'
+                : mode === 'plan'
+                  ? 'Plan Transaction'
+                  : 'Add Transaction'}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -2,7 +2,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import type {
   Account, Project, ProjectItem, Transaction, RecurringTransaction,
-  Currency, CurrencyMode, TransactionType, RecurrenceFrequency, Category,
+  Currency, CurrencyDisplayMode, CurrencyMode, TransactionType, RecurrenceFrequency, Category,
 } from '@/lib/types';
 import {
   initDB, persistDB, generateId, reloadDatabaseFromIDB, replaceDatabaseBytes,
@@ -16,12 +16,31 @@ import {
 import {
   getBaseCurrency, setBaseCurrency as persistBaseCurrency,
   getCurrencyMode, setCurrencyMode as persistCurrencyMode,
+  getCurrencyDisplayMode, setCurrencyDisplayMode as persistCurrencyDisplayMode,
+  resetCurrencyDisplayModeCache,
   fetchLiveRates,
   convertCurrency,
 } from '@/lib/currency-service';
 import { applyBackupBundle, wipeAllLocalData } from '@/lib/backup';
 import { findOverdueUnpaidTransactionIds } from '@/lib/future-matcher';
 import { resolveLatestReconciliationAt } from '@/lib/pairingStorage';
+import {
+  getStoredReviewLayout,
+  setStoredReviewLayout,
+  getStoredReviewSecondaryActionPlacement,
+  setStoredReviewSecondaryActionPlacement,
+  getStoredReviewPrimaryButtonStyle,
+  setStoredReviewPrimaryButtonStyle,
+  getStoredReviewPrimaryButtonIcon,
+  setStoredReviewPrimaryButtonIcon,
+  getStoredReviewRules,
+  setStoredReviewRules,
+  type ReviewLayout,
+  type ReviewSecondaryActionPlacement,
+  type ReviewPrimaryButtonStyle,
+  type ReviewPrimaryButtonIcon,
+  type ReviewRulesConfig,
+} from '@/lib/review-reasons';
 
 const SYNC_CHANNEL_NAME = 'budgetTracker_db_sync';
 const LAST_RECONCILIATION_AT_KEY = 'budgetTracker_lastReconciliationAt';
@@ -35,6 +54,8 @@ interface DataContextType {
   setBaseCurrency: (currency: Currency) => void;
   currencyMode: CurrencyMode;
   setCurrencyMode: (mode: CurrencyMode) => void;
+  currencyDisplayMode: CurrencyDisplayMode;
+  setCurrencyDisplayMode: (mode: CurrencyDisplayMode) => void;
   ratesVersion: number;
 
   projectionMonths: number;
@@ -45,8 +66,31 @@ interface DataContextType {
   projectCategoriesEnabled: boolean;
   setProjectCategoriesEnabled: (enabled: boolean) => void;
 
+  projectsForecastMode: 'switch' | 'stages';
+  setProjectsForecastMode: (mode: 'switch' | 'stages') => void;
+
+  overbudgetHeaderStyle: 'total' | 'budget-plus-over';
+  setOverbudgetHeaderStyle: (style: 'total' | 'budget-plus-over') => void;
+
   transactionsLayout: 'feed' | 'table';
   setTransactionsLayout: (layout: 'feed' | 'table') => void;
+
+  dashboardForecastLayout: 'math-flow' | 'result-first' | 'split-top';
+  setDashboardForecastLayout: (layout: 'math-flow' | 'result-first' | 'split-top') => void;
+  dashboardSeparateCurrentCash: boolean;
+  setDashboardSeparateCurrentCash: (separate: boolean) => void;
+
+  reviewLayout: ReviewLayout;
+  setReviewLayout: (layout: ReviewLayout) => void;
+  reviewSecondaryActionPlacement: ReviewSecondaryActionPlacement;
+  setReviewSecondaryActionPlacement: (placement: ReviewSecondaryActionPlacement) => void;
+  reviewPrimaryButtonStyle: ReviewPrimaryButtonStyle;
+  setReviewPrimaryButtonStyle: (style: ReviewPrimaryButtonStyle) => void;
+  reviewPrimaryButtonIcon: ReviewPrimaryButtonIcon;
+  setReviewPrimaryButtonIcon: (icon: ReviewPrimaryButtonIcon) => void;
+
+  reviewRules: ReviewRulesConfig;
+  setReviewRules: (next: ReviewRulesConfig) => void;
 
   showOnboarding: boolean;
   completeOnboarding: () => void;
@@ -132,6 +176,7 @@ function rowToProject(row: ReturnType<typeof getAllProjects>[0]): Project {
     budgetBaseline: row.budgetBaseline != null ? row.budgetBaseline : undefined,
     budgetBaselineCurrency: (row.budgetBaselineCurrency as Currency) ?? undefined,
     budgetLockedAt: row.budgetLockedAt ?? undefined,
+    defaultCurrency: (row.defaultCurrency as Currency) ?? undefined,
   };
 }
 function rowToProjectItem(row: ReturnType<typeof getAllProjectItems>[0]): ProjectItem {
@@ -259,12 +304,45 @@ function readStoredProjectCategoriesEnabled(): boolean {
   return true;
 }
 
+function readStoredProjectsForecastMode(): 'switch' | 'stages' {
+  try {
+    const stored = localStorage.getItem('budgetTracker_projectsForecastMode');
+    if (stored === 'switch' || stored === 'stages') return stored;
+  } catch { /* ignore */ }
+  return 'switch';
+}
+
+function readStoredOverbudgetHeaderStyle(): 'total' | 'budget-plus-over' {
+  try {
+    const stored = localStorage.getItem('budgetTracker_overbudgetHeaderStyle');
+    if (stored === 'total' || stored === 'budget-plus-over') return stored;
+  } catch { /* ignore */ }
+  return 'budget-plus-over';
+}
+
 function readStoredTransactionsLayout(): 'feed' | 'table' {
   try {
     const stored = localStorage.getItem('budgetTracker_transactionsLayout');
     if (stored === 'table' || stored === 'feed') return stored;
   } catch { /* ignore */ }
   return 'feed';
+}
+
+function readStoredDashboardForecastLayout(): 'math-flow' | 'result-first' | 'split-top' {
+  try {
+    const stored = localStorage.getItem('budgetTracker_dashboardForecastLayout');
+    if (stored === 'math-flow' || stored === 'result-first' || stored === 'split-top') return stored;
+  } catch { /* ignore */ }
+  return 'result-first';
+}
+
+function readStoredDashboardSeparateCurrentCash(): boolean {
+  try {
+    const stored = localStorage.getItem('budgetTracker_dashboardSeparateCurrentCash');
+    if (stored === 'true') return true;
+    if (stored === 'false') return false;
+  } catch { /* ignore */ }
+  return true;
 }
 
 function readStoredLastReconciliationAt(): string | null {
@@ -288,11 +366,27 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const [baseCurrency, setBaseCurrencyState] = useState<Currency>(getBaseCurrency);
   const [currencyMode, setCurrencyModeState] = useState<CurrencyMode>(getCurrencyMode);
+  const [currencyDisplayMode, setCurrencyDisplayModeState] = useState<CurrencyDisplayMode>(getCurrencyDisplayMode);
   const [ratesVersion, setRatesVersion] = useState(0);
   const [projectionMonths, setProjectionMonthsState] = useState<number>(readStoredProjectionMonths);
   const [projectionDate, setProjectionDateState] = useState<string | null>(readStoredProjectionDate);
   const [projectCategoriesEnabled, setProjectCategoriesEnabledState] = useState<boolean>(readStoredProjectCategoriesEnabled);
+  const [projectsForecastMode, setProjectsForecastModeState] = useState<'switch' | 'stages'>(readStoredProjectsForecastMode);
+  const [overbudgetHeaderStyle, setOverbudgetHeaderStyleState] = useState<'total' | 'budget-plus-over'>(readStoredOverbudgetHeaderStyle);
   const [transactionsLayout, setTransactionsLayoutState] = useState<'feed' | 'table'>(readStoredTransactionsLayout);
+  const [dashboardForecastLayout, setDashboardForecastLayoutState] = useState<'math-flow' | 'result-first' | 'split-top'>(readStoredDashboardForecastLayout);
+  const [dashboardSeparateCurrentCash, setDashboardSeparateCurrentCashState] = useState<boolean>(readStoredDashboardSeparateCurrentCash);
+  const [reviewLayout, setReviewLayoutState] = useState<ReviewLayout>(getStoredReviewLayout);
+  const [reviewSecondaryActionPlacement, setReviewSecondaryActionPlacementState] = useState<ReviewSecondaryActionPlacement>(
+    getStoredReviewSecondaryActionPlacement,
+  );
+  const [reviewPrimaryButtonStyle, setReviewPrimaryButtonStyleState] = useState<ReviewPrimaryButtonStyle>(
+    getStoredReviewPrimaryButtonStyle,
+  );
+  const [reviewPrimaryButtonIcon, setReviewPrimaryButtonIconState] = useState<ReviewPrimaryButtonIcon>(
+    getStoredReviewPrimaryButtonIcon,
+  );
+  const [reviewRules, setReviewRulesState] = useState<ReviewRulesConfig>(getStoredReviewRules);
   const [storedLastReconciliationAt, setStoredLastReconciliationAt] = useState<string | null>(readStoredLastReconciliationAt);
   const [showOnboarding, setShowOnboarding] = useState(false);
 
@@ -507,6 +601,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
           loadAllFromDB();
           setBaseCurrencyState(getBaseCurrency());
           setCurrencyModeState(getCurrencyMode());
+          resetCurrencyDisplayModeCache();
+          setCurrencyDisplayModeState(getCurrencyDisplayMode());
           setProjectionMonthsState(readStoredProjectionMonths());
           setProjectionDateState(readStoredProjectionDate());
           setRatesVersion(v => v + 1);
@@ -606,6 +702,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setRatesVersion(v => v + 1);
   }, []);
 
+  const setCurrencyDisplayMode = useCallback((mode: CurrencyDisplayMode) => {
+    persistCurrencyDisplayMode(mode);
+    setCurrencyDisplayModeState(mode);
+    setRatesVersion(v => v + 1);
+  }, []);
+
   const setProjectionMonths = useCallback((months: number) => {
     setProjectionMonthsState(months);
     setProjectionDateState(null);
@@ -634,10 +736,73 @@ export function DataProvider({ children }: { children: ReactNode }) {
     } catch { /* ignore */ }
   }, []);
 
+  const setProjectsForecastMode = useCallback((mode: 'switch' | 'stages') => {
+    setProjectsForecastModeState(mode);
+    try {
+      localStorage.setItem('budgetTracker_projectsForecastMode', mode);
+    } catch { /* ignore */ }
+  }, []);
+
+  const setOverbudgetHeaderStyle = useCallback((style: 'total' | 'budget-plus-over') => {
+    setOverbudgetHeaderStyleState(style);
+    try {
+      localStorage.setItem('budgetTracker_overbudgetHeaderStyle', style);
+    } catch { /* ignore */ }
+  }, []);
+
   const setTransactionsLayout = useCallback((layout: 'feed' | 'table') => {
     setTransactionsLayoutState(layout);
     try {
       localStorage.setItem('budgetTracker_transactionsLayout', layout);
+    } catch { /* ignore */ }
+  }, []);
+
+  const setDashboardForecastLayout = useCallback((layout: 'math-flow' | 'result-first' | 'split-top') => {
+    setDashboardForecastLayoutState(layout);
+    try {
+      localStorage.setItem('budgetTracker_dashboardForecastLayout', layout);
+    } catch { /* ignore */ }
+  }, []);
+
+  const setDashboardSeparateCurrentCash = useCallback((separate: boolean) => {
+    setDashboardSeparateCurrentCashState(separate);
+    try {
+      localStorage.setItem('budgetTracker_dashboardSeparateCurrentCash', separate ? 'true' : 'false');
+    } catch { /* ignore */ }
+  }, []);
+
+  const setReviewLayout = useCallback((layout: ReviewLayout) => {
+    setReviewLayoutState(layout);
+    try {
+      setStoredReviewLayout(layout);
+    } catch { /* ignore */ }
+  }, []);
+
+  const setReviewSecondaryActionPlacement = useCallback((placement: ReviewSecondaryActionPlacement) => {
+    setReviewSecondaryActionPlacementState(placement);
+    try {
+      setStoredReviewSecondaryActionPlacement(placement);
+    } catch { /* ignore */ }
+  }, []);
+
+  const setReviewPrimaryButtonStyle = useCallback((style: ReviewPrimaryButtonStyle) => {
+    setReviewPrimaryButtonStyleState(style);
+    try {
+      setStoredReviewPrimaryButtonStyle(style);
+    } catch { /* ignore */ }
+  }, []);
+
+  const setReviewPrimaryButtonIcon = useCallback((icon: ReviewPrimaryButtonIcon) => {
+    setReviewPrimaryButtonIconState(icon);
+    try {
+      setStoredReviewPrimaryButtonIcon(icon);
+    } catch { /* ignore */ }
+  }, []);
+
+  const setReviewRules = useCallback((next: ReviewRulesConfig) => {
+    setReviewRulesState(next);
+    try {
+      setStoredReviewRules(next);
     } catch { /* ignore */ }
   }, []);
 
@@ -805,6 +970,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       budgetBaseline: project.budgetBaseline != null ? project.budgetBaseline : null,
       budgetBaselineCurrency: project.budgetBaselineCurrency ?? null,
       budgetLockedAt: project.budgetLockedAt ?? null,
+      defaultCurrency: project.defaultCurrency ?? null,
     });
     persistAndBroadcast();
     projectsRef.current = [...projectsRef.current, nextProj];
@@ -837,6 +1003,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       budgetBaseline: normalized.budgetBaseline ?? null,
       budgetBaselineCurrency: normalized.budgetBaselineCurrency ?? null,
       budgetLockedAt: normalized.budgetLockedAt ?? null,
+      defaultCurrency: normalized.defaultCurrency ?? null,
     });
     persistAndBroadcast();
     projectsRef.current = projectsRef.current.map(p => p.id === normalized.id ? normalized : p);
@@ -1229,7 +1396,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const updateTransaction = useCallback((transaction: Transaction) => {
     const prevTx = transactionsRef.current.find(t => t.id === transaction.id);
-    const isScrapedSource = prevTx?.source === 'todoist' || prevTx?.source === 'email' || prevTx?.source === 'phone';
+    const isScrapedSource =
+      prevTx?.source === 'todoist' ||
+      prevTx?.source === 'email' ||
+      prevTx?.source === 'phone' ||
+      prevTx?.source === 'siri';
     const descriptionChanged =
       prevTx != null &&
       transaction.description.trim().toLowerCase() !== prevTx.description.trim().toLowerCase();
@@ -1702,11 +1873,21 @@ export function DataProvider({ children }: { children: ReactNode }) {
     loading,
     baseCurrency, setBaseCurrency,
     currencyMode, setCurrencyMode,
+    currencyDisplayMode, setCurrencyDisplayMode,
     ratesVersion,
     projectionMonths, setProjectionMonths,
     projectionDate, setProjectionDate,
     projectCategoriesEnabled, setProjectCategoriesEnabled,
+    projectsForecastMode, setProjectsForecastMode,
+    overbudgetHeaderStyle, setOverbudgetHeaderStyle,
     transactionsLayout, setTransactionsLayout,
+    dashboardForecastLayout, setDashboardForecastLayout,
+    dashboardSeparateCurrentCash, setDashboardSeparateCurrentCash,
+    reviewLayout, setReviewLayout,
+    reviewSecondaryActionPlacement, setReviewSecondaryActionPlacement,
+    reviewPrimaryButtonStyle, setReviewPrimaryButtonStyle,
+    reviewPrimaryButtonIcon, setReviewPrimaryButtonIcon,
+    reviewRules, setReviewRules,
     showOnboarding, completeOnboarding, openOnboarding,
     restoreFromBackup, restoreFromSqliteBytes, resetAllLocalData,
     accounts, addAccount, updateAccount, deleteAccount,

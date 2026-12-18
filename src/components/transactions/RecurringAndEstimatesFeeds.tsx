@@ -287,47 +287,75 @@ export function RecurringListFeed({
               rt.ignored && 'opacity-45 grayscale-[0.6]',
             )}
           >
-            {/* Left: icon + title + schedule + aliases */}
-            <div className="flex items-start gap-3 min-w-0 flex-1">
-              <span className="mt-0.5 text-muted-foreground shrink-0">
-                {rt.ignored ? <EyeOff className="h-4 w-4" /> : <Repeat className="h-4 w-4" />}
-              </span>
-              <div className="min-w-0 flex-1 space-y-0.5">
-                <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <span className="text-[15px] font-medium text-foreground truncate">{rt.description}</span>
-                  <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground capitalize shrink-0">
-                    {rt.frequency}
+            {/* Left: title + icon/frequency + inline soft project + schedule/aliases */}
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-[15px] font-medium text-foreground truncate" title={rt.description}>
+                  {rt.description}
+                </span>
+                <span className="inline-flex text-muted-foreground shrink-0" title={rt.ignored ? 'Hidden from calculations' : 'Recurring'}>
+                  {rt.ignored ? <EyeOff className="h-3.5 w-3.5" /> : <Repeat className="h-3.5 w-3.5" />}
+                </span>
+                <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground capitalize shrink-0">
+                  {rt.frequency}
+                </span>
+                {rt.variableAmount && (
+                  <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800 shrink-0">
+                    Variable
                   </span>
-                  {rt.variableAmount && (
-                    <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800 shrink-0">
-                      Variable
-                    </span>
+                )}
+                <div
+                  className={cn(
+                    'inline-flex items-center gap-1 min-w-0 shrink',
+                    !rt.projectId &&
+                      !rt.ignored &&
+                      'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 has-[[data-state=open]]:opacity-100 transition-opacity duration-150',
+                    !rt.projectId && rt.ignored && 'hidden',
                   )}
+                >
+                  <span aria-hidden="true" className="text-[13px] text-muted-foreground/45 select-none shrink-0">
+                    /
+                  </span>
+                  <ProjectCell
+                    triggerVariant="soft"
+                    projectId={rt.projectId}
+                    estimateBudgetId={rt.estimateBudgetId}
+                    projects={projects}
+                    projectItems={projectItems}
+                    onSelect={(projId, estId) => onUpdateRecurring({ ...rt, projectId: projId, estimateBudgetId: estId })}
+                    onCreateProject={onCreateProject}
+                    disabled={rt.ignored}
+                  />
                 </div>
+              </div>
 
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground tabular-nums" title={nextPaymentTooltip}>
-                  {nextPaymentDate ? (
-                    <>
-                      <span>Next {formatDisplayDate(formatYMD(nextPaymentDate))}</span>
-                      <span className="text-foreground/70 font-medium">
-                        · {formatRelativeNextDay(nextPaymentDate, todayLocal)}
-                      </span>
-                    </>
-                  ) : (
-                    <span>{rt.endDate ? 'Ended' : 'No upcoming date'}</span>
-                  )}
-                  {rt.matchAliases && rt.matchAliases.length > 0 && (
-                    <span className="truncate">
-                      · Matches: {rt.matchAliases.join(', ')}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground tabular-nums" title={nextPaymentTooltip}>
+                {nextPaymentDate ? (
+                  <>
+                    <span>Next {formatDisplayDate(formatYMD(nextPaymentDate))}</span>
+                    <span className="text-foreground/70 font-medium">
+                      · {formatRelativeNextDay(nextPaymentDate, todayLocal)}
                     </span>
-                  )}
-                </div>
+                  </>
+                ) : (
+                  <span>{rt.endDate ? 'Ended' : 'No upcoming date'}</span>
+                )}
+                {rt.matchAliases && rt.matchAliases.length > 0 && (
+                  <span className="truncate">
+                    · Matches: {rt.matchAliases.join(', ')}
+                  </span>
+                )}
               </div>
             </div>
 
-            {/* Right: Inline metadata + amount + hover actions */}
-            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0 ml-auto">
-              <div className={cn(!rt.category && 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity')}>
+            {/* Right: Right-aligned Category + Centered Account + Amount + hover actions */}
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 shrink-0 ml-auto">
+              <div
+                className={cn(
+                  'flex items-center justify-end shrink-0',
+                  !rt.category && 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 has-[[data-state=open]]:opacity-100 transition-opacity duration-150',
+                )}
+              >
                 <CategoryCell
                   category={rt.category}
                   projectId={rt.projectId}
@@ -340,19 +368,12 @@ export function RecurringListFeed({
                 />
               </div>
 
-              <div className={cn(!rt.projectId && 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity')}>
-                <ProjectCell
-                  projectId={rt.projectId}
-                  estimateBudgetId={rt.estimateBudgetId}
-                  projects={projects}
-                  projectItems={projectItems}
-                  onSelect={(projId, estId) => onUpdateRecurring({ ...rt, projectId: projId, estimateBudgetId: estId })}
-                  onCreateProject={onCreateProject}
-                  disabled={rt.ignored}
-                />
-              </div>
-
-              <div className={cn(!rt.accountId && rt.type !== 'transfer' && rt.type !== 'investment' && 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity')}>
+              <div
+                className={cn(
+                  'flex items-center justify-center sm:w-[110px] shrink-0',
+                  !rt.accountId && rt.type !== 'transfer' && rt.type !== 'investment' && 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 has-[[data-state=open]]:opacity-100 transition-opacity duration-150',
+                )}
+              >
                 <TypeAccountCell
                   type={rt.type}
                   accountId={rt.accountId}
@@ -361,10 +382,11 @@ export function RecurringListFeed({
                   accounts={accounts}
                   onSelectAccount={(accId) => onSelectAccount(rt, accId)}
                   disabled={rt.ignored}
+                  className="max-w-full"
                 />
               </div>
 
-              <span className={cn('text-[15px] font-semibold tabular-nums whitespace-nowrap min-w-[88px] text-right', amountColor)}>
+              <span className={cn('text-[15px] font-semibold tabular-nums whitespace-nowrap min-w-[88px] sm:min-w-[92px] text-right', amountColor)}>
                 {prefix}{formatCurrency(rt.amount, rt.currency)}
               </span>
 

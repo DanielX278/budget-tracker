@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { Plus, X, Mail, Calculator, List, Layers, Check, CheckCheck, ArrowDownRight } from 'lucide-react';
+import { Plus, X, Mail, Calculator, List, Layers } from 'lucide-react';
 import { useData } from '@/contexts/DataContext';
 import { useAtmosphere } from '@/contexts/AtmosphereContext';
 import { FluxKnot } from '@/components/flux/FluxKnot';
@@ -52,6 +52,8 @@ import {
   type ProjectSuggestion,
   type ProjectItemMatch,
 } from '@/lib/project-matcher';
+import { isTransactionNeedingReview } from '@/lib/review-reasons';
+import { NeedsReviewQueue } from '@/components/transactions/NeedsReviewQueue';
 
 type PastDateFilterPreset = 'all' | '7d' | 'last_week' | 'last_month' | 'custom';
 type TransactionsLens = 'history' | 'upcoming' | 'recurring' | 'estimates';
@@ -100,7 +102,7 @@ export function TransactionsManager() {
     transactions, addTransaction, updateTransaction, updateTransactionsBatch, deleteTransaction, deleteTransactionsBatch,
     recurringTransactions, addRecurringTransaction, updateRecurringTransaction, deleteRecurringTransaction,
     projectItems, projects, addProject, updateProjectItem, deleteProjectItem, mergeTransactionWithProjectItem,
-    projectCategoriesEnabled, transactionsLayout,
+    projectCategoriesEnabled, transactionsLayout, reviewLayout, reviewRules,
   } = useData();
   const { triggerImpulse } = useAtmosphere();
 
@@ -175,37 +177,69 @@ export function TransactionsManager() {
   const [dismissedProjectSuggestions, setDismissedProjectSuggestions] = useState<Set<string>>(new Set());
   const [dismissedProjectItemMatches, setDismissedProjectItemMatches] = useState<Set<string>>(new Set());
 
-  const dismissFutureMatch = useCallback((txId: string) => {
+  const dismissFutureMatch = useCallback((txId: string, autoConfirm = false) => {
     setDismissedFutureMatches(prev => {
       const next = new Set(prev);
       next.add(txId);
       return next;
     });
-  }, []);
+    if (autoConfirm) {
+      const tx = transactions.find(t => t.id === txId);
+      if (tx) {
+        updateTransaction({ ...tx, paid: true, needsReview: false });
+        triggerImpulse(0.55);
+        toast.success('Kept separate & confirmed');
+      }
+    }
+  }, [transactions, updateTransaction, triggerImpulse]);
 
-  const dismissRecurringMatch = useCallback((txId: string) => {
+  const dismissRecurringMatch = useCallback((txId: string, autoConfirm = false) => {
     setDismissedRecurringMatches(prev => {
       const next = new Set(prev);
       next.add(txId);
       return next;
     });
-  }, []);
+    if (autoConfirm) {
+      const tx = transactions.find(t => t.id === txId);
+      if (tx) {
+        updateTransaction({ ...tx, paid: true, needsReview: false });
+        triggerImpulse(0.55);
+        toast.success('Kept separate & confirmed');
+      }
+    }
+  }, [transactions, updateTransaction, triggerImpulse]);
 
-  const dismissProjectSuggestion = useCallback((txId: string) => {
+  const dismissProjectSuggestion = useCallback((txId: string, autoConfirm = false) => {
     setDismissedProjectSuggestions(prev => {
       const next = new Set(prev);
       next.add(txId);
       return next;
     });
-  }, []);
+    if (autoConfirm) {
+      const tx = transactions.find(t => t.id === txId);
+      if (tx) {
+        updateTransaction({ ...tx, paid: true, needsReview: false });
+        triggerImpulse(0.55);
+        toast.success('Confirmed without project');
+      }
+    }
+  }, [transactions, updateTransaction, triggerImpulse]);
 
-  const dismissProjectItemMatch = useCallback((txId: string) => {
+  const dismissProjectItemMatch = useCallback((txId: string, autoConfirm = false) => {
     setDismissedProjectItemMatches(prev => {
       const next = new Set(prev);
       next.add(txId);
       return next;
     });
-  }, []);
+    if (autoConfirm) {
+      const tx = transactions.find(t => t.id === txId);
+      if (tx) {
+        updateTransaction({ ...tx, paid: true, needsReview: false });
+        triggerImpulse(0.55);
+        toast.success('Kept separate & confirmed');
+      }
+    }
+  }, [transactions, updateTransaction, triggerImpulse]);
 
   const futureMatchByTxId = useMemo(() => {
     const map = new Map<string, FutureMatchCandidate>();
@@ -322,14 +356,6 @@ export function TransactionsManager() {
       toast.success(wasUnpaid ? 'Transaction marked as paid & confirmed' : 'Transaction confirmed');
     }
   }, [transactions, updateTransaction, triggerImpulse]);
-
-  const confirmAllUnverified = useCallback(() => {
-    const unverifiedIds = transactions.filter(t => t.needsReview).map(t => t.id);
-    if (unverifiedIds.length === 0) return;
-    updateTransactionsBatch(unverifiedIds, { paid: true, needsReview: false });
-    triggerImpulse(0.75);
-    toast.success(`Confirmed ${unverifiedIds.length} transaction${unverifiedIds.length === 1 ? '' : 's'}`);
-  }, [transactions, updateTransactionsBatch, triggerImpulse]);
 
   const toggleTxIgnored = useCallback((id: string, isProjectItem = false) => {
     if (isProjectItem) {
@@ -630,7 +656,7 @@ export function TransactionsManager() {
   // Divide transactions by date / source
   const today = new Date().toISOString().split('T')[0];
   const sortedTransactions = sortTransactionsDesc(transactions);
-  const unverifiedCount = transactions.filter(t => t.needsReview).length;
+  const unverifiedCount = transactions.filter(t => isTransactionNeedingReview(t, today, reviewRules)).length;
 
   // Upcoming / future items ordered soonest-first
   const futureTransactions = sortTransactionsAsc(
@@ -1110,39 +1136,18 @@ export function TransactionsManager() {
   const estimatesOnly = useMemo(() => recurringTransactions.filter((rt) => rt.isEstimate), [recurringTransactions]);
 
   const unverifiedTransactions = useMemo(
-    () => sortedTransactions.filter((t) => t.needsReview),
-    [sortedTransactions],
+    () => sortedTransactions.filter((t) => isTransactionNeedingReview(t, today, reviewRules)),
+    [sortedTransactions, today, reviewRules],
   );
-  const firstUnverified = unverifiedTransactions[0] ?? null;
   const unverifiedPastCount = useMemo(
-    () => pastRegular.filter((t) => t.needsReview).length,
-    [pastRegular],
-  );
-  const unverifiedUpcomingCount = useMemo(
-    () => futureTransactions.filter((t) => t.needsReview).length,
-    [futureTransactions],
+    () => pastRegular.filter((t) => isTransactionNeedingReview(t, today, reviewRules)).length,
+    [pastRegular, today, reviewRules],
   );
 
   const fluxShape = useMemo(
     () => (unverifiedCount > 0 ? buildTriagePulseShape(unverifiedCount) : buildPrismBloomShape()),
     [unverifiedCount],
   );
-
-  const handleJumpToTriage = useCallback(() => {
-    if (unverifiedPastCount > 0) {
-      setActiveLens('history');
-      if (hiddenUnverifiedPastCount > 0) {
-        setPastFilterPreset('all');
-        setCustomFrom('');
-        setCustomTo('');
-      }
-    } else if (unverifiedUpcomingCount > 0) {
-      setActiveLens('upcoming');
-    }
-    requestAnimationFrame(() => {
-      lensSheetRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
-  }, [unverifiedPastCount, unverifiedUpcomingCount, hiddenUnverifiedPastCount]);
 
   return (
     <div className="space-y-7">
@@ -1183,73 +1188,108 @@ export function TransactionsManager() {
         </div>
       </header>
 
-      {/* Pinned Triage Sunset Strip (only when unverified items exist) */}
-      {unverifiedCount > 0 && (
-        <div
-          role="region"
-          aria-label="Transactions needing review"
-          className="rounded-3xl bg-[#FEF5E4] px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
-        >
-          <div className="flex items-start sm:items-center gap-3 min-w-0">
-            <span className="mt-1.5 sm:mt-0 h-2.5 w-2.5 rounded-full bg-[#B45309] shrink-0" />
-            <div className="min-w-0 space-y-0.5">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-semibold text-[#78350F] tabular-nums">
-                <span>
-                  {unverifiedCount} {unverifiedCount === 1 ? 'transaction needs' : 'transactions need'} review
-                </span>
-                {(unverifiedPastCount > 0 || unverifiedUpcomingCount > 0) && (
-                  <span className="text-xs font-medium text-foreground/75">
-                    ({[
-                      unverifiedPastCount > 0 ? `${unverifiedPastCount} in history` : null,
-                      unverifiedUpcomingCount > 0 ? `${unverifiedUpcomingCount} upcoming` : null,
-                    ].filter(Boolean).join(', ')})
-                  </span>
-                )}
-              </div>
-              {firstUnverified && (
-                <p className="text-xs text-foreground/75 truncate tabular-nums">
-                  Next: <span className="font-medium text-foreground">{firstUnverified.description}</span> · {formatCurrency(firstUnverified.amount, firstUnverified.currency)} · {formatDisplayDate(firstUnverified.date)}
-                </p>
-              )}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {firstUnverified && (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => confirmTx(firstUnverified.id)}
-                className="bg-white text-emerald-800 hover:bg-white/90"
-              >
-                <Check className="h-3.5 w-3.5" />
-                Confirm Next
-              </Button>
-            )}
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={handleJumpToTriage}
-              className="bg-white/80 text-[#78350F] hover:bg-white"
-            >
-              <ArrowDownRight className="h-3.5 w-3.5" />
-              Jump to Review
-            </Button>
-            {unverifiedCount > 1 && (
-              <Button
-                type="button"
-                size="sm"
-                onClick={confirmAllUnverified}
-                className="bg-amber-800 text-white hover:bg-amber-900"
-              >
-                <CheckCheck className="h-3.5 w-3.5" />
-                Confirm All ({unverifiedCount})
-              </Button>
-            )}
-          </div>
-        </div>
+      {/* Needs Review Queue (only when unverified items exist) */}
+      {unverifiedTransactions.length > 0 && (
+        <NeedsReviewQueue
+          transactions={unverifiedTransactions}
+          accounts={accounts}
+          accountById={accountById}
+          projects={projects}
+          projectItems={projectItems}
+          recurringById={recurringById}
+          existingCategories={existingCategories}
+          hasMergeCandidates={hasMergeCandidates}
+          reviewLayout={reviewLayout}
+          reviewRules={reviewRules}
+          surface="amber"
+          showHeader
+          futureMatchByTxId={futureMatchByTxId}
+          recurringMatchByTxId={recurringMatchByTxId}
+          projectItemMatchByTxId={projectItemMatchByTxId}
+          projectSuggestionByTxId={projectSuggestionByTxId}
+          onConfirm={confirmTx}
+          onConfirmReady={(ids) => {
+            if (ids.length === 0) return;
+            updateTransactionsBatch(ids, { paid: true, needsReview: false });
+            triggerImpulse(0.75);
+            toast.success(`Confirmed ${ids.length} ready transaction${ids.length === 1 ? '' : 's'}`);
+          }}
+          onConfirmWithAmount={(tx, amount, description, currency) => {
+            const nextDescription = description?.trim() || tx.description;
+            const nextCurrency = currency || tx.currency;
+            const amountChanged = Math.abs(amount - tx.amount) > 0.001;
+            const currencyChanged = nextCurrency !== tx.currency;
+            const descriptionChanged = nextDescription !== tx.description;
+            updateTransaction({ ...tx, description: nextDescription, amount, currency: nextCurrency, paid: true, needsReview: false });
+            triggerImpulse(0.6);
+            if (amountChanged || currencyChanged) {
+              toast.success(`Saved ${formatCurrency(amount, nextCurrency)} & confirmed`);
+            } else if (descriptionChanged) {
+              toast.success(`Saved "${nextDescription}" & confirmed`);
+            } else {
+              toast.success('Transaction confirmed');
+            }
+          }}
+          onAccountSelect={(tx, accId, autoConfirm) => {
+            if (autoConfirm) {
+              updateTransaction({ ...tx, accountId: accId, paid: true, needsReview: false });
+              triggerImpulse(0.55);
+              toast.success('Account set & confirmed');
+            } else {
+              handleAccountSelectForTx(tx, accId);
+            }
+          }}
+          onCategorySelect={handleCategorySelectForTx}
+          onLinkToProject={handleLinkToProjectForTx}
+          onAssignProject={(tx, projId, estId, autoConfirm) => {
+            if (autoConfirm) {
+              updateTransaction({ ...tx, projectId: projId, estimateBudgetId: estId, paid: true, needsReview: false });
+              triggerImpulse(0.55);
+              const proj = projects.find(p => p.id === projId);
+              const est = estId ? projectItems.find(i => i.id === estId) : undefined;
+              toast.success(
+                proj && est
+                  ? `Assigned to "${proj.name} › ${est.description}"`
+                  : proj
+                    ? `Assigned to "${proj.name}"`
+                    : 'Project assigned & confirmed',
+              );
+            } else {
+              handleApplyProjectSuggestion(tx, projId, estId);
+            }
+          }}
+          onCreateProject={(name) => addProject({ name })}
+          onOpenMergeFuture={(tx, futureId) => {
+            setMergeFutureTx(tx);
+            setMergeFutureInitialId(futureId);
+            setMergeFutureOpen(true);
+          }}
+          onDismissFutureMatch={dismissFutureMatch}
+          onOpenLinkRecurring={(tx, ruleId) => {
+            setLinkRecurringTx(tx);
+            setLinkRecurringInitialRuleId(ruleId);
+            setLinkRecurringOpen(true);
+          }}
+          onDismissRecurringMatch={dismissRecurringMatch}
+          onMergeProjectItem={handleMergeProjectItem}
+          onDismissProjectItemMatch={dismissProjectItemMatch}
+          onDismissProjectSuggestion={dismissProjectSuggestion}
+          onDidNotPay={(tx) => {
+            deleteTransaction(tx.id);
+            toast.success(tx.recurringId ? `Skipped "${tx.description}"` : `Removed "${tx.description}"`);
+          }}
+          onDefer={(tx, nextDate) => {
+            const todayStr = new Date().toISOString().split('T')[0];
+            const stillOverdue = nextDate < todayStr;
+            updateTransaction({ ...tx, date: nextDate, paid: false, needsReview: stillOverdue });
+            toast.success(`Deferred "${tx.description}" to ${formatDisplayDate(nextDate)}`);
+          }}
+          onEdit={openEditTx}
+          onDelete={(tx) => {
+            setTxToDelete(tx);
+            setDeleteTxDialogOpen(true);
+          }}
+        />
       )}
 
       {/* Unified 4-Lens Switcher */}
@@ -1427,7 +1467,16 @@ export function TransactionsManager() {
                   ? 'No past transactions yet.'
                   : 'No transactions found for the selected date range.'}
               </p>
-              {pastTransactions.length > 0 && pastFilterPreset !== 'all' && (
+              {pastTransactions.length === 0 ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="bg-white hover:bg-white/90"
+                  onClick={openAddTx}
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add manually
+                </Button>
+              ) : pastFilterPreset !== 'all' && (
                 <Button
                   variant="secondary"
                   size="sm"
@@ -1599,7 +1648,7 @@ export function TransactionsManager() {
                 </span>
               </div>
               <p className="text-sm text-muted-foreground">
-                Planned income and expenses ordered soonest first.
+                Planned income and expenses.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
@@ -1613,9 +1662,11 @@ export function TransactionsManager() {
                   <span>Select all</span>
                 </label>
               )}
-              <Button size="sm" onClick={openAddTx}>
-                <Plus className="h-3.5 w-3.5" /> Add Planned
-              </Button>
+              {futureFeedRows.length > 0 && (
+                <Button size="sm" onClick={openAddTx}>
+                  <Plus className="h-3.5 w-3.5" /> Add Planned
+                </Button>
+              )}
             </div>
           </div>
 
@@ -1624,7 +1675,7 @@ export function TransactionsManager() {
               <EmptyLedgerArt className="w-24 h-auto" />
               <p className="text-sm text-muted-foreground">No upcoming transactions planned yet.</p>
               <Button size="sm" variant="secondary" className="bg-white hover:bg-white/90" onClick={openAddTx}>
-                <Plus className="h-3.5 w-3.5" /> Add Transaction
+                <Plus className="h-3.5 w-3.5" /> Add Planned
               </Button>
             </div>
           ) : transactionsLayout === 'table' ? (
@@ -1789,23 +1840,34 @@ export function TransactionsManager() {
                   : 'Repeating income, bills, and transfers.'}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <SegmentedControl
-                ariaLabel="Recurring view mode"
-                value={recurringView}
-                onValueChange={setRecurringView}
-                options={[
-                  { value: 'list', label: <><List className="h-3.5 w-3.5" /><span>List</span></> },
-                  { value: 'category', label: <><Layers className="h-3.5 w-3.5" /><span>By Category</span></> },
-                ]}
-              />
-              <Button size="sm" onClick={openAddRt}>
+            {recurringOnly.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <SegmentedControl
+                  ariaLabel="Recurring view mode"
+                  className="bg-black/[0.06]"
+                  value={recurringView}
+                  onValueChange={setRecurringView}
+                  options={[
+                    { value: 'list', label: <><List className="h-3.5 w-3.5" /><span>List</span></> },
+                    { value: 'category', label: <><Layers className="h-3.5 w-3.5" /><span>By Category</span></> },
+                  ]}
+                />
+                <Button size="sm" onClick={openAddRt}>
+                  <Plus className="h-3.5 w-3.5" /> Add Recurring
+                </Button>
+              </div>
+            )}
+          </div>
+
+          {recurringOnly.length === 0 ? (
+            <div className="py-10 flex flex-col items-center text-center gap-3">
+              <EmptyLedgerArt className="w-24 h-auto" />
+              <p className="text-sm text-muted-foreground">No recurring schedules yet.</p>
+              <Button size="sm" variant="secondary" className="bg-white hover:bg-white/90" onClick={openAddRt}>
                 <Plus className="h-3.5 w-3.5" /> Add Recurring
               </Button>
             </div>
-          </div>
-
-          {recurringView === 'category' ? (
+          ) : recurringView === 'category' ? (
             <RecurringCategoryView
               recurringTransactions={recurringTransactions}
               existingCategories={existingCategories}
@@ -1859,7 +1921,7 @@ export function TransactionsManager() {
                 </span>
               </div>
               <p className="text-sm text-muted-foreground">
-                Daily-prorated expense and revenue forecasts — never written as past entries.
+                These are not real transactions — they are rough daily spending or income estimates used in your future balance.
               </p>
             </div>
             <Button size="sm" onClick={openAddEstimate}>
@@ -1926,7 +1988,7 @@ export function TransactionsManager() {
           <div className="space-y-4">
             {rtForm.isEstimate && (
               <div className="rounded-2xl bg-[#E8F4FD] px-3.5 py-2.5 text-xs text-[#0C4A6E]">
-                Used only as a daily-prorated reference for future projections. It will never generate past transactions.
+                Not a real transaction — just a rough daily estimate used in your future balance.
               </div>
             )}
             <div>

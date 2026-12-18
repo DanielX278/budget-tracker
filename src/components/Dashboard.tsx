@@ -1,5 +1,5 @@
-import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
-import { Plus, ChevronDown, Mail, Smartphone, EyeOff, Calendar, RefreshCw, Calculator } from 'lucide-react';
+import { Fragment, useEffect, useRef, useState, useCallback, useMemo, type CSSProperties, type ReactNode } from 'react';
+import { Plus, Calculator, ChevronDown, EyeOff, Repeat, RefreshCw } from 'lucide-react';
 import { useProjection } from '@/hooks/useProjection';
 import { useData } from '@/contexts/DataContext';
 import { useAtmosphere } from '@/contexts/AtmosphereContext';
@@ -16,7 +16,7 @@ import {
   type FutureMatchCandidate,
   type RecurringOccurrenceMatchCandidate,
 } from '@/lib/future-matcher';
-import type { Currency, Project, ProjectItem, RecurringTransaction, Transaction } from '@/lib/types';
+import type { Currency, ProjectItem, RecurringTransaction, Transaction } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { PaidStatusToggle } from '@/components/ui/PaidStatusToggle';
 import { ExpenseDescription } from '@/components/ui/ExpenseDescription';
@@ -27,6 +27,8 @@ import {
   useRecentlySettled,
 } from '@/lib/expense-status';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
 import {
   cn,
@@ -52,62 +54,24 @@ import {
 import {
   findBestProjectItemMatch,
   findBestProjectSuggestion,
-  isProjectActiveOnDate,
   type ProjectItemMatch,
   type ProjectSuggestion,
 } from '@/lib/project-matcher';
 import { getEffectiveCashflowType } from '@/lib/transfer-utils';
-import { CashflowBridgeHero, type SpotlightProjectPreview } from '@/components/dashboard/CashflowBridgeHero';
-import { CashflowBreakdownSheet } from '@/components/dashboard/CashflowBreakdownSheet';
+import { isTransactionNeedingReview } from '@/lib/review-reasons';
+import { ConcaveBridge, CurrentCashCard, DashboardForecastPipeline } from '@/components/dashboard/DashboardForecastPipeline';
+import { DashboardSettings } from '@/components/dashboard/DashboardSettings';
 import { NeedsReviewBanner } from '@/components/dashboard/NeedsReviewBanner';
+import {
+  RecentTransactionsSettings,
+  loadRecentTxViewConfig,
+  saveRecentTxViewConfig,
+  type RecentTxViewConfig,
+} from '@/components/dashboard/RecentTransactionsSettings';
 
-const DAY_MS = 86_400_000;
-
-function parseIsoUtcMs(iso: string): number {
-  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
-  return Date.UTC(y, m - 1, d);
-}
-
-function computeProjectBudgetProgress(
-  project: Project,
-  projectItems: ProjectItem[],
-  baseCurrency: Currency,
-) {
-  const items = projectItems.filter(i => i.projectId === project.id && !i.ignored);
-  const standaloneItems = items.filter(i => !i.isEstimate && !i.parentEstimateId && i.type !== 'revenue' && i.type !== 'transfer');
-  const estimateBudgets = items.filter(i => i.isEstimate && i.type !== 'revenue');
-
-  let paidBudget = 0;
-  let remainingBudget = 0;
-  let totalBudget = 0;
-
-  for (const item of standaloneItems) {
-    const inBase = convertCurrency(item.amount, item.currency, baseCurrency);
-    totalBudget += inBase;
-    if (item.paid) paidBudget += inBase;
-    else remainingBudget += inBase;
-  }
-
-  for (const est of estimateBudgets) {
-    const calc = getEstimateBudgetCalculations(est, projectItems, baseCurrency);
-    totalBudget += calc.effectiveAmountCHF;
-    paidBudget += calc.effectivePaidCHF;
-    remainingBudget += calc.effectiveUnpaidCHF;
-  }
-
-  const emergencyReserve = getProjectEmergencyAmount(project, projectItems, baseCurrency);
-  totalBudget += emergencyReserve;
-  remainingBudget += emergencyReserve;
-
-  const budgetProgressPct = totalBudget > 0 ? Math.min(100, Math.round((paidBudget / totalBudget) * 100)) : 0;
-
-  return {
-    totalBudget,
-    paidBudget,
-    remainingBudget,
-    budgetProgressPct,
-  };
-}
+// Exact Needs Review amber surface and a mostly-yellow end tint with a subtle hint of the emerald-700 confirm button
+const REVIEW_SURFACE_AMBER = '#FFFBEB';
+const REVIEW_IMPULSE_END_TINT = '#E3EEDD';
 
 export function Dashboard() {
   const { settledIds, triggerIfSettling } = useRecentlySettled();
@@ -122,16 +86,19 @@ export function Dashboard() {
     baseCurrency, ratesVersion,
     projectionMonths: selectedMonths, setProjectionMonths,
     projectionDate: selectedDate, setProjectionDate,
+    dashboardForecastLayout, setDashboardForecastLayout,
+    dashboardSeparateCurrentCash, setDashboardSeparateCurrentCash,
+    reviewLayout, setReviewLayout, reviewRules,
   } = useData();
   const projection = useProjection();
+  const projection12m = useProjection(12);
 
-  // Hovered/focused project preview for the single Runway FluxKnot
-  const [spotlightProject, setSpotlightProject] = useState<SpotlightProjectPreview | null>(null);
-
-  // Reconcile Balances dialog state
+  // Reconcile, Project & Quick Calc dialog state
   const [reconcileDialogOpen, setReconcileDialogOpen] = useState(false);
-
-  // Ephemeral Quick Calc overlay (shared in-memory state with Projects)
+  const [projectDialogOpen, setProjectDialogOpen] = useState(false);
+  const [projectName, setProjectName] = useState('');
+  const [projectStartDate, setProjectStartDate] = useState('');
+  const [projectEndDate, setProjectEndDate] = useState('');
   const [quickCalcOpen, setQuickCalcOpen] = useState(false);
   const [quickCalcState, setQuickCalcStateRaw] = useState<QuickCalcState>(() => getInMemoryQuickCalcState());
   const setQuickCalcState: React.Dispatch<React.SetStateAction<QuickCalcState>> = useCallback((action) => {
@@ -146,7 +113,15 @@ export function Dashboard() {
     [quickCalcState],
   );
 
+  // Recent Transactions card view preferences
+  const [recentTxView, setRecentTxView] = useState<RecentTxViewConfig>(loadRecentTxViewConfig);
+  const handleRecentTxViewChange = useCallback((next: RecentTxViewConfig) => {
+    setRecentTxView(next);
+    saveRecentTxViewConfig(next);
+  }, []);
+
   const accountById = useMemo(() => new Map(accounts.map(a => [a.id, a])), [accounts]);
+  const projectById = useMemo(() => new Map(projects.map(p => [p.id, p])), [projects]);
   const visibleAccounts = useMemo(
     () =>
       accounts
@@ -158,17 +133,10 @@ export function Dashboard() {
         ),
     [accounts, baseCurrency],
   );
-  const totalPositiveAccountBalance = useMemo(
-    () =>
-      visibleAccounts.reduce(
-        (sum, acc) => sum + Math.max(0, convertCurrency(acc.balance, acc.currency, baseCurrency)),
-        0,
-      ),
-    [visibleAccounts, baseCurrency],
-  );
 
-  // Transaction dialog state (add + edit)
+  // Transaction dialog state (add + plan + edit)
   const [txDialogOpen, setTxDialogOpen] = useState(false);
+  const [txDialogMode, setTxDialogMode] = useState<'add' | 'plan'>('add');
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
 
   // Delete transaction dialog state
@@ -190,47 +158,65 @@ export function Dashboard() {
   const [dismissedProjectSuggestions, setDismissedProjectSuggestions] = useState<Set<string>>(new Set());
   const [pendingProjectMerge, setPendingProjectMerge] = useState<{ tx: Transaction; match: ProjectItemMatch } | null>(null);
 
-  // Active-today spotlight inline drawer toggle
-  const [openSpotlightIds, setOpenSpotlightIds] = useState<Set<string>>(new Set());
-  const toggleSpotlightDrawer = useCallback((projectId: string) => {
-    setOpenSpotlightIds(prev => {
-      const next = new Set(prev);
-      if (next.has(projectId)) next.delete(projectId); else next.add(projectId);
-      return next;
-    });
-  }, []);
-
-  const dismissFutureMatch = useCallback((txId: string) => {
+  const dismissFutureMatch = useCallback((txId: string, autoConfirm = false) => {
     setDismissedFutureMatches(prev => {
       const next = new Set(prev);
       next.add(txId);
       return next;
     });
-  }, []);
+    if (autoConfirm) {
+      const tx = transactions.find(t => t.id === txId);
+      if (tx) {
+        updateTransaction({ ...tx, paid: true, needsReview: false });
+        toast.success('Kept separate & confirmed');
+      }
+    }
+  }, [transactions, updateTransaction]);
 
-  const dismissRecurringMatch = useCallback((txId: string) => {
+  const dismissRecurringMatch = useCallback((txId: string, autoConfirm = false) => {
     setDismissedRecurringMatches(prev => {
       const next = new Set(prev);
       next.add(txId);
       return next;
     });
-  }, []);
+    if (autoConfirm) {
+      const tx = transactions.find(t => t.id === txId);
+      if (tx) {
+        updateTransaction({ ...tx, paid: true, needsReview: false });
+        toast.success('Kept separate & confirmed');
+      }
+    }
+  }, [transactions, updateTransaction]);
 
-  const dismissProjectItemMatch = useCallback((txId: string) => {
+  const dismissProjectItemMatch = useCallback((txId: string, autoConfirm = false) => {
     setDismissedProjectItemMatches(prev => {
       const next = new Set(prev);
       next.add(txId);
       return next;
     });
-  }, []);
+    if (autoConfirm) {
+      const tx = transactions.find(t => t.id === txId);
+      if (tx) {
+        updateTransaction({ ...tx, paid: true, needsReview: false });
+        toast.success('Kept separate & confirmed');
+      }
+    }
+  }, [transactions, updateTransaction]);
 
-  const dismissProjectSuggestion = useCallback((txId: string) => {
+  const dismissProjectSuggestion = useCallback((txId: string, autoConfirm = false) => {
     setDismissedProjectSuggestions(prev => {
       const next = new Set(prev);
       next.add(txId);
       return next;
     });
-  }, []);
+    if (autoConfirm) {
+      const tx = transactions.find(t => t.id === txId);
+      if (tx) {
+        updateTransaction({ ...tx, paid: true, needsReview: false });
+        toast.success('Confirmed without project');
+      }
+    }
+  }, [transactions, updateTransaction]);
 
   const recurringById = useMemo(
     () => new Map(recurringTransactions.map(rt => [rt.id, rt])),
@@ -245,15 +231,65 @@ export function Dashboard() {
     return Array.from(set);
   }, [categories, transactions, recurringTransactions]);
 
+  // Column vertical anchor: centers columns normally, then pins both columns' top offsets
+  // once Cash Flow Breakdown is open so inner dropdowns expand strictly downward without shifting the cursor or left column
+  const gridRef = useRef<HTMLDivElement>(null);
+  const leftColRef = useRef<HTMLDivElement>(null);
+  const rightColRef = useRef<HTMLDivElement>(null);
+  const isBreakdownOpenRef = useRef(false);
+  const [columnAnchor, setColumnAnchor] = useState<{ left: number; right: number } | null>(null);
+
+  const lockColumnAnchor = useCallback(() => {
+    if (typeof window === 'undefined' || !window.matchMedia('(min-width: 1024px)').matches) return;
+    const grid = gridRef.current;
+    const left = leftColRef.current;
+    const right = rightColRef.current;
+    if (!grid || !left || !right) return;
+    const gridTop = grid.getBoundingClientRect().top;
+    const leftTop = Math.max(0, Math.round(left.getBoundingClientRect().top - gridTop));
+    const rightTop = Math.max(0, Math.round(right.getBoundingClientRect().top - gridTop));
+    setColumnAnchor({ left: leftTop, right: rightTop });
+  }, []);
+
+  const handleBreakdownOpenChange = useCallback((open: boolean) => {
+    isBreakdownOpenRef.current = open;
+    if (!open) {
+      setColumnAnchor(null);
+    }
+  }, []);
+
+  const handleBreakdownOpenSettled = useCallback(() => {
+    if (isBreakdownOpenRef.current) {
+      lockColumnAnchor();
+    }
+  }, [lockColumnAnchor]);
+
+  const handleBreakdownCloseSettled = useCallback(() => {
+    setOpenBlocks(prev => (prev.size > 0 ? new Set() : prev));
+  }, []);
+
+  useEffect(() => {
+    setColumnAnchor(null);
+  }, [dashboardSeparateCurrentCash, dashboardForecastLayout]);
+
+  useEffect(() => {
+    const onResize = () => setColumnAnchor(null);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
   // Dropdown open state for Cash Flow Breakdown blocks
   const [openBlocks, setOpenBlocks] = useState<Set<string>>(new Set());
   const toggleBlock = useCallback((key: string) => {
+    if (isBreakdownOpenRef.current && !columnAnchor) {
+      lockColumnAnchor();
+    }
     setOpenBlocks(prev => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key); else next.add(key);
       return next;
     });
-  }, []);
+  }, [columnAnchor, lockColumnAnchor]);
 
   // Expanded preview state for Active Projects sheet
   const [openProjects, setOpenProjects] = useState<Set<string>>(new Set());
@@ -265,36 +301,6 @@ export function Dashboard() {
     });
   }, []);
 
-  // Derived dates and unverified queue
-  const today = new Date().toISOString().split('T')[0];
-  const unverifiedTransactions = useMemo(
-    () => sortTransactionsDesc(transactions.filter(t => t.needsReview)),
-    [transactions],
-  );
-
-  // Track dialog-driven triage resolution (MergeFutureDialog / LinkRecurringDialog) cleanly without double-firing
-  const handledTriageSignalRef = useRef(false);
-  const prevUnverifiedCountRef = useRef(unverifiedTransactions.length);
-
-  useEffect(() => {
-    const prev = prevUnverifiedCountRef.current;
-    const curr = unverifiedTransactions.length;
-    prevUnverifiedCountRef.current = curr;
-
-    if (handledTriageSignalRef.current) {
-      handledTriageSignalRef.current = false;
-      return;
-    }
-
-    if (prev > 0 && curr < prev) {
-      if (curr === 0) {
-        triggerBloom({ paletteOverride: 'forest', strength: 0.95 });
-      } else {
-        triggerImpulse(0.85);
-      }
-    }
-  }, [unverifiedTransactions.length, triggerBloom, triggerImpulse]);
-
   const activeProjectsSummary = useMemo(() => {
     void ratesVersion;
     return projects
@@ -302,56 +308,8 @@ export function Dashboard() {
       .map(project => ({
         project,
         summary: getProjectUnpaidSummary(project.id, projectItems, baseCurrency),
-        budget: computeProjectBudgetProgress(project, projectItems, baseCurrency),
       }));
   }, [projects, projectItems, baseCurrency, ratesVersion]);
-
-  // Context-Adaptive State B: Active Today Projects spanning today's date
-  const activeTodayProjects = useMemo(() => {
-    void ratesVersion;
-    const todayMs = parseIsoUtcMs(today);
-    return activeProjectsSummary
-      .filter(({ project }) => !project.ignored && isProjectActiveOnDate(project, today))
-      .map(({ project, summary, budget }) => {
-        const startIso = project.startDate?.slice(0, 10);
-        const endIso = project.endDate?.slice(0, 10);
-        let dateProgressPct: number | null = null;
-        let dayLabel = 'Active today';
-        let daysLeftLabel: string | null = null;
-        let rangeLabel = '';
-
-        if (startIso && endIso) {
-          const low = startIso <= endIso ? startIso : endIso;
-          const high = startIso <= endIso ? endIso : startIso;
-          const startMs = parseIsoUtcMs(low);
-          const endMs = parseIsoUtcMs(high);
-          const totalDays = Math.max(1, Math.round((endMs - startMs) / DAY_MS) + 1);
-          const elapsedDays = Math.min(totalDays, Math.max(1, Math.round((todayMs - startMs) / DAY_MS) + 1));
-          const daysRemaining = Math.max(0, totalDays - elapsedDays);
-          dateProgressPct = Math.round((elapsedDays / totalDays) * 100);
-          dayLabel = `Day ${elapsedDays} of ${totalDays}`;
-          daysLeftLabel = daysRemaining === 0 ? 'Ends today' : `${daysRemaining}d left`;
-          rangeLabel = `${formatDisplayDate(low)} – ${formatDisplayDate(high)}`;
-        } else if (startIso) {
-          rangeLabel = `Started ${formatDisplayDate(startIso)}`;
-        } else if (endIso) {
-          const endMs = parseIsoUtcMs(endIso);
-          const daysRemaining = Math.max(0, Math.round((endMs - todayMs) / DAY_MS));
-          daysLeftLabel = daysRemaining === 0 ? 'Ends today' : `${daysRemaining}d left`;
-          rangeLabel = `Ends ${formatDisplayDate(endIso)}`;
-        }
-
-        return {
-          project,
-          summary,
-          budget,
-          dateProgressPct,
-          dayLabel,
-          daysLeftLabel,
-          rangeLabel,
-        };
-      });
-  }, [activeProjectsSummary, today, ratesVersion]);
 
   const handleMonthsChange = useCallback((months: number) => {
     setProjectionMonths(months);
@@ -363,31 +321,141 @@ export function Dashboard() {
     triggerBloom({ strength: 0.45 });
   }, [setProjectionDate, triggerBloom]);
 
+  const handleAddProject = useCallback(() => {
+    const trimmed = projectName.trim();
+    if (!trimmed) {
+      toast.error('Please enter a project name');
+      return;
+    }
+    const startDate = projectStartDate || undefined;
+    const endDate = projectEndDate || undefined;
+    if (startDate && endDate && endDate < startDate) {
+      toast.error('End date must be on or after start date');
+      return;
+    }
+    addProject({ name: trimmed, startDate, endDate });
+    toast.success('Project created');
+    setProjectDialogOpen(false);
+    setProjectName('');
+    setProjectStartDate('');
+    setProjectEndDate('');
+  }, [projectName, projectStartDate, projectEndDate, addProject]);
+
   const openAddTx = useCallback(() => {
     setEditingTx(null);
+    setTxDialogMode('add');
+    setTxDialogOpen(true);
+  }, []);
+
+  const openPlanTx = useCallback(() => {
+    setEditingTx(null);
+    setTxDialogMode('plan');
     setTxDialogOpen(true);
   }, []);
 
   const openEditTx = useCallback((tx: Transaction) => {
     setEditingTx(tx);
+    setTxDialogMode('add');
     setTxDialogOpen(true);
   }, []);
 
-  const confirmTx = useCallback((id: string) => {
+  // Contiguous yellow-to-soft-green impulse flowing from Needs Review into Recent Transactions and rebounding back up
+  const reviewColumnRef = useRef<HTMLDivElement>(null);
+  const recentTxSectionRef = useRef<HTMLElement>(null);
+  const [reviewImpulse, setReviewImpulse] = useState<{ id: number } | null>(null);
+  const triggerReviewImpulse = useCallback(() => {
+    setReviewImpulse((prev) => ({ id: (prev?.id ?? 0) + 1 }));
+  }, []);
+
+  useEffect(() => {
+    if (!reviewImpulse) return;
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion) {
+      setReviewImpulse(null);
+      return;
+    }
+
+    const columnEl = reviewColumnRef.current;
+    const cardEl = recentTxSectionRef.current;
+    if (!columnEl || !cardEl) {
+      setReviewImpulse(null);
+      return;
+    }
+
+    const BRIDGE_H = 26;
+    const FEATHER_PX = 64;
+    const DURATION_MS = 960;
+    const TURN_T = 0.46;
+    const hasBridge = columnEl.querySelector('[data-review-bridge="true"]') !== null;
+    const bridgeH = hasBridge ? BRIDGE_H : 0;
+    const cardH = cardEl.offsetHeight || 360;
+    const totalDist = bridgeH + cardH + FEATHER_PX;
+
+    let rafId = 0;
+    const startTime = performance.now();
+
+    const applyWave = (frontY: number) => {
+      const bridgeY = Math.min(frontY, BRIDGE_H + FEATHER_PX) - (BRIDGE_H + FEATHER_PX);
+      const cardFade = frontY - bridgeH;
+      const cardSolid = cardFade - FEATHER_PX;
+      columnEl.style.setProperty('--review-bridge-y', `${bridgeY.toFixed(2)}px`);
+      columnEl.style.setProperty('--review-card-solid', `${cardSolid.toFixed(2)}px`);
+      columnEl.style.setProperty('--review-card-fade', `${cardFade.toFixed(2)}px`);
+    };
+
+    applyWave(0);
+
+    const step = (now: number) => {
+      const t = Math.min(1, (now - startTime) / DURATION_MS);
+      let frontY: number;
+      if (t <= TURN_T) {
+        const u = t / TURN_T;
+        const eased = 1 - Math.pow(1 - u, 3);
+        frontY = eased * totalDist;
+      } else {
+        const u = (t - TURN_T) / (1 - TURN_T);
+        const eased = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+        frontY = (1 - eased) * totalDist;
+      }
+
+      applyWave(frontY);
+
+      if (t < 1) {
+        rafId = window.requestAnimationFrame(step);
+      } else {
+        setReviewImpulse((current) => (current?.id === reviewImpulse.id ? null : current));
+      }
+    };
+
+    rafId = window.requestAnimationFrame(step);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      columnEl.style.removeProperty('--review-bridge-y');
+      columnEl.style.removeProperty('--review-card-solid');
+      columnEl.style.removeProperty('--review-card-fade');
+    };
+  }, [reviewImpulse]);
+
+  const confirmTx = useCallback((id: string, positive = true) => {
     const tx = transactions.find(t => t.id === id);
     if (tx) {
       const wasUnpaid = !tx.paid;
-      const isClearingLast = unverifiedTransactions.length === 1 && unverifiedTransactions[0].id === id;
-      handledTriageSignalRef.current = true;
+      const todayStr = new Date().toISOString().split('T')[0];
+      const remaining = transactions.filter(
+        t => t.id !== id && isTransactionNeedingReview(t, todayStr, reviewRules),
+      ).length;
       updateTransaction({ ...tx, paid: true, needsReview: false });
-      if (isClearingLast) {
+      if (positive) triggerReviewImpulse();
+      toast.success(wasUnpaid ? 'Transaction marked as paid & confirmed' : 'Transaction confirmed');
+      if (remaining === 0) {
         triggerBloom({ paletteOverride: 'forest', strength: 0.95 });
       } else {
         triggerImpulse(0.85);
       }
-      toast.success(wasUnpaid ? 'Transaction marked as paid & confirmed' : 'Transaction confirmed');
     }
-  }, [transactions, unverifiedTransactions, updateTransaction, triggerBloom, triggerImpulse]);
+  }, [transactions, reviewRules, updateTransaction, triggerReviewImpulse, triggerBloom, triggerImpulse]);
 
   const futureMatchByTxId = useMemo(() => {
     const map = new Map<string, FutureMatchCandidate>();
@@ -449,19 +517,13 @@ export function Dashboard() {
     match: ProjectItemMatch,
     useItemAmount: boolean,
   ) => {
-    const isClearingLast = tx.needsReview && unverifiedTransactions.length === 1 && unverifiedTransactions[0].id === tx.id;
-    handledTriageSignalRef.current = true;
     mergeTransactionWithProjectItem(tx.id, match.item.id, { useItemName: true, useItemAmount });
-    if (isClearingLast) {
-      triggerBloom({ paletteOverride: 'forest', strength: 0.95 });
-    } else {
-      triggerImpulse(0.85);
-    }
+    triggerReviewImpulse();
     const path = match.parentEstimate
       ? `${match.project.name} > ${match.parentEstimate.description} > ${match.item.description}`
       : `${match.project.name} > ${match.item.description}`;
     toast.success(`Merged with "${path}" & verified`);
-  }, [mergeTransactionWithProjectItem, unverifiedTransactions, triggerBloom, triggerImpulse]);
+  }, [mergeTransactionWithProjectItem, triggerReviewImpulse]);
 
   const handleMergeProjectItem = useCallback((tx: Transaction, match: ProjectItemMatch) => {
     if (tx.currency !== match.item.currency) {
@@ -490,21 +552,68 @@ export function Dashboard() {
     updateTransaction({ ...tx, projectId, estimateBudgetId });
   }, [updateTransaction]);
 
+  const handleConfirmWithAmount = useCallback((tx: Transaction, amount: number, description?: string, currency?: Currency, positive = true) => {
+    const nextDescription = description?.trim() || tx.description;
+    const nextCurrency = currency || tx.currency;
+    const amountChanged = Math.abs(amount - tx.amount) > 0.001;
+    const currencyChanged = nextCurrency !== tx.currency;
+    const descriptionChanged = nextDescription !== tx.description;
+    updateTransaction({ ...tx, description: nextDescription, amount, currency: nextCurrency, paid: true, needsReview: false });
+    if (positive) triggerReviewImpulse();
+    if (amountChanged || currencyChanged) {
+      toast.success(`Saved ${formatCurrency(amount, nextCurrency)} & confirmed`);
+    } else if (descriptionChanged) {
+      toast.success(`Saved "${nextDescription}" & confirmed`);
+    } else {
+      toast.success('Transaction confirmed');
+    }
+  }, [updateTransaction, triggerReviewImpulse]);
+
+  const handleDidNotPay = useCallback((tx: Transaction) => {
+    deleteTransaction(tx.id);
+    toast.success(tx.recurringId ? `Skipped "${tx.description}"` : `Removed "${tx.description}"`);
+  }, [deleteTransaction]);
+
+  const handleDeferTransaction = useCallback((tx: Transaction, nextDate: string) => {
+    const todayStr = new Date().toISOString().split('T')[0];
+    const stillOverdue = nextDate < todayStr;
+    updateTransaction({ ...tx, date: nextDate, paid: false, needsReview: stillOverdue });
+    toast.success(`Deferred "${tx.description}" to ${formatDisplayDate(nextDate)}`);
+  }, [updateTransaction]);
+
+  const handleTransactionAccountSelect = useCallback((tx: Transaction, accountId: string | undefined, autoConfirm = false) => {
+    updateTransaction({
+      ...tx,
+      accountId,
+      ...(autoConfirm ? { paid: true, needsReview: false } : {}),
+    });
+    if (autoConfirm) {
+      if (accountId) triggerReviewImpulse();
+      toast.success('Account set & confirmed');
+    }
+  }, [updateTransaction, triggerReviewImpulse]);
+
   const handleApplyProjectSuggestion = useCallback((
     tx: Transaction,
     projectId: string,
     estimateBudgetId?: string,
+    autoConfirm = false,
   ) => {
-    updateTransaction({ ...tx, projectId, estimateBudgetId });
-    triggerImpulse(0.65);
+    updateTransaction({
+      ...tx,
+      projectId,
+      estimateBudgetId,
+      ...(autoConfirm ? { paid: true, needsReview: false } : {}),
+    });
+    if (autoConfirm) triggerReviewImpulse();
     const proj = projects.find(p => p.id === projectId);
     const est = estimateBudgetId ? projectItems.find(i => i.id === estimateBudgetId) : undefined;
     if (proj && est) {
-      toast.success(`Attached to "${proj.name} > ${est.description}"`);
+      toast.success(`Assigned to "${proj.name} › ${est.description}"`);
     } else if (proj) {
-      toast.success(`Attached to project "${proj.name}"`);
+      toast.success(`Assigned to "${proj.name}"`);
     }
-  }, [updateTransaction, projects, projectItems, triggerImpulse]);
+  }, [updateTransaction, projects, projectItems, triggerReviewImpulse]);
 
   const handleTransactionLinkToProject = useCallback((
     tx: Transaction,
@@ -513,7 +622,7 @@ export function Dashboard() {
     estimateBudgetId?: string,
   ) => {
     if (!categories.some(c => c.name.toLowerCase() === projectName.toLowerCase())) {
-      addCategory({ name: projectName, color: '#16181D', icon: 'Folder' });
+      addCategory({ name: projectName, color: '#000000', icon: 'Folder' });
     }
     updateTransaction({ ...tx, category: projectName, projectId, estimateBudgetId });
     const estDesc = estimateBudgetId ? projectItems.find(i => i.id === estimateBudgetId)?.description : undefined;
@@ -532,10 +641,12 @@ export function Dashboard() {
   const toggleTxPaid = useCallback((id: string) => {
     const tx = transactions.find(t => t.id === id);
     if (tx) {
-      const settling = !tx.paid;
-      updateTransaction({ ...tx, paid: settling });
-      if (settling) triggerImpulse(0.55);
-      toast.success(`Transaction marked as ${tx.paid ? 'unpaid' : 'paid'}`);
+      const nextPaid = !tx.paid;
+      const todayStr = new Date().toISOString().split('T')[0];
+      const nextNeedsReview = nextPaid ? false : tx.date < todayStr ? true : tx.needsReview;
+      updateTransaction({ ...tx, paid: nextPaid, needsReview: nextNeedsReview });
+      toast.success(nextPaid ? 'Transaction confirmed' : 'Transaction moved to Needs Review');
+      if (nextPaid) triggerImpulse(0.55);
     }
   }, [transactions, updateTransaction, triggerImpulse]);
 
@@ -544,11 +655,16 @@ export function Dashboard() {
     if (item) {
       const settling = !item.paid;
       updateProjectItem({ ...item, paid: settling });
-      if (settling) triggerImpulse(0.55);
       toast.success(`Item marked as ${item.paid ? 'unpaid' : 'paid'}`);
+      if (settling) triggerImpulse(0.55);
     }
   }, [projectItems, updateProjectItem, triggerImpulse]);
 
+  // Derived data
+  const today = new Date().toISOString().split('T')[0];
+  const unverifiedTransactions = sortTransactionsDesc(
+    transactions.filter(t => isTransactionNeedingReview(t, today, reviewRules)),
+  );
   const isBalanceReconciliation = (t: Transaction) =>
     (t.description === 'Mise à jour' || t.description === 'Balance Reconciliation') && t.category === 'Adjustment';
   const recentTransactions = sortTransactionsDesc(
@@ -556,18 +672,28 @@ export function Dashboard() {
       t =>
         t.type !== 'transfer' &&
         !isBalanceReconciliation(t) &&
-        (t.date < today || (t.date === today && t.paid) || (t.source === 'todoist' && t.date <= today)),
+        t.paid &&
+        !t.needsReview &&
+        t.date <= today,
     ),
   ).slice(0, 6);
 
-  const confirmAllUnverified = useCallback(() => {
-    const ids = transactions.filter(t => t.needsReview).map(t => t.id);
+  const confirmReadyUnverified = useCallback((ids: string[]) => {
     if (ids.length === 0) return;
-    handledTriageSignalRef.current = true;
+    const idSet = new Set(ids);
+    const todayStr = new Date().toISOString().split('T')[0];
+    const remaining = transactions.filter(
+      t => !idSet.has(t.id) && isTransactionNeedingReview(t, todayStr, reviewRules),
+    ).length;
     updateTransactionsBatch(ids, { paid: true, needsReview: false });
-    triggerBloom({ paletteOverride: 'forest', strength: 1.0 });
-    toast.success(`Confirmed ${ids.length} transaction${ids.length === 1 ? '' : 's'}`);
-  }, [transactions, updateTransactionsBatch, triggerBloom]);
+    triggerReviewImpulse();
+    toast.success(`Confirmed ${ids.length} ready transaction${ids.length === 1 ? '' : 's'}`);
+    if (remaining === 0) {
+      triggerBloom({ paletteOverride: 'forest', strength: 1.0 });
+    } else {
+      triggerImpulse(0.75);
+    }
+  }, [transactions, reviewRules, updateTransactionsBatch, triggerReviewImpulse, triggerBloom, triggerImpulse]);
 
   const ignoredProjectIds = new Set(projects.filter(p => p.ignored).map(p => p.id));
   const ignoredEstimateIds = new Set(
@@ -662,260 +788,357 @@ export function Dashboard() {
     projection.recurringEstimates +
     projection.unpaidInvestments +
     projection.recurringInvestments;
-  const activeRecurringCount = recurringTransactions.filter(r => !r.isEstimate && !r.ignored).length;
 
   return (
-    <div className="space-y-8">
-      {/* 1. Asymmetric Runway Hero Stage + Unboxed Flux Knot */}
-      <CashflowBridgeHero
-        baseCurrency={baseCurrency}
-        currentCash={projection.currentCash}
-        projectedCash={projection.projectedCash}
-        totalIncoming={totalIncoming}
-        totalOutgoing={totalOutgoing}
-        totalInvestments={projection.totalInvestments}
-        activeAccountsCount={visibleAccounts.length}
-        activeRecurringCount={activeRecurringCount}
-        unverifiedCount={unverifiedTransactions.length}
-        selectedDate={selectedDate}
-        selectedMonths={selectedMonths}
-        onMonthsChange={handleMonthsChange}
-        onDateChange={handleDateChange}
-        spotlightProject={spotlightProject}
-      />
+    <div className="flex-1 flex flex-col gap-6">
+      <h1 className="sr-only">Financial Overview</h1>
 
-      {/* 2. Context-Adaptive Priority Band */}
-      {/* State A: Triage Sunset Banner (when unverified captures await review) */}
-      <NeedsReviewBanner
-        transactions={unverifiedTransactions}
-        accountById={accountById}
-        recurringById={recurringById}
-        projects={projects}
-        projectItems={projectItems}
-        existingCategories={existingCategories}
-        hasMergeCandidates={hasMergeCandidates}
-        futureMatchByTxId={futureMatchByTxId}
-        recurringMatchByTxId={recurringMatchByTxId}
-        projectItemMatchByTxId={projectItemMatchByTxId}
-        projectSuggestionByTxId={projectSuggestionByTxId}
-        onConfirm={confirmTx}
-        onConfirmAll={confirmAllUnverified}
-        onCategorySelect={handleTransactionCategorySelect}
-        onLinkToProject={handleTransactionLinkToProject}
-        onProjectSelect={handleTransactionProjectSelect}
-        onCreateProject={(name) => addProject({ name })}
-        onOpenMergeFuture={(tx, initialFutureId) => {
-          setMergeFutureTx(tx);
-          setMergeFutureInitialId(initialFutureId);
-          setMergeFutureOpen(true);
-        }}
-        onDismissFutureMatch={dismissFutureMatch}
-        onOpenLinkRecurring={(tx, initialRuleId) => {
-          setLinkRecurringTx(tx);
-          setLinkRecurringInitialRuleId(initialRuleId);
-          setLinkRecurringOpen(true);
-        }}
-        onDismissRecurringMatch={dismissRecurringMatch}
-        onMergeProjectItem={handleMergeProjectItem}
-        onDismissProjectItemMatch={dismissProjectItemMatch}
-        onApplyProjectSuggestion={handleApplyProjectSuggestion}
-        onDismissProjectSuggestion={dismissProjectSuggestion}
-        onEdit={openEditTx}
-        onDelete={(tx) => {
-          setTxToDelete(tx);
-          setDeleteTxDialogOpen(true);
-        }}
-      />
-
-      {/* State B: Active Today Project Spotlight Capsule (collapses cleanly in State C) */}
-      {activeTodayProjects.length > 0 && (
-        <section aria-label="Active today projects" className="space-y-4">
-          {activeTodayProjects.map(({ project, summary, budget, dateProgressPct, dayLabel, daysLeftLabel, rangeLabel }) => {
-            const unpaidCount = summary.unpaidEntries.length;
-            const settledCount = Math.max(0, summary.totalActiveCount - unpaidCount);
-            const isDrawerOpen = unpaidCount > 0 && openSpotlightIds.has(project.id);
-            const barWidth = dateProgressPct !== null ? dateProgressPct : budget.budgetProgressPct;
-
-            return (
-              <div
-                key={project.id}
-                onMouseEnter={() => setSpotlightProject({ name: project.name, progressPct: budget.budgetProgressPct })}
-                onMouseLeave={() => setSpotlightProject(null)}
-                onFocus={() => setSpotlightProject({ name: project.name, progressPct: budget.budgetProgressPct })}
-                onBlur={(e) => {
-                  if (!e.currentTarget.contains(e.relatedTarget)) {
-                    setSpotlightProject(null);
-                  }
-                }}
-                className="rounded-[32px] bg-[#E8F4FD] px-6 sm:px-7 py-5 sm:py-6 space-y-4 transition-colors duration-200"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <span className="h-2.5 w-2.5 rounded-full bg-[#0369A1] shrink-0" aria-hidden="true" />
-                      <h2 className="text-lg sm:text-xl font-semibold tracking-[-0.02em] text-foreground truncate">
-                        {project.name}
-                      </h2>
-                      <span className="inline-flex items-center rounded-full bg-white/90 px-3 py-0.5 text-xs font-semibold text-sky-800 tabular-nums">
-                        {dayLabel}
-                        {daysLeftLabel ? ` · ${daysLeftLabel}` : ''}
-                      </span>
-                    </div>
-                    {rangeLabel && (
-                      <p className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground/75 pl-5 tabular-nums">
-                        <Calendar className="h-3.5 w-3.5 text-sky-800 shrink-0" aria-hidden="true" />
-                        <span>{rangeLabel}</span>
-                      </p>
-                    )}
-                  </div>
-
-                  {unpaidCount > 0 && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      aria-expanded={isDrawerOpen}
-                      onClick={() => toggleSpotlightDrawer(project.id)}
-                      className="h-9 rounded-full bg-white/90 hover:bg-white text-foreground px-4 text-xs font-semibold gap-1.5"
-                    >
-                      <span>{isDrawerOpen ? 'Hide items' : `Inspect ${unpaidCount} unpaid`}</span>
-                      <ChevronDown
-                        className={cn(
-                          'h-3.5 w-3.5 text-sky-800 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
-                          isDrawerOpen && 'rotate-180',
-                        )}
-                      />
-                    </Button>
-                  )}
-                </div>
-
-                {/* Date / Budget Progress Bar */}
-                <div className="space-y-1.5">
-                  <div className="h-2 w-full rounded-full bg-sky-900/10 overflow-hidden" aria-hidden="true">
-                    <div
-                      className="h-full rounded-full bg-[#0369A1] transition-[width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
-                      style={{ width: `${Math.min(100, Math.max(barWidth, 4))}%` }}
+      {/* Main 6/6 Split: Left Current Cash, Needs Review, Activity, Accounts · Right Sculpted Forecast Pipeline & Active Projects */}
+      <div
+        ref={gridRef}
+        className={cn(
+          'flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6',
+          columnAnchor ? 'items-start' : 'items-center',
+        )}
+      >
+        {/* Left Column: Current Cash (when separated), Needs Review bridged into Recent Activity & Active Accounts */}
+        <div
+          ref={leftColRef}
+          className={cn('lg:col-span-6 flex flex-col gap-6', columnAnchor && 'lg:mt-[var(--col-anchor-top)]')}
+          style={columnAnchor ? ({ '--col-anchor-top': `${columnAnchor.left}px` } as CSSProperties) : undefined}
+        >
+          {dashboardSeparateCurrentCash && (
+            <CurrentCashCard
+              currentCash={projection.currentCash}
+              totalInvestments={projection.totalInvestments}
+              baseCurrency={baseCurrency}
+            />
+          )}
+          <div ref={reviewColumnRef} className="flex flex-col">
+            <NeedsReviewBanner
+              transactions={unverifiedTransactions}
+              accounts={accounts}
+              accountById={accountById}
+              projects={projects}
+              projectItems={projectItems}
+              recurringById={recurringById}
+              existingCategories={existingCategories}
+              hasMergeCandidates={hasMergeCandidates}
+              reviewLayout={reviewLayout}
+              reviewRules={reviewRules}
+              futureMatchByTxId={futureMatchByTxId}
+              recurringMatchByTxId={recurringMatchByTxId}
+              projectItemMatchByTxId={projectItemMatchByTxId}
+              projectSuggestionByTxId={projectSuggestionByTxId}
+              onConfirm={confirmTx}
+              onConfirmReady={confirmReadyUnverified}
+              onConfirmWithAmount={handleConfirmWithAmount}
+              onAccountSelect={handleTransactionAccountSelect}
+              onCategorySelect={handleTransactionCategorySelect}
+              onLinkToProject={handleTransactionLinkToProject}
+              onAssignProject={handleApplyProjectSuggestion}
+              onCreateProject={(name) => addProject({ name })}
+              onOpenMergeFuture={(tx, initialFutureId) => {
+                setMergeFutureTx(tx);
+                setMergeFutureInitialId(initialFutureId);
+                setMergeFutureOpen(true);
+              }}
+              onDismissFutureMatch={dismissFutureMatch}
+              onOpenLinkRecurring={(tx, initialRuleId) => {
+                setLinkRecurringTx(tx);
+                setLinkRecurringInitialRuleId(initialRuleId);
+                setLinkRecurringOpen(true);
+              }}
+              onDismissRecurringMatch={dismissRecurringMatch}
+              onMergeProjectItem={handleMergeProjectItem}
+              onDismissProjectItemMatch={dismissProjectItemMatch}
+              onDismissProjectSuggestion={dismissProjectSuggestion}
+              onDidNotPay={handleDidNotPay}
+              onDefer={handleDeferTransaction}
+              onEdit={openEditTx}
+              onDelete={(tx) => {
+                setTxToDelete(tx);
+                setDeleteTxDialogOpen(true);
+              }}
+            />
+            {unverifiedTransactions.length > 0 && (
+              <div data-review-bridge="true">
+                <ConcaveBridge
+                  topColor={REVIEW_SURFACE_AMBER}
+                  bottomColor="var(--card)"
+                  impulseKey={reviewImpulse?.id}
+                  impulseColor={REVIEW_SURFACE_AMBER}
+                  impulseDirection="down"
+                  impulseMode="wave"
+                />
+              </div>
+            )}
+            {/* Recent Transactions — Editorial Row Sheet */}
+            <section
+              ref={recentTxSectionRef}
+              aria-label="Recent transactions"
+              className="relative overflow-hidden rounded-3xl bg-card p-6 sm:p-7"
+            >
+              {reviewImpulse && (
+                <div
+                  key={reviewImpulse.id}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 z-0 rounded-3xl"
+                  style={{
+                    background: `linear-gradient(to bottom, ${REVIEW_SURFACE_AMBER} 0%, ${REVIEW_SURFACE_AMBER} 30%, ${REVIEW_IMPULSE_END_TINT} 100%)`,
+                    maskImage:
+                      'linear-gradient(to bottom, #000 var(--review-card-solid, -64px), transparent var(--review-card-fade, 0px))',
+                    WebkitMaskImage:
+                      'linear-gradient(to bottom, #000 var(--review-card-solid, -64px), transparent var(--review-card-fade, 0px))',
+                  }}
+                />
+              )}
+              <div className="relative z-10 space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="text-xl font-semibold tracking-[-0.02em] text-foreground">Recent Transactions</h2>
+                  <div className="flex items-center gap-2">
+                    <RecentTransactionsSettings
+                      config={recentTxView}
+                      onChange={handleRecentTxViewChange}
                     />
+                    <Button size="sm" onClick={openAddTx}>
+                      <Plus className="h-3.5 w-3.5" /> Add
+                    </Button>
                   </div>
                 </div>
 
-                {/* Concise Raised White Summary Strip */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 rounded-[24px] bg-white/85 px-4 sm:px-5 py-3.5 tabular-nums">
-                  <div className="space-y-0.5">
-                    <span className="block text-xs font-semibold text-foreground/75">
-                      Settled items
-                    </span>
-                    <span className="block text-[14.5px] font-bold text-foreground">
-                      {unpaidCount === 0 && summary.totalActiveCount > 0
-                        ? `All settled (${summary.totalActiveCount})`
-                        : `${settledCount} of ${summary.totalActiveCount} paid`}
-                    </span>
+                {recentTransactions.length === 0 ? (
+                  <div className="py-6 flex flex-col items-center text-center gap-3">
+                    <EmptyLedgerArt className="w-24 h-auto" />
+                    <p className="text-sm text-muted-foreground">No recent transactions yet.</p>
                   </div>
-
-                  <div className="space-y-0.5">
-                    <span className="block text-xs font-semibold text-foreground/75">
-                      Spent so far
-                    </span>
-                    <span className="block text-[14.5px] font-bold text-sky-900">
-                      {formatCurrency(budget.paidBudget, baseCurrency)}
-                      {budget.totalBudget > 0 && (
-                        <span className="text-xs font-medium text-foreground/70">
-                          {' '}/ {formatCurrency(budget.totalBudget, baseCurrency)}
-                        </span>
-                      )}
-                    </span>
-                  </div>
-
-                  <div className="space-y-0.5">
-                    <span className="block text-xs font-semibold text-foreground/75">
-                      Remaining budget
-                    </span>
-                    <span className="block text-[14.5px] font-bold text-emerald-800">
-                      {formatCurrency(budget.remainingBudget, baseCurrency)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Expandable Unpaid Items inside Spotlight */}
-                {isDrawerOpen && (
-                  <div className="rounded-2xl bg-white/90 p-3 space-y-1">
-                    {summary.unpaidEntries.map(entry => {
-                      const { item, amount, parentEstimateName } = entry;
-                      const itemColor =
-                        item.type === 'revenue'
+                ) : (
+                  <div className="divide-y divide-border/45">
+                    {recentTransactions.map(tx => {
+                      const eff = getEffectiveCashflowType(tx, accountById);
+                      const color =
+                        eff === 'revenue'
                           ? 'text-emerald-700'
-                          : item.type === 'investment'
+                          : eff === 'investment'
                             ? 'text-amber-800'
-                            : 'text-rose-700';
-                      const itemPrefix = item.type === 'revenue' ? '+' : '−';
+                            : eff === null
+                              ? 'text-muted-foreground'
+                              : 'text-foreground';
+                      const prefix = eff === 'revenue' ? '+' : eff === null ? '' : '−';
+                      const txProject = tx.projectId ? projectById.get(tx.projectId) : undefined;
+                      const txAccount = tx.accountId ? accountById.get(tx.accountId) : undefined;
+                      const trimmedOrig = tx.originalDescription?.trim();
+                      const oldName =
+                        trimmedOrig && trimmedOrig.toLowerCase() !== tx.description.trim().toLowerCase()
+                          ? trimmedOrig
+                          : undefined;
+                      const typeLabel =
+                        eff === 'revenue'
+                          ? 'Revenue'
+                          : eff === 'investment'
+                            ? 'Investment'
+                            : 'Expense';
+
+                      const subtitleItems: ReactNode[] = [];
+                      if (recentTxView.showSubtitle) {
+                        if (recentTxView.showDate) {
+                          subtitleItems.push(
+                            <span key="date" className="tabular-nums shrink-0">
+                              {formatDisplayDate(tx.date)}
+                            </span>,
+                          );
+                        }
+                        if (recentTxView.showType) {
+                          subtitleItems.push(
+                            <span key="type" className="shrink-0">
+                              {typeLabel}
+                            </span>,
+                          );
+                        }
+                        if (recentTxView.showRecurring && tx.recurringId) {
+                          subtitleItems.push(
+                            <span
+                              key="recurring"
+                              className="inline-flex items-center shrink-0"
+                              title={`Recurring: ${recurringById.get(tx.recurringId)?.description ?? 'Linked rule'}`}
+                            >
+                              <Repeat className="h-3 w-3" aria-label="Recurring transaction" />
+                            </span>,
+                          );
+                        }
+                        if (recentTxView.showProject && txProject) {
+                          subtitleItems.push(
+                            <ProjectCell
+                              key="project"
+                              projectId={tx.projectId}
+                              estimateBudgetId={tx.estimateBudgetId}
+                              projects={projects}
+                              projectItems={projectItems}
+                              onSelect={(projId, estId) => handleTransactionProjectSelect(tx, projId, estId)}
+                              onCreateProject={(name) => addProject({ name })}
+                              disabled={tx.ignored}
+                              triggerVariant="inline"
+                            />,
+                          );
+                        }
+                        if (recentTxView.showAccount && txAccount) {
+                          subtitleItems.push(
+                            <span key="account" className="truncate max-w-[110px] shrink-0">
+                              {txAccount.name}
+                            </span>,
+                          );
+                        }
+                        if (recentTxView.showOldName && oldName) {
+                          subtitleItems.push(
+                            <span
+                              key="oldName"
+                              className="line-through decoration-muted-foreground/60 truncate max-w-[140px]"
+                              title={`Original name: ${oldName}`}
+                            >
+                              {oldName}
+                            </span>,
+                          );
+                        }
+                      }
 
                       return (
                         <div
-                          key={item.id}
+                          key={tx.id}
                           className={cn(
-                            'flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 hover:bg-[#F4F3EF]/80 transition-colors',
+                            'group py-2.5 px-2 -mx-2 rounded-xl hover:bg-white/85 transition-colors flex items-center justify-between gap-3',
                             getExpenseRowStatusClasses({
-                              paid: item.paid,
-                              date: item.date,
-                              ignored: item.ignored,
-                              justSettled: settledIds.has(item.id),
+                              paid: tx.paid,
+                              date: tx.date,
+                              ignored: tx.ignored,
+                              justSettled: settledIds.has(tx.id),
                             }),
                           )}
                         >
-                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                            <PaidStatusToggle
-                              paid={item.paid}
-                              date={item.date}
-                              ignored={item.ignored}
-                              size="sm"
-                              onToggle={() => {
-                                triggerIfSettling(item.id, item.paid);
-                                toggleProjectItemPaid(item.id);
-                              }}
-                            />
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            <div className="flex items-center justify-center shrink-0 overflow-hidden transition-[width,opacity,margin] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] w-[22px] opacity-100 sm:w-0 sm:opacity-0 sm:-mr-3 sm:group-hover:w-[22px] sm:group-hover:opacity-100 sm:group-hover:mr-0 sm:group-focus-within:w-[22px] sm:group-focus-within:opacity-100 sm:group-focus-within:mr-0">
+                              <PaidStatusToggle
+                                paid={tx.paid}
+                                date={tx.date}
+                                ignored={tx.ignored}
+                                size="sm"
+                                onToggle={() => {
+                                  triggerIfSettling(tx.id, tx.paid);
+                                  toggleTxPaid(tx.id);
+                                }}
+                              />
+                            </div>
                             <div className="min-w-0 flex-1">
-                              <div className="flex items-baseline gap-1 min-w-0 text-[13.5px]">
-                                {parentEstimateName && (
-                                  <span className="text-muted-foreground truncate max-w-[40%] shrink-0">
-                                    {parentEstimateName} ·
-                                  </span>
-                                )}
+                              <div className="flex items-center gap-1.5 min-w-0">
                                 <ExpenseDescription
-                                  description={item.description}
-                                  originalDescription={item.originalDescription}
-                                  paid={item.paid}
-                                  ignored={item.ignored}
+                                  description={tx.description}
+                                  paid={tx.paid}
+                                  ignored={tx.ignored}
+                                  className="text-[15px] font-medium leading-snug"
                                 />
                               </div>
-                              {item.date && (
-                                <span className="text-xs text-muted-foreground tabular-nums">
-                                  Expected {formatDisplayDate(item.date)}
-                                </span>
+                              {subtitleItems.length > 0 && (
+                                <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground min-w-0">
+                                  {subtitleItems.map((item, idx) => (
+                                    <Fragment key={idx}>
+                                      {idx > 0 && <span aria-hidden="true" className="shrink-0">·</span>}
+                                      {item}
+                                    </Fragment>
+                                  ))}
+                                </div>
                               )}
                             </div>
                           </div>
-                          <span className={cn('text-[13.5px] font-semibold tabular-nums whitespace-nowrap', itemColor)}>
-                            {itemPrefix}{formatCurrency(amount, item.currency)}
-                          </span>
+
+                          <div className="flex items-center gap-2.5 shrink-0">
+                            <div className={cn(!tx.category && 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity')}>
+                              <CategoryCell
+                                category={tx.category}
+                                projectId={tx.projectId}
+                                estimateBudgetId={tx.estimateBudgetId}
+                                description={tx.description}
+                                onSelect={(cat) => handleTransactionCategorySelect(tx, cat)}
+                                onLinkToProject={(projId, catName, estId) => handleTransactionLinkToProject(tx, projId, catName, estId)}
+                                existingCategories={existingCategories}
+                                suppressToast
+                              />
+                            </div>
+                            <span className="text-[14.5px] whitespace-nowrap tabular-nums">
+                              <span className={getExpenseAmountClasses({ paid: tx.paid, ignored: tx.ignored, colorClass: color })}>
+                                {prefix}{formatCurrency(tx.amount, tx.currency)}
+                              </span>
+                            </span>
+                          </div>
                         </div>
                       );
                     })}
                   </div>
                 )}
               </div>
-            );
-          })}
-        </section>
-      )}
+            </section>
+          </div>
 
-      {/* 3. Operational Workspace: Cash Flow Equation + Recent Activity & Accounts/Projects */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-6 space-y-5">
-          <CashflowBreakdownSheet
+          {/* Active Accounts Sheet */}
+          <section aria-label="Active accounts" className="rounded-3xl bg-card p-6 sm:p-7 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-xl font-semibold tracking-[-0.02em] text-foreground">Active Accounts</h2>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => setReconcileDialogOpen(true)}
+                disabled={accounts.length === 0}
+                className="bg-white/90 hover:bg-white"
+              >
+                <RefreshCw className="h-3.5 w-3.5" /> Reconcile
+              </Button>
+            </div>
+
+            {visibleAccounts.length === 0 ? (
+              <p className="text-sm text-muted-foreground py-2">No visible accounts yet.</p>
+            ) : (
+              <div className="divide-y divide-border/45">
+                {visibleAccounts.map(account => (
+                  <div key={account.id} className="py-2.5 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="text-[14.5px] font-medium text-foreground truncate">{account.name}</span>
+                      <span className="font-mono text-[11px] font-medium text-muted-foreground rounded-full bg-white/80 px-2 py-0.5 shrink-0">
+                        {account.currency}
+                      </span>
+                    </div>
+                    <div className="text-right tabular-nums shrink-0">
+                      <p className="text-[14.5px] font-semibold text-foreground">
+                        {formatCurrency(account.balance, account.currency)}
+                      </p>
+                      {account.currency !== baseCurrency && (
+                        <p className="text-xs text-muted-foreground">
+                          ≈ {formatCurrency(convertCurrency(account.balance, account.currency, baseCurrency), baseCurrency)}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* Right Column: Sculpted Forecast Pipeline (Current Cash, Projected Cash, Cash Flow Breakdown) & Active Projects */}
+        <div
+          ref={rightColRef}
+          className={cn('lg:col-span-6 flex flex-col gap-6', columnAnchor && 'lg:mt-[var(--col-anchor-top)]')}
+          style={columnAnchor ? ({ '--col-anchor-top': `${columnAnchor.right}px` } as CSSProperties) : undefined}
+        >
+          <DashboardForecastPipeline
+            layout={dashboardForecastLayout}
+            separateCurrentCash={dashboardSeparateCurrentCash}
             baseCurrency={baseCurrency}
             projection={projection}
+            referenceProjection={projection12m}
+            totalIncoming={totalIncoming}
+            totalOutgoing={totalOutgoing}
             selectedDate={selectedDate}
             selectedMonths={selectedMonths}
+            onMonthsChange={handleMonthsChange}
+            onDateChange={handleDateChange}
             openBlocks={openBlocks}
             toggleBlock={toggleBlock}
             projects={projects}
@@ -932,259 +1155,42 @@ export function Dashboard() {
             recurringInvestmentsList={recurringInvestmentsList}
             computeOccurrences={computeOccurrences}
             getOccurrenceDates={getOccurrenceDates}
+            onPlanTransaction={openPlanTx}
+            onBreakdownOpenChange={handleBreakdownOpenChange}
+            onBreakdownOpenSettled={handleBreakdownOpenSettled}
+            onBreakdownCloseSettled={handleBreakdownCloseSettled}
           />
 
-          <button
-            type="button"
-            onClick={() => setQuickCalcOpen(true)}
-            title="Open ephemeral quick calculation & comparison scratchpad"
-            className="relative inline-flex h-24 w-24 flex-col items-center justify-center gap-2 rounded-[24px] bg-card text-foreground hover:bg-accent active:scale-[0.985] transition-all duration-150 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <Calculator className="h-5 w-5 text-foreground" aria-hidden="true" />
-            <span className="text-xs font-semibold tracking-[-0.005em]">Quick Calc</span>
-            {quickCalcHasContent && (
-              <span
-                className="absolute top-3 right-3 h-2 w-2 rounded-full bg-sky-700"
-                aria-label="Active scratchpad in memory"
-              />
-            )}
-          </button>
-        </div>
-
-        {/* Right Column: Recent Activity, Active Accounts, Active Projects */}
-        <div className="lg:col-span-6 space-y-6">
-          {/* Recent Activity — Warm-Stone Editorial Row Sheet */}
-          <section aria-label="Recent transactions" className="rounded-[32px] bg-card p-6 sm:p-7 space-y-4">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h2 className="text-xl font-semibold tracking-[-0.02em] text-foreground">Recent Activity</h2>
-                <p className="text-sm text-muted-foreground">Latest settled and imported entries</p>
-              </div>
-              <Button size="sm" onClick={openAddTx}>
-                <Plus className="h-3.5 w-3.5" /> Add
-              </Button>
-            </div>
-
-            {recentTransactions.length === 0 ? (
-              <div className="py-6 flex flex-col items-center text-center gap-3">
-                <EmptyLedgerArt className="w-24 h-auto" />
-                <p className="text-sm text-muted-foreground">No recent transactions yet.</p>
-              </div>
-            ) : (
-              <div className="divide-y divide-border/45">
-                {recentTransactions.map(tx => {
-                  const eff = getEffectiveCashflowType(tx, accountById);
-                  const color =
-                    eff === 'revenue'
-                      ? 'text-emerald-700'
-                      : eff === 'investment'
-                        ? 'text-amber-800'
-                        : eff === null
-                          ? 'text-muted-foreground'
-                          : 'text-foreground';
-                  const prefix = eff === 'revenue' ? '+' : eff === null ? '' : '−';
-
-                  return (
-                    <div
-                      key={tx.id}
-                      className={cn(
-                        'group py-2.5 px-2.5 -mx-2.5 rounded-xl hover:bg-white/90 has-[[data-state=open]]:bg-white/90 transition-colors duration-150 flex items-center justify-between gap-3',
-                        getExpenseRowStatusClasses({
-                          paid: tx.paid,
-                          date: tx.date,
-                          ignored: tx.ignored,
-                          justSettled: settledIds.has(tx.id),
-                        }),
-                        tx.needsReview && 'bg-[#FEF5E4]/85 hover:bg-[#FEF5E4]',
-                      )}
-                    >
-                      <div className="flex items-center gap-3 min-w-0 flex-1">
-                        <PaidStatusToggle
-                          paid={tx.paid}
-                          date={tx.date}
-                          ignored={tx.ignored}
-                          size="sm"
-                          onToggle={() => {
-                            triggerIfSettling(tx.id, tx.paid);
-                            toggleTxPaid(tx.id);
-                          }}
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            {tx.needsReview && (
-                              tx.source === 'email' ? (
-                                <span title="Scraped from email receipt">
-                                  <Mail className="h-3.5 w-3.5 text-amber-800 shrink-0" />
-                                </span>
-                              ) : (
-                                <span title="Imported from mobile/Todoist">
-                                  <Smartphone className="h-3.5 w-3.5 text-amber-800 shrink-0" />
-                                </span>
-                              )
-                            )}
-                            <ExpenseDescription
-                              description={tx.description}
-                              originalDescription={tx.originalDescription}
-                              paid={tx.paid}
-                              ignored={tx.ignored}
-                              className="text-[14.5px] font-medium"
-                            />
-                          </div>
-                          <span className="text-xs text-muted-foreground tabular-nums">
-                            {formatDisplayDate(tx.date)}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        {(() => {
-                          const onlyProject = Boolean(tx.projectId && !tx.category);
-                          const revealLeftClasses =
-                            'w-0 overflow-hidden opacity-0 group-hover:w-auto group-hover:overflow-visible group-hover:opacity-100 group-hover:mr-2 group-focus-within:w-auto group-focus-within:overflow-visible group-focus-within:opacity-100 group-focus-within:mr-2 has-[[data-state=open]]:w-auto has-[[data-state=open]]:overflow-visible has-[[data-state=open]]:opacity-100 has-[[data-state=open]]:mr-2 transition-opacity duration-150';
-                          const revealRightClasses =
-                            'w-0 overflow-hidden opacity-0 group-hover:w-auto group-hover:overflow-visible group-hover:opacity-100 group-focus-within:w-auto group-focus-within:overflow-visible group-focus-within:opacity-100 has-[[data-state=open]]:w-auto has-[[data-state=open]]:overflow-visible has-[[data-state=open]]:opacity-100 transition-opacity duration-150';
-                          const projectEl = (
-                            <div
-                              className={cn(
-                                !tx.projectId
-                                  ? revealLeftClasses
-                                  : !onlyProject && 'mr-2',
-                              )}
-                            >
-                              <ProjectCell
-                                projectId={tx.projectId}
-                                estimateBudgetId={tx.estimateBudgetId}
-                                projects={projects}
-                                projectItems={projectItems}
-                                onSelect={(projId, estId) => handleTransactionProjectSelect(tx, projId, estId)}
-                                onCreateProject={(name) => addProject({ name })}
-                                disabled={tx.ignored}
-                              />
-                            </div>
-                          );
-                          const categoryEl = (
-                            <div
-                              className={cn(
-                                !tx.category && (onlyProject ? revealLeftClasses : revealRightClasses),
-                              )}
-                            >
-                              <CategoryCell
-                                category={tx.category}
-                                projectId={tx.projectId}
-                                estimateBudgetId={tx.estimateBudgetId}
-                                description={tx.description}
-                                onSelect={(cat) => handleTransactionCategorySelect(tx, cat)}
-                                onLinkToProject={(projId, catName, estId) => handleTransactionLinkToProject(tx, projId, catName, estId)}
-                                existingCategories={existingCategories}
-                                compactIconOnly={Boolean(tx.projectId)}
-                                suppressToast
-                              />
-                            </div>
-                          );
-                          return (
-                            <div className="flex items-center">
-                              {onlyProject ? (
-                                <>
-                                  {categoryEl}
-                                  {projectEl}
-                                </>
-                              ) : (
-                                <>
-                                  {projectEl}
-                                  {categoryEl}
-                                </>
-                              )}
-                            </div>
-                          );
-                        })()}
-                        <span className="text-[14.5px] whitespace-nowrap tabular-nums">
-                          <span className={getExpenseAmountClasses({ paid: tx.paid, ignored: tx.ignored, colorClass: color })}>
-                            {prefix}{formatCurrency(tx.amount, tx.currency)}
-                          </span>
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          {/* Active Accounts Sheet */}
-          <section aria-label="Active accounts" className="rounded-[32px] bg-card p-6 sm:p-7 space-y-4">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h2 className="text-xl font-semibold tracking-[-0.02em] text-foreground">Active Accounts</h2>
-                <p className="text-sm text-muted-foreground tabular-nums">
-                  {visibleAccounts.length} {visibleAccounts.length === 1 ? 'account' : 'accounts'} included in forecast
-                </p>
-              </div>
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => setReconcileDialogOpen(true)}
-                disabled={accounts.length === 0}
-                className="bg-white/90 hover:bg-white"
-              >
-                <RefreshCw className="h-3.5 w-3.5" /> Reconcile
-              </Button>
-            </div>
-
-            {visibleAccounts.length === 0 ? (
-              <p className="text-sm text-muted-foreground py-2">No visible accounts yet.</p>
-            ) : (
-              <div className="divide-y divide-border/45">
-                {visibleAccounts.map(account => {
-                  const balanceInBase = convertCurrency(account.balance, account.currency, baseCurrency);
-                  const sharePct =
-                    totalPositiveAccountBalance > 0 && balanceInBase > 0
-                      ? Math.min(100, (balanceInBase / totalPositiveAccountBalance) * 100)
-                      : 0;
-
-                  return (
-                    <div key={account.id} className="py-3 flex items-center justify-between gap-3">
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="text-[14.5px] font-medium text-foreground truncate">{account.name}</span>
-                          <span className="font-mono text-xs font-medium text-foreground/75 rounded-full bg-white/90 px-2 py-0.5 shrink-0">
-                            {account.currency}
-                          </span>
-                        </div>
-                        {sharePct > 0 && (
-                          <div className="w-28 h-1 rounded-full bg-foreground/[0.07] overflow-hidden" aria-hidden="true">
-                            <div
-                              className="h-full rounded-full bg-[#0369A1]/70 transition-[width] duration-400 ease-[cubic-bezier(0.22,1,0.36,1)]"
-                              style={{ width: `${Math.max(sharePct, 3)}%` }}
-                            />
-                          </div>
-                        )}
-                      </div>
-                      <div className="text-right tabular-nums shrink-0">
-                        <p className="text-[14.5px] font-semibold text-foreground">
-                          {formatCurrency(account.balance, account.currency)}
-                        </p>
-                        {account.currency !== baseCurrency && (
-                          <p className="text-xs text-muted-foreground">
-                            ≈ {formatCurrency(balanceInBase, baseCurrency)}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          {/* Active Projects Sheet */}
-          <section aria-label="Active projects" className="rounded-[32px] bg-card p-6 sm:p-7 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Active Projects Sheet (folds unpaid count & total cleanly into header) */}
+          <section aria-label="Active projects" className="rounded-3xl bg-card p-6 sm:p-7 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-xl font-semibold tracking-[-0.02em] text-foreground">Active Projects</h2>
                 <p className="text-sm text-muted-foreground tabular-nums">
                   {activeProjectsSummary.length} active
                   {unpaidItemsCount > 0 && ` · ${unpaidItemsCount} unpaid (${formatCurrency(unpaidItemsTotal, baseCurrency)})`}
                 </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="bg-white/90 hover:bg-white"
+                  onClick={() => setQuickCalcOpen(true)}
+                  title="Open ephemeral quick calculation & comparison scratchpad"
+                >
+                  <Calculator className="h-3.5 w-3.5" />
+                  <span>Quick Calc</span>
+                  {quickCalcHasContent && (
+                    <span
+                      className="ml-0.5 h-1.5 w-1.5 rounded-full bg-sky-700"
+                      aria-label="Active scratchpad in memory"
+                    />
+                  )}
+                </Button>
+                <Button size="sm" onClick={() => setProjectDialogOpen(true)}>
+                  <Plus className="h-3.5 w-3.5" /> Add
+                </Button>
               </div>
             </div>
 
@@ -1195,7 +1201,7 @@ export function Dashboard() {
               </div>
             ) : (
               <div className="divide-y divide-border/45">
-                {activeProjectsSummary.map(({ project, summary, budget }) => {
+                {activeProjectsSummary.map(({ project, summary }) => {
                   const { totalActiveCount, unpaidEntries, netUnpaidInBase } = summary;
                   const unpaidCount = unpaidEntries.length;
                   const isOpen = unpaidCount > 0 && openProjects.has(project.id);
@@ -1214,8 +1220,6 @@ export function Dashboard() {
                     return (
                       <div
                         key={project.id}
-                        onMouseEnter={() => setSpotlightProject({ name: project.name, progressPct: budget.budgetProgressPct })}
-                        onMouseLeave={() => setSpotlightProject(null)}
                         className={cn(
                           'py-3 flex justify-between items-center gap-3',
                           project.ignored && 'opacity-50',
@@ -1225,7 +1229,7 @@ export function Dashboard() {
                           {project.ignored && <EyeOff className="h-3.5 w-3.5 text-muted-foreground shrink-0" />}
                           <span className="truncate">{project.name}</span>
                         </span>
-                        <span className="text-xs font-semibold text-emerald-700 tabular-nums shrink-0">
+                        <span className="text-xs font-medium text-emerald-700 tabular-nums shrink-0">
                           All settled ({totalActiveCount})
                         </span>
                       </div>
@@ -1233,16 +1237,11 @@ export function Dashboard() {
                   }
 
                   return (
-                    <div
-                      key={project.id}
-                      onMouseEnter={() => setSpotlightProject({ name: project.name, progressPct: budget.budgetProgressPct })}
-                      onMouseLeave={() => setSpotlightProject(null)}
-                      className={cn('py-1', project.ignored && 'opacity-50')}
-                    >
+                    <div key={project.id} className={cn('py-1', project.ignored && 'opacity-50')}>
                       <button
                         type="button"
                         aria-expanded={isOpen}
-                        className="w-full rounded-xl px-2.5 py-2.5 -mx-2.5 text-left hover:bg-white/90 transition-colors duration-150 cursor-pointer space-y-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="w-full rounded-xl px-2.5 py-2.5 -mx-2.5 text-left hover:bg-white/85 transition-colors cursor-pointer space-y-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         onClick={() => toggleProjectPreview(project.id)}
                       >
                         <div className="flex justify-between items-center gap-2">
@@ -1254,12 +1253,12 @@ export function Dashboard() {
                             <span className="text-xs font-medium text-muted-foreground tabular-nums">
                               {unpaidCount}/{totalActiveCount} unpaid
                             </span>
-                            <span className={cn('text-sm font-semibold tabular-nums', netToneClass)}>
+                            <span className={cn('text-[14px] font-semibold tabular-nums', netToneClass)}>
                               {netPrefix}{formatCurrency(Math.abs(netUnpaidInBase), baseCurrency)}
                             </span>
                             <ChevronDown
                               className={cn(
-                                'h-4 w-4 text-muted-foreground transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] shrink-0',
+                                'h-4 w-4 text-muted-foreground transition-transform duration-150 shrink-0',
                                 isOpen && 'rotate-180 text-foreground',
                               )}
                             />
@@ -1289,7 +1288,7 @@ export function Dashboard() {
                               <div
                                 key={item.id}
                                 className={cn(
-                                  'flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 hover:bg-white/85 transition-colors duration-150',
+                                  'flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 hover:bg-white/80 transition-colors',
                                   getExpenseRowStatusClasses({
                                     paid: item.paid,
                                     date: item.date,
@@ -1324,7 +1323,7 @@ export function Dashboard() {
                                       />
                                     </div>
                                     {item.date && (
-                                      <span className="text-xs text-muted-foreground tabular-nums">
+                                      <span className="text-[11px] text-muted-foreground tabular-nums">
                                         Expected {formatDisplayDate(item.date)}
                                       </span>
                                     )}
@@ -1347,22 +1346,77 @@ export function Dashboard() {
         </div>
       </div>
 
-      {/* Reconcile Balances Dialog */}
-      <ReconcileBalancesDialog
-        open={reconcileDialogOpen}
-        onOpenChange={setReconcileDialogOpen}
-      />
+      {/* Bottom-right Dashboard Customize Settings */}
+      <div className="fixed bottom-20 right-4 lg:bottom-5 lg:right-6 z-30">
+        <DashboardSettings
+          separateCurrentCash={dashboardSeparateCurrentCash}
+          onSeparateCurrentCashChange={setDashboardSeparateCurrentCash}
+          forecastLayout={dashboardForecastLayout}
+          onForecastLayoutChange={setDashboardForecastLayout}
+          reviewLayout={reviewLayout}
+          onReviewLayoutChange={setReviewLayout}
+        />
+      </div>
 
-      {/* Quick Calc Ephemeral Overlay */}
-      <QuickCalcOverlay
-        open={quickCalcOpen}
-        onOpenChange={setQuickCalcOpen}
-        baseCurrency={baseCurrency}
-        state={quickCalcState}
-        onStateChange={setQuickCalcState}
-      />
+      {/* Add Project Dialog */}
+      <Dialog open={projectDialogOpen} onOpenChange={(open) => {
+        setProjectDialogOpen(open);
+        if (!open) {
+          setProjectName('');
+          setProjectStartDate('');
+          setProjectEndDate('');
+        }
+      }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add Project</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="dashboard-project-name">Project Name</Label>
+              <Input
+                id="dashboard-project-name"
+                value={projectName}
+                onChange={e => setProjectName(e.target.value)}
+                placeholder="e.g. Home Renovation"
+                onKeyDown={e => { if (e.key === 'Enter') handleAddProject(); }}
+              />
+            </div>
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="dashboard-project-start">Start Date (optional)</Label>
+                  <Input
+                    id="dashboard-project-start"
+                    type="date"
+                    value={projectStartDate}
+                    onChange={e => setProjectStartDate(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="dashboard-project-end">End Date (optional)</Label>
+                  <Input
+                    id="dashboard-project-end"
+                    type="date"
+                    value={projectEndDate}
+                    min={projectStartDate || undefined}
+                    onChange={e => setProjectEndDate(e.target.value)}
+                  />
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Optional date range (e.g. for a trip). Unverified transactions during these dates will suggest this project.
+              </p>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setProjectDialogOpen(false)}>Cancel</Button>
+            <Button onClick={handleAddProject}>Add Project</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
-      {/* Transaction Dialog (Add & Edit) */}
+      {/* Transaction Dialog (Add, Plan & Edit) */}
       <TransactionFormDialog
         open={txDialogOpen}
         onOpenChange={(open) => {
@@ -1370,6 +1424,8 @@ export function Dashboard() {
           if (!open) setEditingTx(null);
         }}
         editingTx={editingTx}
+        mode={txDialogMode === 'plan' ? 'plan' : 'default'}
+        defaultPaid={txDialogMode === 'add'}
       />
 
       {/* Delete Transaction Dialog */}
@@ -1445,6 +1501,18 @@ export function Dashboard() {
           }}
         />
       )}
+      <ReconcileBalancesDialog
+        open={reconcileDialogOpen}
+        onOpenChange={setReconcileDialogOpen}
+      />
+      {/* Quick Calc Ephemeral Overlay */}
+      <QuickCalcOverlay
+        open={quickCalcOpen}
+        onOpenChange={setQuickCalcOpen}
+        baseCurrency={baseCurrency}
+        state={quickCalcState}
+        onStateChange={setQuickCalcState}
+      />
     </div>
   );
 }

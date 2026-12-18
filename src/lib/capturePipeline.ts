@@ -42,7 +42,132 @@ export interface IngestedCaptureRow {
   ingestedAt: string;
 }
 
-export type CaptureChannel = 'folder' | 'todoist' | 'p2p' | 'local_receipt' | 'url_import';
+export type CaptureChannel = 'folder' | 'gdrive' | 'todoist' | 'p2p' | 'local_receipt' | 'url_import';
+
+export interface CompanionCaptureEnvelopeJson {
+  capture_envelope: 1;
+  id?: string;
+  createdAt?: string;
+  kind: 'text' | 'notification' | 'image' | 'file' | 'audio';
+  accountHint?: string;
+  noteText?: string;
+  text?: string;
+  imageBase64?: string;
+  imageMimeType?: string;
+  fileBase64?: string;
+  fileMimeType?: string;
+  fileName?: string;
+  notification?: {
+    source_os?: string;
+    app?: string;
+    title?: string;
+    notification?: string;
+    big_text?: string;
+    card?: string;
+    date?: string;
+  };
+}
+
+/**
+ * Unwraps a `capture_envelope: 1` JSON payload produced by the Android companion
+ * (or compatible inbox writers) into a `CaptureEnvelope` ready for `ingestCapture()`.
+ * Returns `null` if `rawText` is not a companion envelope JSON.
+ */
+export function resolveCompanionEnvelope(
+  rawText: string,
+  defaults: {
+    id: string;
+    channel: CaptureChannel;
+    createdAt: string;
+    alwaysNeedsReview?: boolean;
+    silentToast?: boolean;
+  },
+): CaptureEnvelope | null {
+  const trimmed = rawText.trim();
+  if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return null;
+  let parsed: Partial<CompanionCaptureEnvelopeJson>;
+  try {
+    parsed = JSON.parse(trimmed) as Partial<CompanionCaptureEnvelopeJson>;
+  } catch {
+    return null;
+  }
+  if (parsed.capture_envelope !== 1 || !parsed.kind) return null;
+
+  const id = parsed.id?.trim() || defaults.id;
+  const createdAt = parsed.createdAt?.trim() || defaults.createdAt;
+  const accountHint = parsed.accountHint?.trim() || undefined;
+  const noteText = parsed.noteText?.trim() || undefined;
+  const alwaysNeedsReview = defaults.alwaysNeedsReview ?? true;
+  const silentToast = defaults.silentToast ?? true;
+
+  if (parsed.kind === 'notification' && parsed.notification) {
+    const payload = {
+      source_os: parsed.notification.source_os || 'android',
+      ...parsed.notification,
+      ...(accountHint && !parsed.notification.card ? { card: accountHint } : {}),
+    };
+    return {
+      id,
+      channel: defaults.channel,
+      kind: 'json',
+      rawText: JSON.stringify(payload),
+      accountHint,
+      createdAt,
+      transactionSource: 'phone',
+      alwaysNeedsReview,
+      silentToast,
+    };
+  }
+
+  if (parsed.kind === 'image' && parsed.imageBase64) {
+    return {
+      id,
+      channel: defaults.channel,
+      kind: 'image',
+      imageBase64: parsed.imageBase64,
+      imageMimeType: parsed.imageMimeType || 'image/jpeg',
+      noteText: noteText ?? parsed.text?.trim() ?? undefined,
+      accountHint,
+      createdAt,
+      transactionSource: 'phone',
+      alwaysNeedsReview,
+      silentToast,
+    };
+  }
+
+  if ((parsed.kind === 'file' || parsed.kind === 'audio') && parsed.fileBase64) {
+    return {
+      id,
+      channel: defaults.channel,
+      kind: parsed.kind,
+      fileBase64: parsed.fileBase64,
+      fileMimeType:
+        parsed.fileMimeType ||
+        (parsed.kind === 'audio' ? 'audio/mp4' : 'application/pdf'),
+      fileName: parsed.fileName?.trim() || undefined,
+      noteText: noteText ?? parsed.text?.trim() ?? undefined,
+      accountHint,
+      createdAt,
+      transactionSource: 'phone',
+      alwaysNeedsReview,
+      silentToast,
+    };
+  }
+
+  const textBody = noteText || parsed.text?.trim() || '';
+  if (!textBody) return null;
+  return {
+    id,
+    channel: defaults.channel,
+    kind: 'text',
+    rawText: textBody,
+    accountHint,
+    createdAt,
+    transactionSource: 'phone',
+    alwaysNeedsReview,
+    silentToast,
+  };
+}
 
 export interface CaptureEnvelope {
   id: string;
@@ -346,27 +471,59 @@ export async function ingestCapture(
     }
 
     if (!parsed || parsed.amount <= 0) {
+      const fallbackNote = (envelope.noteText ?? envelope.rawText ?? '').trim();
+      if (fallbackNote) {
+        parsed = parseTaskPayload(fallbackNote, {
+          defaultCurrency: baseCurrency,
+          accounts: options.accounts,
+        });
+      }
+    }
+
+    if (!parsed || parsed.amount <= 0) {
       if (!envelope.silentToast) {
         toast.error('Could not read a total from that receipt image (tried AI Vision & local OCR). Try cropping closer to the total.');
       }
       return { status: 'unparseable', reason: 'No amount detected in receipt image' };
     }
   } else if (envelope.kind === 'file' || envelope.kind === 'audio') {
-    if (!envelope.fileBase64) {
-      return { status: 'unparseable', reason: `Empty ${envelope.kind} payload` };
+    const fallbackNote = (envelope.noteText ?? envelope.rawText ?? '').trim();
+    if (envelope.fileBase64 && aiToken) {
+      parsed = await parseReceiptMediaWithAI(
+        envelope.fileBase64,
+        envelope.fileMimeType || (envelope.kind === 'audio' ? 'audio/webm' : 'application/pdf'),
+        {
+          defaultCurrency: baseCurrency,
+          accounts: options.accounts,
+          accountHint: envelope.accountHint,
+          noteText: fallbackNote || undefined,
+          aiToken,
+          aiModel,
+        },
+      );
     }
-    parsed = await parseReceiptMediaWithAI(
-      envelope.fileBase64,
-      envelope.fileMimeType || (envelope.kind === 'audio' ? 'audio/webm' : 'application/pdf'),
-      {
+
+    if ((!parsed || parsed.amount <= 0) && fallbackNote) {
+      parsed = parseTaskPayload(fallbackNote, {
         defaultCurrency: baseCurrency,
         accounts: options.accounts,
-        accountHint: envelope.accountHint,
-        noteText: envelope.noteText ?? envelope.rawText,
-        aiToken,
-        aiModel,
-      },
-    );
+      });
+    }
+
+    if ((!parsed || parsed.amount <= 0) && envelope.fileBase64 && !aiToken) {
+      parsed = await parseReceiptMediaWithAI(
+        envelope.fileBase64,
+        envelope.fileMimeType || (envelope.kind === 'audio' ? 'audio/webm' : 'application/pdf'),
+        {
+          defaultCurrency: baseCurrency,
+          accounts: options.accounts,
+          accountHint: envelope.accountHint,
+          noteText: fallbackNote || undefined,
+          aiToken,
+          aiModel,
+        },
+      );
+    }
 
     if (!parsed || parsed.amount <= 0) {
       if (!envelope.silentToast) {

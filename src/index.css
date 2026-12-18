@@ -358,6 +358,183 @@ body {
   }
 }
 
+@keyframes joint-impulse-flow-down {
+  0% {
+    transform: translateY(-40px);
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.32, 0, 0.2, 1);
+  }
+  16% {
+    transform: translateY(0px);
+    opacity: 1;
+    animation-timing-function: linear;
+  }
+  54% {
+    transform: translateY(0px);
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  100% {
+    transform: translateY(0px);
+    opacity: 0;
+  }
+}
+
+@keyframes joint-impulse-flow-up {
+  0% {
+    transform: translateY(40px);
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.32, 0, 0.2, 1);
+  }
+  16% {
+    transform: translateY(0px);
+    opacity: 1;
+    animation-timing-function: linear;
+  }
+  54% {
+    transform: translateY(0px);
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  100% {
+    transform: translateY(0px);
+    opacity: 0;
+  }
+}
+
+@keyframes breakdown-impulse-flow-down {
+  0% {
+    transform: translateY(-100%);
+    opacity: 1;
+  }
+  11% {
+    transform: translateY(-100%);
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  44% {
+    transform: translateY(0%);
+    opacity: 1;
+    animation-timing-function: linear;
+  }
+  54% {
+    transform: translateY(0%);
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  100% {
+    transform: translateY(0%);
+    opacity: 0;
+  }
+}
+
+@keyframes breakdown-impulse-flow-up {
+  0% {
+    transform: translateY(100%);
+    opacity: 1;
+  }
+  11% {
+    transform: translateY(100%);
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  44% {
+    transform: translateY(0%);
+    opacity: 1;
+    animation-timing-function: linear;
+  }
+  54% {
+    transform: translateY(0%);
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  100% {
+    transform: translateY(0%);
+    opacity: 0;
+  }
+}
+
+@keyframes review-joint-impulse-flow-down {
+  0% {
+    transform: translateY(-40px);
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.32, 0, 0.2, 1);
+  }
+  14% {
+    transform: translateY(0px);
+    opacity: 1;
+    animation-timing-function: linear;
+  }
+  66% {
+    transform: translateY(0px);
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.25, 0.1, 0.25, 1);
+  }
+  92% {
+    transform: translateY(-40px);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-40px);
+    opacity: 0;
+  }
+}
+
+@keyframes review-impulse-flow-down {
+  0% {
+    transform: translateY(-100%);
+    opacity: 1;
+  }
+  10% {
+    transform: translateY(-100%);
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  46% {
+    transform: translateY(0%);
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.32, 0, 0.2, 1);
+  }
+  86% {
+    transform: translateY(-100%);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+}
+
+@keyframes flow-strip-bounce-a {
+  0% {
+    transform: scale(1);
+  }
+  30% {
+    transform: scale(0.965);
+  }
+  70% {
+    transform: scale(1.012);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes flow-strip-bounce-b {
+  0% {
+    transform: scale(1);
+  }
+  30% {
+    transform: scale(0.965);
+  }
+  70% {
+    transform: scale(1.012);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
 @keyframes lens-enter {
   0% {
     opacity: 0;
@@ -474,6 +651,46 @@ body {
   animation: row-settle 560ms var(--ease-out-expo) both;
 }
 
+.animate-joint-impulse-flow-down {
+  animation: joint-impulse-flow-down 840ms linear both;
+  will-change: transform, opacity;
+}
+
+.animate-joint-impulse-flow-up {
+  animation: joint-impulse-flow-up 840ms linear both;
+  will-change: transform, opacity;
+}
+
+.animate-breakdown-impulse-flow-down {
+  animation: breakdown-impulse-flow-down 840ms linear both;
+  will-change: transform, opacity;
+}
+
+.animate-breakdown-impulse-flow-up {
+  animation: breakdown-impulse-flow-up 840ms linear both;
+  will-change: transform, opacity;
+}
+
+.animate-review-joint-impulse-flow-down {
+  animation: review-joint-impulse-flow-down 980ms linear both;
+  will-change: transform, opacity;
+}
+
+.animate-review-impulse-flow-down {
+  animation: review-impulse-flow-down 980ms linear both;
+  will-change: transform, opacity;
+}
+
+.animate-flow-strip-bounce-a {
+  animation: flow-strip-bounce-a 260ms var(--ease-out-expo) both;
+  will-change: transform;
+}
+
+.animate-flow-strip-bounce-b {
+  animation: flow-strip-bounce-b 260ms var(--ease-out-expo) both;
+  will-change: transform;
+}
+
 /* Dialog choreography with @starting-style progressive enhancement */
 [data-slot="dialog-overlay"] {
   transition: opacity 220ms var(--ease-out-expo);
@@ -535,6 +752,14 @@ body {
   .animate-surface-rise,
   .animate-bloom-ring,
   .animate-row-settle,
+  .animate-joint-impulse-flow-down,
+  .animate-joint-impulse-flow-up,
+  .animate-breakdown-impulse-flow-down,
+  .animate-breakdown-impulse-flow-up,
+  .animate-review-joint-impulse-flow-down,
+  .animate-review-impulse-flow-down,
+  .animate-flow-strip-bounce-a,
+  .animate-flow-strip-bounce-b,
   [data-slot="dialog-overlay"][data-state="open"],
   [data-slot="dialog-overlay"][data-state="closed"],
   [data-slot="dialog-content"][data-state="open"],

@@ -11,6 +11,10 @@ export interface PaidStatusToggleProps {
   size?: 'sm' | 'md';
   label?: string;
   className?: string;
+  onMouseEnter?: React.MouseEventHandler<HTMLButtonElement>;
+  onMouseLeave?: React.MouseEventHandler<HTMLButtonElement>;
+  onFocus?: React.FocusEventHandler<HTMLButtonElement>;
+  onBlur?: React.FocusEventHandler<HTMLButtonElement>;
 }
 
 /**
@@ -28,6 +32,10 @@ export function PaidStatusToggle({
   size = 'md',
   label,
   className,
+  onMouseEnter,
+  onMouseLeave,
+  onFocus,
+  onBlur,
 }: PaidStatusToggleProps) {
   const prevPaidRef = React.useRef(paid);
   const [animatePop, setAnimatePop] = React.useState(false);
@@ -52,9 +60,11 @@ export function PaidStatusToggle({
       : 'Unpaid'
     : paid
       ? 'Paid — click to mark unpaid'
-      : overdue
-        ? 'Overdue unpaid — click to mark paid'
-        : 'Planned / unpaid — click to mark paid';
+      : ignored
+        ? 'Off forecast — click to include & mark paid'
+        : overdue
+          ? 'Overdue unpaid — click to mark paid'
+          : 'Planned / unpaid — click to mark paid';
 
   return (
     <button
@@ -64,6 +74,10 @@ export function PaidStatusToggle({
       aria-label={label ?? title}
       title={title}
       disabled={disabled}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
+      onFocus={onFocus}
+      onBlur={onBlur}
       onClick={(e) => {
         e.stopPropagation();
         if (!disabled && onToggle) onToggle();

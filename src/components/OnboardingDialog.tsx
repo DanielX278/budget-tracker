@@ -2,115 +2,82 @@ import { useState, useRef, useEffect, useMemo, type ChangeEvent } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
-  AlertTriangle,
-  CheckCircle2,
-  FolderOpen,
-  Info,
   Plus,
-  Smartphone,
-  Sparkles,
+  ShieldCheck,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useData } from '@/contexts/DataContext';
-import { useAtmosphere } from '@/contexts/AtmosphereContext';
 import { SUPPORTED_CURRENCIES, CURRENCY_NAMES, type Currency } from '@/lib/types';
-import {
-  convertCurrency,
-  formatCurrency,
-  getDisplayRate,
-  getReferenceCurrency,
-} from '@/lib/currency-service';
+import { convertCurrency, formatCurrency } from '@/lib/currency-service';
 import { cn, evaluateMathExpression } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { MathInput } from '@/components/ui/MathInput';
-import { FluxKnot } from '@/components/flux/FluxKnot';
 import {
-  ONBOARDING_SHAPES,
-  buildCurrencyOrbitShape,
-  buildRunwayCurveShape,
-} from '@/components/flux/fluxShapes';
-import type { FluxPaletteId } from '@/lib/oklab';
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { MathInput } from '@/components/ui/MathInput';
 import type { SyncCoordinatorState } from '@/lib/syncCoordinator';
 import type { PairingConfig, SyncConnectionState } from '@/lib/phoneSync';
-import { PhonePairingCard } from '@/components/PhonePairingCard';
 import {
-  VaultCurrencySnapshot,
-  RunwayBridgeSnapshot,
-  RunwayCadenceSnapshot,
-  EnvelopeTriageSnapshot,
-  CaptureSyncSnapshot,
+  UpcomingPlanPreview,
+  ProjectsPreview,
+  PhoneAutomationsStep,
+  ReviewMatchPreview,
 } from '@/components/onboarding/OnboardingSnapshots';
 
 export interface OnboardingDialogProps {
   open: boolean;
   onOpenSettingsIntegrations: () => void;
   onOpenGuide: () => void;
+  onOpenPhoneGuide?: () => void;
   sync: SyncCoordinatorState;
   phoneSyncState: SyncConnectionState;
   connectedPhones: number;
   onPairingRegenerated?: (next: PairingConfig) => void;
 }
 
-type StepNum = 1 | 2 | 3 | 4 | 5;
+type StepNum = 1 | 2 | 3 | 4 | 5 | 6;
 
-const STEPS: Array<{
-  num: StepNum;
-  label: string;
-  activePill: string;
-  stageWash: string;
-  palette: FluxPaletteId;
-}> = [
-  {
-    num: 1,
-    label: 'Currency',
-    activePill: 'bg-[#E8F4FD] text-sky-900',
-    stageWash: 'bg-[#E8F4FD]',
-    palette: 'ocean',
-  },
-  {
-    num: 2,
-    label: 'Accounts',
-    activePill: 'bg-[#E7F8F0] text-emerald-900',
-    stageWash: 'bg-[#E7F8F0]',
-    palette: 'forest',
-  },
-  {
-    num: 3,
-    label: 'Runway',
-    activePill: 'bg-[#E8F4FD] text-sky-900',
-    stageWash: 'bg-[#E8F4FD]',
-    palette: 'portfolio',
-  },
-  {
-    num: 4,
-    label: 'Envelopes',
-    activePill: 'bg-[#F3EEFF] text-violet-900',
-    stageWash: 'bg-[#F3EEFF]',
-    palette: 'sunset',
-  },
-  {
-    num: 5,
-    label: 'Sync',
-    activePill: 'bg-[#E6FAF6] text-teal-900',
-    stageWash: 'bg-[#E6FAF6]',
-    palette: 'forest',
-  },
+const STEPS: Array<{ num: StepNum; label: string }> = [
+  { num: 1, label: 'Start' },
+  { num: 2, label: 'Accounts' },
+  { num: 3, label: 'Plan' },
+  { num: 4, label: 'Projects' },
+  { num: 5, label: 'Phone' },
+  { num: 6, label: 'Auto-match' },
 ];
 
 const QUICK_CURRENCIES: Currency[] = ['CHF', 'EUR', 'USD', 'GBP'];
 
+interface DraftAccountRow {
+  key: string;
+  existingId?: string;
+  name: string;
+  currency: Currency;
+  balance: string;
+}
+
+function makeEmptyRow(currency: Currency, seq: number): DraftAccountRow {
+  return {
+    key: `draft-${seq}`,
+    name: '',
+    currency,
+    balance: '',
+  };
+}
+
 export function OnboardingDialog({
   open,
-  onOpenSettingsIntegrations,
-  onOpenGuide,
   sync,
   phoneSyncState,
   connectedPhones,
-  onPairingRegenerated,
 }: OnboardingDialogProps) {
   const {
     baseCurrency,
@@ -119,22 +86,90 @@ export function OnboardingDialog({
     ratesVersion,
     accounts,
     addAccount,
-    addTransaction,
-    addRecurringTransaction,
-    addProject,
-    addProjectItem,
+    updateAccount,
+    deleteAccount,
     completeOnboarding,
     restoreFromBackup,
   } = useData();
-  const { triggerImpulse, triggerBloom } = useAtmosphere();
 
   const [step, setStep] = useState<StepNum>(1);
-  const [currencySelected, setCurrencySelected] = useState(false);
-  const [accountName, setAccountName] = useState('Main Checking');
-  const [accountCurrency, setAccountCurrency] = useState<Currency>(baseCurrency);
-  const [accountBalance, setAccountBalance] = useState('1000');
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const nextRowSeqRef = useRef(2);
+  const [draftRows, setDraftRows] = useState<DraftAccountRow[]>(() => [
+    makeEmptyRow(baseCurrency, 1),
+  ]);
+  const [pendingFocusKey, setPendingFocusKey] = useState<string | null>(null);
 
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const nameInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const pendingSampleSyncRef = useRef(false);
+
+  // Seed draft accounts whenever the dialog opens
+  useEffect(() => {
+    if (!open) return;
+    setStep(1);
+    if (accounts.length > 0) {
+      setDraftRows(
+        accounts.map((a) => ({
+          key: a.id,
+          existingId: a.id,
+          name: a.name,
+          currency: a.currency,
+          balance: String(a.balance),
+        })),
+      );
+    } else {
+      const seq = nextRowSeqRef.current++;
+      setDraftRows([makeEmptyRow(baseCurrency, seq)]);
+    }
+    // Intentionally seed only when onboarding transitions to open
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  // Re-sync draft rows with committed accounts when returning to Step 2
+  const syncDraftsFromAccounts = () => {
+    if (accounts.length > 0) {
+      setDraftRows(
+        accounts.map((a) => ({
+          key: a.id,
+          existingId: a.id,
+          name: a.name,
+          currency: a.currency,
+          balance: String(a.balance),
+        })),
+      );
+    } else {
+      const seq = nextRowSeqRef.current++;
+      setDraftRows([makeEmptyRow(baseCurrency, seq)]);
+    }
+  };
+
+  // Populate Step 2 draft rows right after sample accounts are added
+  useEffect(() => {
+    if (!pendingSampleSyncRef.current || accounts.length === 0) return;
+    pendingSampleSyncRef.current = false;
+    setDraftRows(
+      accounts.map((a) => ({
+        key: a.id,
+        existingId: a.id,
+        name: a.name,
+        currency: a.currency,
+        balance: String(a.balance),
+      })),
+    );
+  }, [accounts]);
+
+  // Focus newly added account row input
+  useEffect(() => {
+    if (!pendingFocusKey) return;
+    const el = nameInputRefs.current[pendingFocusKey];
+    if (el) {
+      el.focus();
+      setPendingFocusKey(null);
+    }
+  }, [pendingFocusKey, draftRows]);
+
+  // Lock body scroll & support Escape to close
   useEffect(() => {
     if (!open) return;
     const prevOverflow = document.body.style.overflow;
@@ -154,11 +189,34 @@ export function OnboardingDialog({
     };
   }, [open, completeOnboarding]);
 
-  void ratesVersion;
-  const refCurrency = getReferenceCurrency(baseCurrency);
-  const displayRate = getDisplayRate(refCurrency, baseCurrency);
+  // Keep scroll at top when switching steps
+  useEffect(() => {
+    if (!open) return;
+    scrollContainerRef.current?.scrollTo({ top: 0 });
+  }, [step, open]);
 
-  const totalStartingCash = useMemo(
+  void ratesVersion;
+
+  // Live total cash across draft rows (Step 2) or committed accounts (Steps 3+)
+  const { liveDraftTotal, activeDraftCount } = useMemo(() => {
+    let total = 0;
+    let count = 0;
+    for (const row of draftRows) {
+      const hasName = row.name.trim().length > 0;
+      const hasBal = row.balance.trim().length > 0;
+      if (!hasName && !hasBal) continue;
+      count += 1;
+      if (hasBal) {
+        const val = evaluateMathExpression(row.balance);
+        if (!Number.isNaN(val)) {
+          total += convertCurrency(val, row.currency, baseCurrency);
+        }
+      }
+    }
+    return { liveDraftTotal: total, activeDraftCount: count };
+  }, [draftRows, baseCurrency]);
+
+  const committedTotal = useMemo(
     () =>
       accounts.reduce(
         (sum, acc) => sum + convertCurrency(acc.balance, acc.currency, baseCurrency),
@@ -167,159 +225,144 @@ export function OnboardingDialog({
     [accounts, baseCurrency],
   );
 
-  const parsedDraftBalance = useMemo(() => {
-    const val = evaluateMathExpression(accountBalance);
-    return Number.isNaN(val) ? null : val;
-  }, [accountBalance]);
-
-  const activeStepMeta = STEPS[step - 1];
-
-  const activeFluxShape = useMemo(() => {
-    switch (step) {
-      case 1:
-        return currencySelected
-          ? buildCurrencyOrbitShape(baseCurrency)
-          : ONBOARDING_SHAPES.vaultTorus;
-      case 2:
-        if (accounts.length > 0) {
-          return buildRunwayCurveShape({
-            currentCash: totalStartingCash,
-            projectedCash: totalStartingCash + 1850,
-            totalIncoming: 4200,
-            totalOutgoing: 2350,
-          });
-        }
-        return ONBOARDING_SHAPES.liquidityWave;
-      case 3:
-        return ONBOARDING_SHAPES.cadenceRings;
-      case 4:
-        return ONBOARDING_SHAPES.envelopeShield;
-      case 5:
-        return ONBOARDING_SHAPES.signalArcs;
-    }
-  }, [step, currencySelected, baseCurrency, accounts.length, totalStartingCash]);
+  const effectiveStartingCash = accounts.length > 0 ? committedTotal : liveDraftTotal;
+  const hasRealCash = accounts.length > 0 || activeDraftCount > 0;
 
   if (!open) return null;
+
+  const handleCurrencyPick = (cur: Currency) => {
+    setBaseCurrency(cur);
+    setDraftRows((prev) =>
+      prev.map((row) =>
+        !row.existingId && !row.name.trim() && !row.balance.trim()
+          ? { ...row, currency: cur }
+          : row,
+      ),
+    );
+  };
+
+  const handleUpdateDraftRow = (
+    key: string,
+    patch: Partial<Pick<DraftAccountRow, 'name' | 'currency' | 'balance'>>,
+  ) => {
+    setDraftRows((prev) =>
+      prev.map((row) => (row.key === key ? { ...row, ...patch } : row)),
+    );
+  };
+
+  const handleAddDraftRow = () => {
+    const seq = nextRowSeqRef.current++;
+    const nextRow = makeEmptyRow(baseCurrency, seq);
+    setDraftRows((prev) => [...prev, nextRow]);
+    setPendingFocusKey(nextRow.key);
+  };
+
+  const handleRemoveDraftRow = (key: string) => {
+    setDraftRows((prev) => {
+      if (prev.length <= 1) {
+        return [makeEmptyRow(baseCurrency, nextRowSeqRef.current++)];
+      }
+      return prev.filter((row) => row.key !== key);
+    });
+  };
+
+  const commitDraftAccounts = (): boolean => {
+    const nonEmpty = draftRows.filter(
+      (r) => r.name.trim().length > 0 || r.balance.trim().length > 0,
+    );
+
+    const parsed: Array<{
+      existingId?: string;
+      name: string;
+      currency: Currency;
+      balance: number;
+    }> = [];
+
+    for (let i = 0; i < nonEmpty.length; i++) {
+      const row = nonEmpty[i];
+      const name = row.name.trim() || (i === 0 ? 'Main bank' : `Account ${i + 1}`);
+      let balance = 0;
+      if (row.balance.trim().length > 0) {
+        const evaluated = evaluateMathExpression(row.balance);
+        if (Number.isNaN(evaluated)) {
+          toast.error(`Enter a valid balance for "${name}".`);
+          return false;
+        }
+        balance = evaluated;
+      }
+      parsed.push({
+        existingId: row.existingId,
+        name,
+        currency: row.currency,
+        balance,
+      });
+    }
+
+    const keptIds = new Set(
+      parsed.map((item) => item.existingId).filter((id): id is string => Boolean(id)),
+    );
+
+    for (const existing of accounts) {
+      if (!keptIds.has(existing.id)) {
+        deleteAccount(existing.id);
+      }
+    }
+
+    for (const item of parsed) {
+      if (item.existingId) {
+        const prev = accounts.find((a) => a.id === item.existingId);
+        if (
+          prev &&
+          (prev.name !== item.name ||
+            prev.currency !== item.currency ||
+            prev.balance !== item.balance)
+        ) {
+          updateAccount({
+            ...prev,
+            name: item.name,
+            currency: item.currency,
+            balance: item.balance,
+          });
+        }
+      } else {
+        addAccount({
+          name: item.name,
+          currency: item.currency,
+          balance: item.balance,
+        });
+      }
+    }
+
+    return true;
+  };
 
   const goToStep = (next: StepNum) => {
     if (next === step) return;
     if (step === 1 && next > 1) {
       setCurrencyMode('live');
     }
-    setStep(next);
-    triggerImpulse(0.45);
-  };
-
-  const handleCurrencyPick = (cur: Currency) => {
-    setBaseCurrency(cur);
-    setAccountCurrency(cur);
-    setCurrencySelected(true);
-    triggerImpulse(0.5);
-  };
-
-  const handleAddStarterAccount = () => {
-    const balance = evaluateMathExpression(accountBalance);
-    if (!accountName.trim() || Number.isNaN(balance)) {
-      toast.error('Please enter a valid account name and starting balance.');
-      return;
+    if (step === 2 && next !== 2) {
+      if (!commitDraftAccounts()) return;
     }
-    addAccount({
-      name: accountName.trim(),
-      currency: accountCurrency,
-      balance,
-    });
-    toast.success(`Added account "${accountName.trim()}"`);
-    triggerImpulse(0.75);
-    setAccountName('');
-    setAccountBalance('0');
+    if (next === 2 && step > 2) {
+      syncDraftsFromAccounts();
+    }
+    setStep(next);
   };
 
   const handleLoadSampleData = () => {
     const cur = baseCurrency;
-    const today = new Date();
-    const ymd = (offsetDays: number) => {
-      const d = new Date(today);
-      d.setDate(d.getDate() + offsetDays);
-      return d.toISOString().split('T')[0];
-    };
 
-    addAccount({ name: 'Main Checking', currency: cur, balance: 3250 });
-    addAccount({ name: 'Savings / Revolut', currency: cur === 'EUR' ? 'USD' : 'EUR', balance: 1400 });
+    addAccount({ name: 'Debit Card', currency: cur, balance: 3250 });
+    addAccount({
+      name: 'Savings',
+      currency: cur === 'EUR' ? 'USD' : 'EUR',
+      balance: 1400,
+    });
+    addAccount({ name: 'Cash', currency: cur, balance: 180 });
 
-    addTransaction({
-      description: 'Monthly Salary',
-      amount: 4200,
-      currency: cur,
-      type: 'revenue',
-      date: ymd(-10),
-      paid: true,
-      category: 'Other',
-      source: 'manual',
-    });
-    addTransaction({
-      description: 'Supermarket Groceries',
-      amount: 94.5,
-      currency: cur,
-      type: 'expense',
-      date: ymd(-4),
-      paid: true,
-      category: 'Groceries',
-      source: 'manual',
-    });
-    addTransaction({
-      description: 'Train Pass',
-      amount: 75,
-      currency: cur,
-      type: 'expense',
-      date: ymd(-2),
-      paid: true,
-      category: 'Transport',
-      source: 'manual',
-    });
-    addTransaction({
-      description: 'Index ETF Contribution',
-      amount: 400,
-      currency: cur,
-      type: 'investment',
-      date: ymd(5),
-      paid: false,
-      category: 'Other',
-      source: 'manual',
-    });
-
-    addRecurringTransaction({
-      description: 'Salary',
-      amount: 4200,
-      currency: cur,
-      type: 'revenue',
-      frequency: 'monthly',
-      startDate: ymd(15),
-    });
-    addRecurringTransaction({
-      description: 'Rent',
-      amount: 1450,
-      currency: cur,
-      type: 'expense',
-      frequency: 'monthly',
-      startDate: ymd(18),
-      category: 'Housing',
-    });
-
-    const projId = addProject({ name: 'Summer Trip' });
-    addProjectItem({
-      projectId: projId,
-      description: 'Flights & Hotel Budget',
-      amount: 950,
-      currency: cur,
-      type: 'expense',
-      paid: false,
-      date: ymd(40),
-      isEstimate: true,
-    });
-
-    toast.success('Sample data loaded. You can edit or clear it anytime in Settings.');
-    triggerBloom({ paletteOverride: 'forest', strength: 0.85 });
-    setStep(3);
+    pendingSampleSyncRef.current = true;
+    toast.success('Sample accounts added. You can edit or remove them anytime.');
   };
 
   const handleRestoreFile = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -329,51 +372,39 @@ export function OnboardingDialog({
     try {
       const text = await file.text();
       await restoreFromBackup(text);
-      triggerBloom({ paletteOverride: 'forest', strength: 0.9 });
       toast.success('Backup restored');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Invalid backup file');
     }
   };
 
-  const handleClose = (withBloom = false) => {
-    if (withBloom) {
-      triggerBloom({ paletteOverride: 'forest', strength: 1.0 });
+  const handleFinish = () => {
+    if (step === 2) {
+      commitDraftAccounts();
     }
     setStep(1);
     completeOnboarding();
   };
 
-  const handleConfigurePhoneSync = () => {
-    triggerBloom({ paletteOverride: 'ocean', strength: 0.9 });
-    setStep(1);
-    completeOnboarding();
-    onOpenSettingsIntegrations();
-  };
-
   return (
     <div
+      ref={scrollContainerRef}
       role="dialog"
       aria-modal="true"
       aria-label="Budget Tracker setup"
       className="fixed inset-0 z-50 h-[100dvh] w-screen overflow-y-auto bg-background text-foreground"
     >
-      <div className="min-h-[100dvh] flex flex-col max-w-[1240px] mx-auto px-5 sm:px-8 lg:px-10">
-        {/* Top Studio Bar */}
-        <header className="flex flex-wrap items-center justify-between gap-3 py-5 sm:py-6 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <span className="text-[15px] font-bold tracking-[-0.025em] text-foreground">
-              Budget Tracker
-            </span>
-            <span className="hidden sm:inline text-xs text-muted-foreground tabular-nums">
-              Step {step} of 5
-            </span>
-          </div>
+      <div className="min-h-[100dvh] flex flex-col max-w-5xl w-full mx-auto px-5 sm:px-8">
+        {/* Top Bar */}
+        <header className="flex flex-wrap items-center justify-between gap-3 py-5 shrink-0">
+          <span className="text-[15px] font-bold tracking-[-0.025em] text-foreground">
+            Budget Tracker
+          </span>
 
-          {/* 5-Step Interactive Pills */}
+          {/* Compact 6-Step Progress Pills */}
           <nav
             aria-label="Setup steps"
-            className="order-3 lg:order-2 w-full lg:w-auto flex items-center gap-1 overflow-x-auto pb-0.5"
+            className="order-3 sm:order-2 w-full sm:w-auto flex items-center justify-between sm:justify-start gap-1"
           >
             {STEPS.map((s) => {
               const isCurrent = step === s.num;
@@ -384,503 +415,439 @@ export function OnboardingDialog({
                   type="button"
                   onClick={() => goToStep(s.num)}
                   aria-current={isCurrent ? 'step' : undefined}
+                  aria-label={`Step ${s.num}: ${s.label}`}
                   className={cn(
-                    'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    'inline-flex items-center justify-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition-colors duration-150 whitespace-nowrap cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     isCurrent
-                      ? s.activePill
+                      ? 'bg-[#16181D] text-white'
                       : isDone
                         ? 'bg-[#F4F3EF] text-foreground hover:bg-[#ECEAE4]'
-                        : 'bg-[#F4F3EF]/60 text-muted-foreground hover:text-foreground hover:bg-[#F4F3EF]',
+                        : 'text-muted-foreground hover:bg-[#F4F3EF] hover:text-foreground',
                   )}
                 >
-                  <span className="tabular-nums">{s.num}</span>
-                  <span>{s.label}</span>
+                  <span className="tabular-nums">{s.num}.</span>
+                  <span className={cn(!isCurrent && 'hidden sm:inline')}>{s.label}</span>
                 </button>
               );
             })}
           </nav>
 
-          {/* Guide & Skip controls */}
-          <div className="order-2 lg:order-3 flex items-center gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              className="gap-1.5 rounded-full"
-              onClick={onOpenGuide}
-              title="Pause setup and read the full guide"
-            >
-              <Info className="h-3.5 w-3.5" />
-              <span>Guide</span>
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="rounded-full text-muted-foreground hover:text-foreground"
-              onClick={() => handleClose(false)}
-            >
-              Skip setup
-            </Button>
-          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="order-2 sm:order-3 rounded-full text-muted-foreground hover:text-foreground"
+            onClick={() => {
+              setStep(1);
+              completeOnboarding();
+            }}
+          >
+            Skip
+          </Button>
         </header>
 
-        {/* Main Split-Stage Grid */}
-        <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center py-4 lg:py-6">
-          {/* Left Pane: Editorial Copy & Controls */}
-          <div className="lg:col-span-5 space-y-6">
+        {/* Focused Centered Content */}
+        <main className="flex-1 flex flex-col justify-center py-6 sm:py-10">
+          <div className="w-full max-w-5xl mx-auto">
+            {/* Step 1: Welcome, Goal, Local Privacy & Currency */}
             {step === 1 && (
-              <>
+              <div className="max-w-2xl mx-auto space-y-6">
                 <div className="space-y-3">
-                  <h1 className="text-3xl sm:text-4xl font-bold tracking-[-0.032em] leading-[1.08] text-foreground">
-                    Your finances stay on this device.
+                  <h1 className="text-3xl sm:text-4xl font-bold tracking-[-0.03em] leading-[1.1] text-balance text-foreground">
+                    Plan what you can spend, months ahead.
                   </h1>
-                  <p className="text-[15px] leading-relaxed text-muted-foreground max-w-[46ch]">
-                    Pick your main reporting currency. You can still hold accounts and log expenses in any currency — forecasts convert live into {baseCurrency}.
+                  <p className="text-base leading-relaxed text-muted-foreground max-w-[54ch]">
+                    Track your cashflow so upcoming bills, repeating income, and big plans stay clear before they hit.
                   </p>
                 </div>
 
-                <div className="space-y-4">
-                  {/* Quick-pick currency chips */}
-                  <div className="flex flex-wrap gap-2" role="group" aria-label="Popular currencies">
-                    {QUICK_CURRENCIES.map((cur) => {
-                      const active = baseCurrency === cur;
-                      return (
-                        <button
-                          key={cur}
-                          type="button"
-                          onClick={() => handleCurrencyPick(cur)}
-                          aria-pressed={active}
-                          className={cn(
-                            'rounded-full px-4 py-2 text-xs font-semibold font-mono transition-colors duration-150 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                            active
-                              ? 'bg-[#16181D] text-white'
-                              : 'bg-[#F4F3EF] text-foreground hover:bg-[#ECEAE4]',
-                          )}
-                        >
-                          {cur}
-                        </button>
-                      );
-                    })}
-                  </div>
+                {/* Local-only trust strip */}
+                <div className="rounded-2xl bg-[#E6FAF6] px-4 py-3.5 flex items-center gap-3">
+                  <ShieldCheck
+                    className="h-5 w-5 text-teal-800 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <p className="text-sm font-medium text-teal-900">
+                    Every number stays locally on this device. No cloud account or bank login.
+                  </p>
+                </div>
 
-                  <div className="space-y-2 max-w-sm">
-                    <Label htmlFor="onboard-currency" className="text-xs font-semibold text-foreground">
-                      All supported currencies
+                {/* Main Currency Selector */}
+                <div className="rounded-3xl bg-[#F4F3EF] p-5 sm:p-6 space-y-4">
+                  <div className="space-y-1">
+                    <Label
+                      htmlFor="onboard-currency"
+                      className="text-base font-semibold text-foreground"
+                    >
+                      Main currency
                     </Label>
-                    <Select
-                      value={baseCurrency}
-                      onValueChange={(v) => handleCurrencyPick(v as Currency)}
-                    >
-                      <SelectTrigger id="onboard-currency" className="h-11 rounded-2xl bg-[#F4F3EF] border-0">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {SUPPORTED_CURRENCIES.map((c) => (
-                          <SelectItem key={c} value={c}>
-                            {c} — {CURRENCY_NAMES[c]}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <p className="text-sm text-muted-foreground">
+                      Accounts in other currencies convert automatically into {baseCurrency}.
+                    </p>
                   </div>
 
-                  {/* Backup Restore Strip */}
-                  <div className="rounded-2xl bg-[#F4F3EF] px-4 py-3.5 flex items-center justify-between gap-3">
-                    <span className="text-xs text-muted-foreground">
-                      Moving from another browser or backup?
-                    </span>
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept=".json,application/json"
-                      onChange={handleRestoreFile}
-                      className="hidden"
-                    />
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      className="bg-white hover:bg-white/90 rounded-full gap-1.5 shrink-0 shadow-[0_1px_3px_rgba(22,24,29,0.06)]"
-                      onClick={() => fileInputRef.current?.click()}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div
+                      className="flex flex-wrap gap-2"
+                      role="group"
+                      aria-label="Popular currencies"
                     >
-                      <Upload className="h-3.5 w-3.5" />
-                      <span>Restore .json</span>
-                    </Button>
-                  </div>
-                </div>
-              </>
-            )}
-
-            {step === 2 && (
-              <>
-                <div className="space-y-3">
-                  <h1 className="text-3xl sm:text-4xl font-bold tracking-[-0.032em] leading-[1.08] text-foreground">
-                    Set your starting cash.
-                  </h1>
-                  <p className="text-[15px] leading-relaxed text-muted-foreground max-w-[46ch]">
-                    Add one or more checking, savings, or cash accounts. Balance fields accept inline math like <code className="font-mono text-xs bg-[#F4F3EF] px-1.5 py-0.5 rounded-md">1200+450</code>.
-                  </p>
-                </div>
-
-                <div className="space-y-4">
-                  <div className="rounded-3xl bg-[#F4F3EF] p-4 sm:p-5 space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                      <div className="sm:col-span-5">
-                        <Label htmlFor="onboard-acc-name" className="sr-only">
-                          Account name
-                        </Label>
-                        <Input
-                          id="onboard-acc-name"
-                          placeholder="Account name (e.g. Checking)"
-                          value={accountName}
-                          onChange={(e) => setAccountName(e.target.value)}
-                          className="bg-white border-0 rounded-xl h-10"
-                        />
-                      </div>
-                      <div className="sm:col-span-3">
-                        <Label htmlFor="onboard-acc-currency" className="sr-only">
-                          Account currency
-                        </Label>
-                        <Select
-                          value={accountCurrency}
-                          onValueChange={(v) => setAccountCurrency(v as Currency)}
-                        >
-                          <SelectTrigger
-                            id="onboard-acc-currency"
-                            className="bg-white border-0 rounded-xl h-10"
+                      {QUICK_CURRENCIES.map((cur) => {
+                        const active = baseCurrency === cur;
+                        return (
+                          <button
+                            key={cur}
+                            type="button"
+                            onClick={() => handleCurrencyPick(cur)}
+                            aria-pressed={active}
+                            className={cn(
+                              'min-h-10 rounded-full px-4 py-2 text-xs font-semibold font-mono transition-colors duration-150 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                              active
+                                ? 'bg-[#16181D] text-white'
+                                : 'bg-white text-foreground hover:bg-white/80',
+                            )}
                           >
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {SUPPORTED_CURRENCIES.map((c) => (
-                              <SelectItem key={c} value={c}>
-                                {c}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div className="sm:col-span-4">
-                        <Label htmlFor="onboard-acc-balance" className="sr-only">
-                          Starting balance
-                        </Label>
-                        <MathInput
-                          id="onboard-acc-balance"
-                          value={accountBalance}
-                          onValueChange={setAccountBalance}
-                          placeholder="Balance"
-                          className="bg-white border-0 rounded-xl h-10"
-                        />
-                      </div>
+                            {cur}
+                          </button>
+                        );
+                      })}
                     </div>
 
-                    <Button
+                    <div className="w-full sm:w-56">
+                      <Select
+                        value={baseCurrency}
+                        onValueChange={(v) => handleCurrencyPick(v as Currency)}
+                      >
+                        <SelectTrigger
+                          id="onboard-currency"
+                          aria-label="All currencies"
+                          className="h-10 rounded-full bg-white border-0 px-4 text-xs font-medium"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {SUPPORTED_CURRENCIES.map((c) => (
+                            <SelectItem key={c} value={c}>
+                              {c} — {CURRENCY_NAMES[c]}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Step 2: Current Money Across Bank Accounts */}
+            {step === 2 && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+                <div className="lg:col-span-5 space-y-4">
+                  <div className="space-y-2.5">
+                    <h1 className="text-3xl sm:text-4xl font-bold tracking-[-0.03em] leading-[1.1] text-balance text-foreground">
+                      How much money do you have right now?
+                    </h1>
+                    <p className="text-base leading-relaxed text-muted-foreground max-w-[44ch]">
+                      To forecast ahead, we start with what&apos;s in your accounts today.
+                      <br />
+                      Add as many banks or wallets as you use.
+                    </p>
+                  </div>
+
+                  {activeDraftCount === 0 && accounts.length === 0 && (
+                    <p className="text-sm text-muted-foreground pt-1">
+                      Just exploring?{' '}
+                      <button
+                        type="button"
+                        onClick={handleLoadSampleData}
+                        className="font-semibold text-foreground underline underline-offset-4 hover:opacity-75 cursor-pointer"
+                      >
+                        Fill with sample numbers
+                      </button>
+                    </p>
+                  )}
+                </div>
+
+                <div className="lg:col-span-7 space-y-4">
+                  {/* Editable Account Rows */}
+                  <div className="rounded-3xl bg-[#F4F3EF] p-4 sm:p-5 space-y-3">
+                    <div className="space-y-2.5">
+                      {draftRows.map((row, idx) => {
+                        const canClearOrRemove =
+                          draftRows.length > 1 ||
+                          row.name.trim().length > 0 ||
+                          row.balance.trim().length > 0;
+                        return (
+                          <div
+                            key={row.key}
+                            className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_92px_140px_36px] gap-2 items-center"
+                          >
+                            <div>
+                              <Label htmlFor={`acc-name-${row.key}`} className="sr-only">
+                                Account {idx + 1} name
+                              </Label>
+                              <Input
+                                ref={(el) => {
+                                  nameInputRefs.current[row.key] = el;
+                                }}
+                                id={`acc-name-${row.key}`}
+                                autoFocus={idx === 0 && draftRows.length === 1}
+                                placeholder={
+                                  idx === 0
+                                    ? 'Main bank (e.g. Debit Card, Revolut)'
+                                    : 'Another account (e.g. Savings, Cash)'
+                                }
+                                value={row.name}
+                                onChange={(e) =>
+                                  handleUpdateDraftRow(row.key, { name: e.target.value })
+                                }
+                                className="h-11 rounded-xl bg-white border-0 px-3.5 text-sm"
+                              />
+                            </div>
+
+                            <div>
+                              <Label htmlFor={`acc-cur-${row.key}`} className="sr-only">
+                                Account {idx + 1} currency
+                              </Label>
+                              <Select
+                                value={row.currency}
+                                onValueChange={(v) =>
+                                  handleUpdateDraftRow(row.key, {
+                                    currency: v as Currency,
+                                  })
+                                }
+                              >
+                                <SelectTrigger
+                                  id={`acc-cur-${row.key}`}
+                                  className="h-11 rounded-xl bg-white border-0 font-mono text-xs font-semibold"
+                                >
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {SUPPORTED_CURRENCIES.map((c) => (
+                                    <SelectItem key={c} value={c}>
+                                      {c}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </div>
+
+                            <div>
+                              <Label htmlFor={`acc-bal-${row.key}`} className="sr-only">
+                                Account {idx + 1} balance
+                              </Label>
+                              <MathInput
+                                id={`acc-bal-${row.key}`}
+                                value={row.balance}
+                                onValueChange={(val) =>
+                                  handleUpdateDraftRow(row.key, { balance: val })
+                                }
+                                placeholder="0.00"
+                                inputMode="decimal"
+                                className="h-11 rounded-xl bg-white border-0 px-3.5 text-sm font-semibold tabular-nums text-right"
+                              />
+                            </div>
+
+                            <div className="flex justify-end">
+                              <button
+                                type="button"
+                                disabled={!canClearOrRemove}
+                                onClick={() => handleRemoveDraftRow(row.key)}
+                                aria-label={`Remove account ${idx + 1}`}
+                                className="inline-flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground hover:bg-white hover:text-foreground disabled:opacity-0 disabled:pointer-events-none transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <button
                       type="button"
-                      size="sm"
-                      className="w-full rounded-full gap-1.5 h-10"
-                      onClick={handleAddStarterAccount}
+                      onClick={handleAddDraftRow}
+                      className="w-full h-11 rounded-full bg-white hover:bg-white/85 text-foreground text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors duration-150 active:scale-[0.99] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <Plus className="h-4 w-4" />
-                      <span>Add account</span>
-                    </Button>
+                      <span>Add another account</span>
+                    </button>
                   </div>
 
-                  {accounts.length > 0 && (
-                    <div className="space-y-2">
-                      <p className="text-xs font-semibold text-muted-foreground tabular-nums">
-                        Added accounts ({accounts.length})
-                      </p>
-                      <div className="flex flex-wrap gap-1.5">
-                        {accounts.map((a) => (
-                          <span
-                            key={a.id}
-                            className="inline-flex items-center gap-1.5 rounded-full bg-[#E7F8F0] px-3 py-1 text-xs font-semibold text-emerald-900 tabular-nums"
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
-                            <span>
-                              {a.name} ({formatCurrency(a.balance, a.currency)})
-                            </span>
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="rounded-2xl bg-[#F4F3EF] px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
-                    <span className="text-xs text-muted-foreground">
-                      Prefer to explore with realistic numbers first?
-                    </span>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      className="bg-white hover:bg-white/90 rounded-full gap-1.5 shrink-0 shadow-[0_1px_3px_rgba(22,24,29,0.06)]"
-                      onClick={handleLoadSampleData}
-                    >
-                      <Sparkles className="h-3.5 w-3.5 text-emerald-700" />
-                      <span>Load Sample Data</span>
-                    </Button>
-                  </div>
-                </div>
-              </>
-            )}
-
-            {step === 3 && (
-              <>
-                <div className="space-y-3">
-                  <h1 className="text-3xl sm:text-4xl font-bold tracking-[-0.032em] leading-[1.08] text-foreground">
-                    See your cash runway ahead.
-                  </h1>
-                  <p className="text-[15px] leading-relaxed text-muted-foreground max-w-[46ch]">
-                    Dashboard projects your balance from 1 to 24 months ahead by combining current liquidity with three scheduled streams.
-                  </p>
-                </div>
-
-                <div className="space-y-3">
-                  <div className="rounded-2xl bg-[#F4F3EF] px-4 py-3.5 space-y-1">
-                    <p className="text-sm font-semibold text-foreground">Recurring schedules</p>
-                    <p className="text-xs leading-relaxed text-muted-foreground">
-                      Salaries, rent, and subscriptions project automatically across every future horizon.
-                    </p>
-                  </div>
-                  <div className="rounded-2xl bg-[#F4F3EF] px-4 py-3.5 space-y-1">
-                    <p className="text-sm font-semibold text-foreground">Daily prorated estimates</p>
-                    <p className="text-xs leading-relaxed text-muted-foreground">
-                      Variable budgets like groceries or dining shrink day by day as the month passes so you never double-count spent days.
-                    </p>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    Try switching the horizon pills on the right preview to see how each window recalculates.
-                  </p>
-                </div>
-              </>
-            )}
-
-            {step === 4 && (
-              <>
-                <div className="space-y-3">
-                  <h1 className="text-3xl sm:text-4xl font-bold tracking-[-0.032em] leading-[1.08] text-foreground">
-                    Plan trips and absorb surprises.
-                  </h1>
-                  <p className="text-[15px] leading-relaxed text-muted-foreground max-w-[46ch]">
-                    Group multi-part goals into Project Envelopes with nested estimates, an automatic safety cushion, and receipt matching.
-                  </p>
-                </div>
-
-                <div className="space-y-3">
-                  <div className="rounded-2xl bg-[#F4F3EF] px-4 py-3.5 space-y-1">
-                    <p className="text-sm font-semibold text-foreground">10% Emergency Buffer</p>
-                    <p className="text-xs leading-relaxed text-muted-foreground">
-                      When an individual estimate runs over, the buffer absorbs the overrun without inflating your total forecast.
-                    </p>
-                  </div>
-                  <div className="rounded-2xl bg-[#F4F3EF] px-4 py-3.5 space-y-1">
-                    <p className="text-sm font-semibold text-foreground">Smart Match Triage</p>
-                    <p className="text-xs leading-relaxed text-muted-foreground">
-                      Imported expenses matching a planned bill or project item merge in one click instead of duplicating.
-                    </p>
-                  </div>
-                </div>
-              </>
-            )}
-
-            {step === 5 && (
-              <>
-                <div className="space-y-3">
-                  <h1 className="text-3xl sm:text-4xl font-bold tracking-[-0.032em] leading-[1.08] text-foreground">
-                    Log on the go. Keep a local vault.
-                  </h1>
-                  <p className="text-[15px] leading-relaxed text-muted-foreground max-w-[46ch]">
-                    Create a synced vault folder so phone captures land in an inbox on their own, then pair your phone with one QR scan for instant capture.
-                  </p>
-                </div>
-
-                <div className="space-y-3">
-                  <div className="rounded-3xl bg-[#F4F3EF] p-4 sm:p-5 space-y-3">
+                  {/* Live Total Cash Readout — below account rows */}
+                  <div className="rounded-3xl bg-[#D8EEFC] px-5 py-4 flex flex-wrap items-center justify-between gap-4">
                     <div className="space-y-1">
-                      <p className="text-sm font-semibold text-foreground">Synced vault folder</p>
-                      <p className="text-sm leading-relaxed text-foreground/75">
-                        Pick where it should live. We create a <strong className="text-foreground">Budget Tracker</strong> folder there with an <code className="font-mono">inbox</code> folder inside, which your phone drops captures into.
-                      </p>
+                      <span className="block text-sm font-semibold text-foreground/75">
+                        Total right now
+                      </span>
+                      <span className="block text-2xl sm:text-3xl font-bold tabular-nums tracking-[-0.03em] leading-none text-foreground">
+                        {formatCurrency(liveDraftTotal, baseCurrency)}
+                      </span>
                     </div>
-
-                    {!sync.vaultSupported ? (
-                      <p className="rounded-2xl bg-white px-3.5 py-3 text-xs leading-relaxed text-muted-foreground">
-                        Folder sync needs Chrome, Edge, Brave or Arc on desktop. You can still pair your phone below.
-                      </p>
-                    ) : sync.vaultStatus === 'connected' ? (
-                      <div className="space-y-2">
-                        <div className="rounded-2xl bg-[#E7F8F0] px-3.5 py-3 flex items-center justify-between gap-3">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" />
-                            <p className="text-sm font-semibold text-emerald-900 truncate">
-                              <code className="font-mono">{sync.vaultFolderName}/</code> is ready
-                            </p>
-                          </div>
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            className="bg-white hover:bg-white/90 rounded-full shrink-0 shadow-[0_1px_3px_rgba(22,24,29,0.06)]"
-                            onClick={() => void sync.connectVault()}
-                          >
-                            Change location
-                          </Button>
-                        </div>
-                        {sync.vaultCloudHint?.confident ? (
-                          <p className="rounded-2xl bg-white px-3.5 py-3 text-xs leading-relaxed text-foreground/80">
-                            Inside {sync.vaultCloudHint.label}, so your phone can reach it.
-                          </p>
-                        ) : sync.vaultCloudHint ? (
-                          <div className="rounded-2xl bg-amber-50 px-3.5 py-3 flex items-start gap-2 text-xs leading-relaxed text-amber-950">
-                            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-                            <p>
-                              Can’t confirm that “{sync.vaultCloudHint.pickedName}” syncs. Browsers hide the full path. For phone sync, choose a location inside iCloud Drive, OneDrive, Google Drive or Dropbox.
-                            </p>
-                          </div>
-                        ) : null}
-                      </div>
-                    ) : sync.vaultStatus === 'needs_permission' ? (
-                      <Button type="button" size="sm" className="rounded-full gap-1.5" onClick={() => void sync.reconnectVault()}>
-                        <FolderOpen className="h-3.5 w-3.5" />
-                        <span>Reconnect {sync.vaultFolderName ?? 'folder'}</span>
-                      </Button>
-                    ) : (
-                      <Button type="button" size="sm" className="rounded-full gap-1.5" onClick={() => void sync.connectVault()}>
-                        <FolderOpen className="h-3.5 w-3.5" />
-                        <span>Create synced vault folder</span>
-                      </Button>
-                    )}
+                    <span className="rounded-full bg-white/85 px-3 py-1 text-sm font-medium text-foreground/75 tabular-nums shrink-0">
+                      {activeDraftCount === 0
+                        ? 'Enter a balance below'
+                        : `${activeDraftCount} ${activeDraftCount === 1 ? 'account' : 'accounts'}`}
+                    </span>
                   </div>
+                </div>
+              </div>
+            )}
 
-                  <PhonePairingCard
-                    compact
-                    connectionState={phoneSyncState}
-                    connectedPhones={connectedPhones}
-                    onPairingRegenerated={onPairingRegenerated}
+            {/* Step 3: Upcoming & Repeating Plans */}
+            {step === 3 && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+                <div className="lg:col-span-5 space-y-2.5">
+                  <h1 className="text-3xl sm:text-4xl font-bold tracking-[-0.03em] leading-[1.1] text-balance text-foreground">
+                    Plan what&apos;s coming up.
+                  </h1>
+                  <p className="text-base leading-relaxed text-muted-foreground max-w-[44ch]">
+                    Add one-off bills and repeating income or rent.
+                    <br />
+                    Your future balance updates automatically.
+                  </p>
+                </div>
+
+                <div className="lg:col-span-7">
+                  <UpcomingPlanPreview
+                    baseCurrency={baseCurrency}
+                    startingCash={effectiveStartingCash}
+                    hasRealAccounts={hasRealCash}
                   />
-               </div>
-              </>
+                </div>
+              </div>
+            )}
+
+            {/* Step 4: Projects Preview */}
+            {step === 4 && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+                <div className="lg:col-span-5 space-y-2.5">
+                  <h1 className="text-3xl sm:text-4xl font-bold tracking-[-0.03em] leading-[1.1] text-balance text-foreground">
+                    Plan how much a project will cost you.
+                  </h1>
+                  <p className="text-base leading-relaxed text-muted-foreground max-w-[44ch]">
+                    Keep trips, moves, or big budgets together.
+                    <br />
+                    Paying a planned item lowers today&apos;s wallet while next month holds steady.
+                  </p>
+                </div>
+
+                <div className="lg:col-span-7">
+                  <ProjectsPreview
+                    baseCurrency={baseCurrency}
+                    startingCash={effectiveStartingCash}
+                    hasRealAccounts={hasRealCash}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Step 5: Phone Automations & Quick Capture QR */}
+            {step === 5 && (
+              <div className="w-full lg:w-[min(1260px,calc(100vw-4rem))] lg:relative lg:left-1/2 lg:-translate-x-1/2 grid grid-cols-1 lg:grid-cols-[minmax(380px,430px)_minmax(0,1fr)] gap-8 lg:gap-10 items-center">
+                <div className="space-y-2.5">
+                  <h1 className="text-3xl sm:text-4xl font-bold tracking-[-0.03em] leading-[1.1] text-foreground">
+                    <span className="lg:whitespace-nowrap">Plan from your desktop,</span>
+                    <br />
+                    <span>track from your phone.</span>
+                  </h1>
+                  <p className="text-base leading-relaxed text-muted-foreground max-w-[40ch]">
+                    Take 2 minutes to connect your phone, and track all your expenses from there.
+                  </p>
+                </div>
+
+                <div className="min-w-0">
+                  <PhoneAutomationsStep
+                    sync={sync}
+                    phoneSyncState={phoneSyncState}
+                    connectedPhones={connectedPhones}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Step 6: Auto-Match & Review */}
+            {step === 6 && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+                <div className="lg:col-span-5 space-y-2.5">
+                  <h1 className="text-3xl sm:text-4xl font-bold tracking-[-0.03em] leading-[1.1] text-balance text-foreground">
+                    Tracked and matched automatically.
+                  </h1>
+                  <p className="text-base leading-relaxed text-muted-foreground max-w-[44ch]">
+                    Transactions are categorized and matched to your plans.
+                    <br />
+                    Just review a few every now and then.
+                  </p>
+                </div>
+
+                <div className="lg:col-span-7">
+                  <ReviewMatchPreview baseCurrency={baseCurrency} />
+                </div>
+              </div>
             )}
           </div>
+        </main>
 
-          {/* Right Pane: Material-You Rounded-[40px] Kinetic Stage + Live Snapshot */}
-          <div className="lg:col-span-7">
-            <div
-              className={cn(
-                'rounded-[40px] p-5 sm:p-7 lg:p-8 space-y-5 transition-colors duration-500',
-                activeStepMeta.stageWash,
-              )}
-            >
-              <div className="relative flex items-center justify-center">
-                <FluxKnot
-                  shape={activeFluxShape}
-                  palette={activeStepMeta.palette}
-                  energy={step === 4 ? 'lively' : 'calm'}
-                  interactive
-                  className="h-40 sm:h-48 lg:h-52 w-full"
-                  ariaLabel={`Geometric kinetic sculpture for step ${step}: ${activeStepMeta.label}`}
-                />
-              </div>
-
-              {step === 1 && (
-                <VaultCurrencySnapshot
-                  baseCurrency={baseCurrency}
-                  refCurrency={refCurrency}
-                  displayRate={displayRate}
-                />
-              )}
-
-              {step === 2 && (
-                <RunwayBridgeSnapshot
-                  baseCurrency={baseCurrency}
-                  accounts={accounts}
-                  draftName={accountName}
-                  draftCurrency={accountCurrency}
-                  draftBalance={parsedDraftBalance}
-                />
-              )}
-
-              {step === 3 && (
-                <RunwayCadenceSnapshot
-                  baseCurrency={baseCurrency}
-                  startingCash={totalStartingCash}
-                  hasRealAccounts={accounts.length > 0}
-                  onInteract={() => triggerImpulse(0.45)}
-                />
-              )}
-
-              {step === 4 && (
-                <EnvelopeTriageSnapshot
-                  baseCurrency={baseCurrency}
-                  onInteract={() => triggerImpulse(0.55)}
-                />
-              )}
-
-              {step === 5 && (
-                <CaptureSyncSnapshot
-                  baseCurrency={baseCurrency}
-                  currentCash={totalStartingCash}
-                  onInteract={() => triggerImpulse(0.4)}
-                />
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Bottom Action Footer */}
-        <footer className="flex flex-wrap items-center justify-between gap-3 py-5 sm:py-6 border-t border-border/45 shrink-0">
+        {/* Bottom Action Bar */}
+        <footer className="flex flex-wrap items-center justify-between gap-3 py-5 border-t border-border/45 shrink-0">
           <div>
-            {step > 1 ? (
+            {step === 1 ? (
+              <>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={handleRestoreFile}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-xs font-medium text-muted-foreground hover:bg-[#F4F3EF] hover:text-foreground transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Restore backup (.json)</span>
+                </button>
+              </>
+            ) : (
               <Button
                 type="button"
                 variant="ghost"
-                className="rounded-full gap-1.5"
+                className="h-11 rounded-full gap-1.5 px-4"
                 onClick={() => goToStep((step - 1) as StepNum)}
               >
                 <ArrowLeft className="h-4 w-4" />
                 <span>Back</span>
               </Button>
-            ) : (
-              <span className="text-xs text-muted-foreground">
-                Takes about one minute · Editable anytime in Settings
-              </span>
             )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {step < 5 ? (
+            {step < 6 ? (
               <Button
                 type="button"
-                className="rounded-full gap-1.5 px-6"
+                size="lg"
+                className="h-11 rounded-full gap-2 px-6"
                 onClick={() => goToStep((step + 1) as StepNum)}
               >
                 <span>
-                  {step === 2 && accounts.length === 0 ? 'Skip accounts for now' : 'Continue'}
+                  {step === 2 && activeDraftCount === 0
+                    ? 'Skip for now'
+                    : 'Continue'}
                 </span>
                 <ArrowRight className="h-4 w-4" />
               </Button>
             ) : (
-              <>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="rounded-full gap-1.5"
-                  onClick={handleConfigurePhoneSync}
-                >
-                  <Smartphone className="h-4 w-4" />
-                  <span>Configure Phone Sync</span>
-                </Button>
-                <Button
-                  type="button"
-                  className="rounded-full gap-1.5 px-6"
-                  onClick={() => handleClose(true)}
-                >
-                  <span>Enter Dashboard</span>
-                  <ArrowRight className="h-4 w-4" />
-                </Button>
-              </>
+              <Button
+                type="button"
+                size="lg"
+                className="h-11 rounded-full gap-2 px-6"
+                onClick={handleFinish}
+              >
+                <span>Open Dashboard</span>
+                <ArrowRight className="h-4 w-4" />
+              </Button>
             )}
           </div>
         </footer>

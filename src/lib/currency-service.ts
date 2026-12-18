@@ -1,5 +1,5 @@
-import type { Currency, CurrencyMode } from './types';
-import { COMMON_CURRENCIES, SUPPORTED_CURRENCIES } from './types';
+import type { Currency, CurrencyDisplayMode, CurrencyMode } from './types';
+import { COMMON_CURRENCIES, CURRENCY_SYMBOLS, SUPPORTED_CURRENCIES } from './types';
 
 // ─── Hardcoded fallback rates (all relative to CHF) ──────────────────
 
@@ -51,6 +51,37 @@ function hardcodedConvert(amount: number, from: Currency, to: Currency): number 
 
 const MODE_KEY = 'budgetTracker_currencyMode';
 export const BASE_CURRENCY_KEY = 'budgetTracker_baseCurrency';
+const CURRENCY_DISPLAY_KEY = 'budgetTracker_currencyDisplay';
+
+let cachedCurrencyDisplayMode: CurrencyDisplayMode | null = null;
+
+export function getCurrencyDisplayMode(): CurrencyDisplayMode {
+  if (cachedCurrencyDisplayMode) return cachedCurrencyDisplayMode;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const stored = localStorage.getItem(CURRENCY_DISPLAY_KEY);
+      if (stored === 'symbol' || stored === 'code') {
+        cachedCurrencyDisplayMode = stored;
+        return stored;
+      }
+    }
+  } catch { /* ignore */ }
+  cachedCurrencyDisplayMode = 'symbol';
+  return 'symbol';
+}
+
+export function setCurrencyDisplayMode(mode: CurrencyDisplayMode): void {
+  cachedCurrencyDisplayMode = mode;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(CURRENCY_DISPLAY_KEY, mode);
+    }
+  } catch { /* ignore */ }
+}
+
+export function resetCurrencyDisplayModeCache(): void {
+  cachedCurrencyDisplayMode = null;
+}
 
 export function getBaseCurrency(): Currency {
   try {
@@ -159,8 +190,18 @@ export const convertCurrency = (
 
 // ─── Formatting ──────────────────────────────────────────────────────
 
+export const formatCurrencyLabel = (
+  currency: Currency,
+  mode: CurrencyDisplayMode = getCurrencyDisplayMode(),
+): string => {
+  if (mode === 'symbol') {
+    return CURRENCY_SYMBOLS[currency] ?? currency;
+  }
+  return currency;
+};
+
 export const formatCurrency = (amount: number, currency: Currency): string => {
-  return `${currency} ${amount.toFixed(2)}`;
+  return `${formatCurrencyLabel(currency)} ${amount.toFixed(2)}`;
 };
 
 // ─── Helpers for UI ──────────────────────────────────────────────────

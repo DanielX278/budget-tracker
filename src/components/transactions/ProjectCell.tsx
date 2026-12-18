@@ -16,7 +16,7 @@ interface ProjectCellProps {
   disabled?: boolean;
   isMultiSelected?: boolean;
   selectedCount?: number;
-  triggerVariant?: 'badge' | 'field';
+  triggerVariant?: 'badge' | 'field' | 'inline' | 'soft';
   allowEstimates?: boolean;
   placeholder?: string;
   suppressToast?: boolean;
@@ -81,7 +81,47 @@ export function ProjectCell({
     setOpen(false);
   };
 
+  if (triggerVariant === 'inline' && !currentProject) {
+    return null;
+  }
+
   if (disabled) {
+    if (triggerVariant === 'inline' && currentProject) {
+      return (
+        <span className="truncate text-xs text-muted-foreground">
+          {currentProject.name}
+          {currentEstimate ? ` › ${currentEstimate.description}` : ''}
+        </span>
+      );
+    }
+    if (triggerVariant === 'soft') {
+      if (!currentProject) return null;
+      const fullLabel = currentEstimate
+        ? `${currentProject.name} › ${currentEstimate.description}`
+        : currentProject.name;
+      return (
+        <span
+          title={fullLabel}
+          className="inline-flex items-center gap-1 min-w-0 max-w-full text-[13px] font-medium text-muted-foreground"
+        >
+          <span className="truncate min-w-0">{currentProject.name}</span>
+          {currentEstimate && (
+            <>
+              <span className="opacity-55 shrink-0">›</span>
+              <span
+                className={cn(
+                  'inline-flex items-center gap-0.5 min-w-0 max-w-[45%] shrink',
+                  currentEstimate.isEmergency ? 'text-rose-700' : 'text-foreground/75',
+                )}
+              >
+                {currentEstimate.isEmergency && <ShieldAlert className="h-3 w-3 shrink-0" />}
+                <span className="truncate">{currentEstimate.description}</span>
+              </span>
+            </>
+          )}
+        </span>
+      );
+    }
     return currentProject ? (
       <span className="rounded-full bg-violet-50/95 text-violet-900 inline-flex items-center gap-1.5 py-0.5 px-2.5 font-medium text-xs">
         <FolderOpen className="h-3 w-3 text-violet-700 shrink-0" />
@@ -113,7 +153,54 @@ export function ProjectCell({
       onOpenChange={setOpen}
     >
       <PopoverTrigger asChild>
-        {triggerVariant === 'field' ? (
+        {triggerVariant === 'soft' ? (
+          <button
+            id={id}
+            type="button"
+            className="inline-flex items-center min-w-0 max-w-full rounded-full cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring text-left"
+            title={
+              currentProject
+                ? `Project: ${currentProject.name}${currentEstimate ? ` › ${currentEstimate.description}` : ''} (click to change)`
+                : 'Click to assign project'
+            }
+          >
+            {currentProject ? (
+              <span className="inline-flex items-center gap-1 min-w-0 max-w-full rounded-full px-2 py-0.5 text-[13px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors">
+                <span className="truncate min-w-0">{currentProject.name}</span>
+                {currentEstimate && (
+                  <>
+                    <span className="opacity-55 shrink-0">›</span>
+                    <span
+                      className={cn(
+                        'inline-flex items-center gap-0.5 min-w-0 max-w-[45%] shrink',
+                        currentEstimate.isEmergency ? 'text-rose-700' : 'text-foreground/75',
+                      )}
+                    >
+                      {currentEstimate.isEmergency && <ShieldAlert className="h-3 w-3 shrink-0" />}
+                      <span className="truncate">{currentEstimate.description}</span>
+                    </span>
+                  </>
+                )}
+              </span>
+            ) : (
+              <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[13px] font-normal text-muted-foreground/75 hover:text-foreground hover:bg-muted/80 transition-colors select-none whitespace-nowrap">
+                Project
+              </span>
+            )}
+          </button>
+        ) : triggerVariant === 'inline' && currentProject ? (
+          <button
+            id={id}
+            type="button"
+            className="inline-flex items-center min-w-0 max-w-full text-xs font-normal text-muted-foreground hover:text-foreground hover:underline underline-offset-2 focus-visible:outline-none focus-visible:text-foreground focus-visible:underline focus-visible:ring-2 focus-visible:ring-ring rounded-sm cursor-pointer transition-colors text-left"
+            title="Click to change project"
+          >
+            <span className="truncate">
+              {currentProject.name}
+              {currentEstimate ? ` › ${currentEstimate.description}` : ''}
+            </span>
+          </button>
+        ) : triggerVariant === 'field' ? (
           <button
             id={id}
             type="button"

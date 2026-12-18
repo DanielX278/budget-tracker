@@ -64,6 +64,11 @@ export function useProjection(initialMonths?: number) {
       return false;
     };
 
+    // Paid items/transactions already moved money (Current Cash) — toggling a project or budget off-forecast
+    // only pauses its future projections and never rewrites Current Cash.
+    const isPaidProjectItemIgnored = (item: ProjectItem) => Boolean(item.ignored);
+    const isPaidTransactionIgnored = (t: Transaction) => Boolean(t.ignored);
+
     const isTransactionIgnored = (t: Transaction | RecurringTransaction) => {
       if (t.ignored) return true;
       if (t.projectId && ignoredProjectIds.has(t.projectId)) return true;
@@ -71,12 +76,12 @@ export function useProjection(initialMonths?: number) {
       return false;
     };
 
-    // 2. Paid project items
+    // 2. Paid project items (always reflect real Current Cash even if parent project/budget is off-forecast)
     const paidProjectExpenses = projectItems
-      .filter(item => !item.isEstimate && item.paid && item.type === 'expense' && !isProjectItemIgnored(item) && !isEffectivelyReconciled(item.reconciled, item.paidDate) && !item.linkedTransactionId)
+      .filter(item => !item.isEstimate && item.paid && item.type === 'expense' && !isPaidProjectItemIgnored(item) && !isEffectivelyReconciled(item.reconciled, item.paidDate) && !item.linkedTransactionId)
       .reduce((sum, item) => sum + convertCurrency(item.amount, item.currency, baseCurrency), 0);
     const paidProjectRevenues = projectItems
-      .filter(item => !item.isEstimate && item.paid && item.type === 'revenue' && !isProjectItemIgnored(item) && !isEffectivelyReconciled(item.reconciled, item.paidDate) && !item.linkedTransactionId)
+      .filter(item => !item.isEstimate && item.paid && item.type === 'revenue' && !isPaidProjectItemIgnored(item) && !isEffectivelyReconciled(item.reconciled, item.paidDate) && !item.linkedTransactionId)
       .reduce((sum, item) => sum + convertCurrency(item.amount, item.currency, baseCurrency), 0);
 
     // 3. Unpaid project items
@@ -108,7 +113,7 @@ export function useProjection(initialMonths?: number) {
 
     // 4. Paid expenses (unlinked only; account-linked transactions are already reflected in account.balance)
     const paidExpenses = transactions
-      .filter(t => effType(t) === 'expense' && t.paid && !isTransactionIgnored(t) && !isEffectivelyReconciled(t.reconciled, t.date) && !isAccountLinked(t))
+      .filter(t => effType(t) === 'expense' && t.paid && !isPaidTransactionIgnored(t) && !isEffectivelyReconciled(t.reconciled, t.date) && !isAccountLinked(t))
       .reduce((sum, t) => sum + convertCurrency(t.amount, t.currency, baseCurrency), 0);
 
     // 5. Unpaid expenses
@@ -118,7 +123,7 @@ export function useProjection(initialMonths?: number) {
 
     // 6. Paid revenues (unlinked only; account-linked transactions are already reflected in account.balance)
     const paidRevenues = transactions
-      .filter(t => effType(t) === 'revenue' && t.paid && !isTransactionIgnored(t) && !isEffectivelyReconciled(t.reconciled, t.date) && !isAccountLinked(t))
+      .filter(t => effType(t) === 'revenue' && t.paid && !isPaidTransactionIgnored(t) && !isEffectivelyReconciled(t.reconciled, t.date) && !isAccountLinked(t))
       .reduce((sum, t) => sum + convertCurrency(t.amount, t.currency, baseCurrency), 0);
 
     // 7. Unpaid revenues
@@ -164,10 +169,10 @@ export function useProjection(initialMonths?: number) {
 
     // 10. Investments
     const paidInvestments = transactions
-      .filter(t => effType(t) === 'investment' && t.paid && !isTransactionIgnored(t) && !isEffectivelyReconciled(t.reconciled, t.date))
+      .filter(t => effType(t) === 'investment' && t.paid && !isPaidTransactionIgnored(t) && !isEffectivelyReconciled(t.reconciled, t.date))
       .reduce((sum, t) => sum + convertCurrency(t.amount, t.currency, baseCurrency), 0);
     const unlinkedPaidInvestments = transactions
-      .filter(t => effType(t) === 'investment' && t.paid && !isTransactionIgnored(t) && !isEffectivelyReconciled(t.reconciled, t.date) && !isAccountLinked(t))
+      .filter(t => effType(t) === 'investment' && t.paid && !isPaidTransactionIgnored(t) && !isEffectivelyReconciled(t.reconciled, t.date) && !isAccountLinked(t))
       .reduce((sum, t) => sum + convertCurrency(t.amount, t.currency, baseCurrency), 0);
     const unpaidInvestments = transactions
       .filter(t => effType(t) === 'investment' && !t.paid && !isTransactionIgnored(t) && t.date <= futureDateStr)
@@ -179,7 +184,7 @@ export function useProjection(initialMonths?: number) {
         return sum + convertCurrency(t.amount * occurrences, t.currency, baseCurrency);
       }, 0);
     const paidProjectInvestments = projectItems
-      .filter(item => !item.isEstimate && item.paid && item.type === 'investment' && !isProjectItemIgnored(item) && !isEffectivelyReconciled(item.reconciled, item.paidDate) && !item.linkedTransactionId)
+      .filter(item => !item.isEstimate && item.paid && item.type === 'investment' && !isPaidProjectItemIgnored(item) && !isEffectivelyReconciled(item.reconciled, item.paidDate) && !item.linkedTransactionId)
       .reduce((sum, item) => sum + convertCurrency(item.amount, item.currency, baseCurrency), 0);
     const unpaidDirectInvestments = projectItems
       .filter(item => !item.isEstimate && !item.paid && item.type === 'investment' && !isProjectItemIgnored(item) && (!item.date || item.date <= futureDateStr) && !item.linkedTransactionId)
@@ -189,7 +194,7 @@ export function useProjection(initialMonths?: number) {
     const totalInvestments = paidInvestments + paidProjectInvestments + unpaidInvestments + unpaidProjectInvestments + recurringInvestments;
 
     const unlinkedSourceToVisibleDestOffset = transactions
-      .filter(t => t.paid && !isTransactionIgnored(t) && !isEffectivelyReconciled(t.reconciled, t.date) && isUnlinkedSourceToVisibleDest(t, accountById))
+      .filter(t => t.paid && !isPaidTransactionIgnored(t) && !isEffectivelyReconciled(t.reconciled, t.date) && isUnlinkedSourceToVisibleDest(t, accountById))
       .reduce((sum, t) => sum + convertCurrency(t.amount, t.currency, baseCurrency), 0);
 
     const currentCash = accountBalances - paidProjectExpenses - paidProjectInvestments + paidProjectRevenues - paidExpenses - unlinkedPaidInvestments - unlinkedSourceToVisibleDestOffset + paidRevenues;

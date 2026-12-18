@@ -10,6 +10,7 @@ export type Currency =
 export type TransactionType = 'expense' | 'revenue' | 'investment' | 'transfer';
 export type RecurrenceFrequency = 'daily' | 'weekly' | 'fortnightly' | 'monthly' | 'yearly';
 export type CurrencyMode = 'hardcoded' | 'live';
+export type CurrencyDisplayMode = 'symbol' | 'code';
 
 /** Currencies shown first in selectors */
 export const COMMON_CURRENCIES: Currency[] = ['CHF', 'EUR', 'USD', 'GBP'];
@@ -41,6 +42,28 @@ export const CURRENCY_NAMES: Record<Currency, string> = {
   ISK: 'Icelandic Króna',
 };
 
+/** Standard symbols for currencies that have one (others fall back to their ISO code) */
+export const CURRENCY_SYMBOLS: Partial<Record<Currency, string>> = {
+  EUR: '€',
+  USD: '$',
+  GBP: '£',
+  JPY: '¥',
+  KRW: '₩',
+  TRY: '₺',
+  CNY: 'CN¥',
+  AUD: 'A$',
+  CAD: 'CA$',
+  BRL: 'R$',
+  MXN: 'MX$',
+  INR: '₹',
+  SGD: 'S$',
+  HKD: 'HK$',
+  NZD: 'NZ$',
+  THB: '฿',
+  PHP: '₱',
+  ILS: '₪',
+};
+
 export interface Account {
   id: string;
   name: string;
@@ -61,6 +84,7 @@ export interface Project {
   budgetBaseline?: number; // Optional locked initial total estimate snapshot
   budgetBaselineCurrency?: Currency; // Currency in which budgetBaseline was captured
   budgetLockedAt?: string; // Optional ISO date string (YYYY-MM-DD) when the plan was locked
+  defaultCurrency?: Currency; // Default currency for new items/budgets in this project
 }
 
 export interface ProjectItem {
@@ -100,7 +124,7 @@ export interface Transaction {
   estimateBudgetId?: string;
   ignored?: boolean;
   reconciled?: boolean;
-  source?: 'manual' | 'todoist' | 'email' | 'phone' | 'folder';
+  source?: 'manual' | 'todoist' | 'email' | 'phone' | 'folder' | 'siri';
   accountId?: string;
   toAccountId?: string; // Destination account for 'transfer' or optional destination for 'investment' transactions
   needsReview?: boolean;

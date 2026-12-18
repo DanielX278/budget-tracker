@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Quick Capture</string>
+    <string name="share_target_label">Log in Budget Tracker</string>
+    <string name="settings_title">Sync &amp; Auto-Capture</string>
+    <string name="notification_service_label">Budget Tracker Payment Listener</string>
+</resources>

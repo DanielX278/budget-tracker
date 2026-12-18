@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { DataProvider, useData } from '@/contexts/DataContext';
 import { AtmosphereProvider, useAtmosphere } from '@/contexts/AtmosphereContext';
+import { CashPreviewProvider } from '@/contexts/CashPreviewContext';
 import { useProjection } from '@/hooks/useProjection';
 import { Dashboard } from '@/components/Dashboard';
 import { AccountsManager } from '@/components/AccountsManager';
@@ -309,7 +310,7 @@ function DesktopAppContent() {
     setSettingsOpen(true);
   }, []);
 
-  // Unified Vault Folder + Todoist periodic/focus sync coordinator
+  // Unified Vault Folder + Google Drive + Todoist periodic/focus sync coordinator
   const sync = useSyncCoordinator({
     loading,
     addTransaction,
@@ -317,6 +318,8 @@ function DesktopAppContent() {
     updateAccount,
     categoryNames: categories.map(c => c.name),
     baseCurrency,
+    currentCashInBase: projection.currentCash,
+    lastReconciliationAt,
     recurringTransactions,
     transactions,
     projects,
@@ -382,11 +385,17 @@ function DesktopAppContent() {
   }`;
 
   const vaultLabel =
-    sync.vaultStatus === 'connected'
-      ? `Vault connected (${sync.vaultFolderName ?? 'vault'}) — click to sync`
-      : sync.vaultStatus === 'needs_permission'
-        ? `Reconnect Vault folder "${sync.vaultFolderName ?? ''}"`
-        : 'Local SQLite (IndexedDB)';
+    sync.vaultStatus === 'connected' && sync.gdriveStatus === 'connected'
+      ? `Vault (${sync.vaultFolderName ?? 'vault'}) + Google Drive connected — click to sync`
+      : sync.vaultStatus === 'connected'
+        ? `Vault connected (${sync.vaultFolderName ?? 'vault'}) — click to sync`
+        : sync.gdriveStatus === 'connected'
+          ? `Google Drive connected (${sync.gdriveEmail ?? 'Budget Tracker/'}) — click to sync`
+          : sync.vaultStatus === 'needs_permission'
+            ? `Reconnect Vault folder "${sync.vaultFolderName ?? ''}"`
+            : sync.gdriveStatus === 'needs_reconnect'
+              ? 'Google Drive session expired — click to reconnect'
+              : 'Local SQLite (IndexedDB)';
 
   return (
     <div className="min-h-screen flex bg-background text-foreground">
@@ -460,17 +469,29 @@ function DesktopAppContent() {
               <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-amber-700" aria-hidden="true" />
             </button>
           )}
-          {sync.vaultStatus === 'connected' && (
+          {(sync.vaultStatus === 'connected' || sync.gdriveStatus === 'connected') && (
             <button
               type="button"
               disabled={sync.isSyncing}
               onClick={() => void sync.syncNow(true)}
               title={vaultLabel}
-              aria-label={sync.isSyncing ? 'Syncing vault' : 'Sync vault now'}
+              aria-label={sync.isSyncing ? 'Syncing inbox' : 'Sync inbox now'}
               className="relative inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#E6FAF6] text-teal-800 hover:bg-teal-100/80 active:scale-[0.97] transition-colors cursor-pointer disabled:opacity-55 outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <RefreshCw className={cn('h-4 w-4', sync.isSyncing && 'animate-spin')} />
               <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-teal-700" aria-hidden="true" />
+            </button>
+          )}
+          {sync.vaultStatus !== 'needs_permission' && sync.gdriveStatus === 'needs_reconnect' && (
+            <button
+              type="button"
+              onClick={() => openSettingsTab('sync')}
+              title={vaultLabel}
+              aria-label="Reconnect Google Drive"
+              className="relative inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#FEF5E4] text-amber-800 hover:bg-amber-100 active:scale-[0.97] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <RefreshCw className="h-4 w-4" />
+              <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-amber-700" aria-hidden="true" />
             </button>
           )}
 
@@ -595,7 +616,7 @@ function DesktopAppContent() {
         )}
 
         {/* Main View Canvas: immediate top-of-viewport data legibility */}
-        <main className="flex-1 w-full max-w-[1200px] mx-auto px-4 sm:px-7 lg:px-10 pt-6 sm:pt-8 pb-28 lg:pb-12">
+        <main className="flex-1 flex flex-col w-full max-w-[1200px] mx-auto px-4 sm:px-7 lg:px-10 pt-6 sm:pt-8 pb-28 lg:pb-8">
           {currentView === 'dashboard' && <Dashboard />}
           {currentView === 'analytics' && (
             <Suspense fallback={<div className="py-12 text-center text-sm text-muted-foreground">Loading analytics…</div>}>
@@ -816,6 +837,7 @@ function DesktopAppContent() {
         open={showOnboarding && !onboardingPausedForGuide}
         onOpenSettingsIntegrations={() => openSettingsTab('sync')}
         onOpenGuide={() => openGuideView(true, 'hub')}
+        onOpenPhoneGuide={() => openGuideView(false, 'phone-sync')}
         sync={sync}
         phoneSyncState={phoneSyncState}
         connectedPhones={connectedPhones}
@@ -829,7 +851,9 @@ export default function DesktopApp() {
   return (
     <DataProvider>
       <AtmosphereProvider>
-        <DesktopAppContent />
+        <CashPreviewProvider>
+          <DesktopAppContent />
+        </CashPreviewProvider>
       </AtmosphereProvider>
     </DataProvider>
   );

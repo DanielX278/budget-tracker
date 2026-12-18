@@ -18,6 +18,7 @@ interface TypeAccountCellProps {
   disabled?: boolean;
   isMultiSelected?: boolean;
   selectedCount?: number;
+  needsAttention?: boolean;
   className?: string;
 }
 
@@ -31,6 +32,7 @@ export function TypeAccountCell({
   disabled = false,
   isMultiSelected = false,
   selectedCount,
+  needsAttention = false,
   className,
 }: TypeAccountCellProps) {
   const [open, setOpen] = useState(false);
@@ -114,20 +116,26 @@ export function TypeAccountCell({
     <span
       className={cn(
         'inline-flex items-center gap-1.5 rounded-full text-xs transition-colors max-w-[140px]',
-        label
-          ? 'text-muted-foreground hover:text-foreground px-2 py-0.5 hover:bg-white/90'
-          : 'text-muted-foreground/75 hover:text-foreground px-2 py-0.5 hover:bg-white/90',
+        needsAttention && !label
+          ? 'text-amber-800 font-medium px-1.5 py-0.5 hover:bg-amber-100/60'
+          : label
+            ? 'text-muted-foreground hover:text-foreground px-2 py-0.5 hover:bg-white/90'
+            : 'text-muted-foreground/75 hover:text-foreground px-2 py-0.5 hover:bg-white/90',
         className,
       )}
     >
-      <span
-        aria-hidden="true"
-        className={cn(
-          'h-1.5 w-1.5 rounded-full shrink-0',
-          type === 'revenue' ? 'bg-emerald-600' : 'bg-foreground/30',
-        )}
-      />
-      <span className="truncate">{label ?? (type === 'revenue' ? 'Income' : 'Account')}</span>
+      {!(needsAttention && !label) && (
+        <span
+          aria-hidden="true"
+          className={cn(
+            'h-1.5 w-1.5 rounded-full shrink-0',
+            type === 'revenue' ? 'bg-emerald-600' : 'bg-foreground/30',
+          )}
+        />
+      )}
+      <span className="truncate">
+        {label ?? (needsAttention ? '+ Account' : type === 'revenue' ? 'Income' : 'Account')}
+      </span>
     </span>
   );
 

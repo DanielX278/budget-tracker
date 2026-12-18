@@ -20,6 +20,7 @@ import {
   SpaciousQrCaptureBlock,
   SpaciousVaultBlock,
 } from '@/components/info/InfoActionWidgets';
+import { GoogleDriveSyncCard } from './GoogleDriveSyncCard';
 import type { PersistedSettingsForm } from './settingsTypes';
 
 interface SyncSettingsTabProps {
@@ -84,9 +85,24 @@ export function SyncSettingsTab({
 
   return (
     <div className="space-y-8">
-      {/* 1. Synced Disk Folder */}
+      {/* 0. Direct Google Drive Bridge & Android Companion */}
       {sync && (
         <section className="space-y-3">
+          <div className="space-y-1">
+            <h3 className="text-[17px] font-semibold text-foreground">
+              Google Drive &amp; Android Companion
+            </h3>
+            <p className="text-[15px] leading-relaxed text-muted-foreground">
+              Connect your Google Drive once so the Android app logs bank notifications, Google Wallet payments, receipts, and shared PDFs straight into your inbox.
+            </p>
+          </div>
+          <GoogleDriveSyncCard sync={sync} />
+        </section>
+      )}
+
+      {/* 1. Synced Disk Folder */}
+      {sync && (
+        <section className="space-y-3 pt-6 border-t border-border/60">
           <div className="space-y-1">
             <h3 className="text-[17px] font-semibold text-foreground">Synced Vault Folder</h3>
             <p className="text-[15px] leading-relaxed text-muted-foreground">

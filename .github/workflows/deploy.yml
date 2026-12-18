@@ -37,13 +37,38 @@ jobs:
       - name: Run tests
         run: npm test
 
+      - name: Setup JDK 17 (for Android Companion APK)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
       - name: Build
         env:
           VITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}/
           VITE_DEFAULT_AI_MODEL: ${{ vars.VITE_DEFAULT_AI_MODEL || 'gemini-2.5-flash-lite' }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID || '' }}
         run: |
           npm run build
           touch dist/.nojekyll
+
+      - name: Build & Bundle Android Companion APK
+        if: ${{ hashFiles('android/gradlew') != '' }}
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          mkdir -p dist/companion
+          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > "${{ runner.temp }}/release.keystore"
+            export ANDROID_KEYSTORE_PATH="${{ runner.temp }}/release.keystore"
+            (cd android && chmod +x ./gradlew && ./gradlew assembleRelease)
+            cp android/app/build/outputs/apk/release/app-release.apk dist/companion/budget-tracker-companion.apk
+          else
+            (cd android && chmod +x ./gradlew && ./gradlew assembleDebug)
+            cp android/app/build/outputs/apk/debug/app-debug.apk dist/companion/budget-tracker-companion.apk
+          fi
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

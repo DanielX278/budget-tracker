@@ -20,6 +20,10 @@ export interface AbsorbedOverdraftEntry {
   overdraftAmount: number;
   overdraftInEmergencyCur: number;
   overdraftAmountCHF: number;
+  /** Amount of this overdraft actually covered by the buffer (FIFO after direct emergency items) */
+  coveredInEmergencyCur: number;
+  coveredAmountCHF: number;
+  coverageStatus: 'full' | 'partial' | 'exhausted';
 }
 
 export interface EstimateBudgetCalculation {
@@ -160,6 +164,7 @@ export function getEstimateBudgetCalculations(
 
   const isEstimateIgnored = !!estimateItem.ignored;
   if (estimateItem.isEmergency && !isEstimateIgnored) {
+    // FIFO order (insertion order in allProjectItems) for absorbing sibling overbudgets
     const siblingEstimates = allProjectItems.filter(
       i =>
         i.projectId === estimateItem.projectId &&
@@ -171,6 +176,8 @@ export function getEstimateBudgetCalculations(
         !i.excludeFromEmergency,
     );
 
+    let remainingCapacityCHF = Math.max(0, originalAmountCHF - subItemsSumCHF);
+
     for (const sib of siblingEstimates) {
       const sibCalc = getEstimateBudgetCalculations(sib, allProjectItems, baseCurrency, recurringContext);
       if (sibCalc.overdraftAmountCHF > 0) {
@@ -179,6 +186,23 @@ export function getEstimateBudgetCalculations(
             ? sibCalc.overdraftAmount
             : convertCurrency(sibCalc.overdraftAmountCHF, baseCurrency, estimateItem.currency);
 
+        const coveredAmountCHF = Math.min(sibCalc.overdraftAmountCHF, remainingCapacityCHF);
+        remainingCapacityCHF = Math.max(0, remainingCapacityCHF - coveredAmountCHF);
+
+        const coverageStatus: 'full' | 'partial' | 'exhausted' =
+          coveredAmountCHF <= 0.005
+            ? 'exhausted'
+            : coveredAmountCHF + 0.005 >= sibCalc.overdraftAmountCHF
+              ? 'full'
+              : 'partial';
+
+        const coveredInEmergencyCur =
+          coverageStatus === 'exhausted'
+            ? 0
+            : coverageStatus === 'full'
+              ? overdraftInEmergencyCur
+              : convertCurrency(coveredAmountCHF, baseCurrency, estimateItem.currency);
+
         absorbedOverdrafts.push({
           estimateId: sib.id,
           description: sib.description,
@@ -186,6 +210,9 @@ export function getEstimateBudgetCalculations(
           overdraftAmount: sibCalc.overdraftAmount,
           overdraftInEmergencyCur,
           overdraftAmountCHF: sibCalc.overdraftAmountCHF,
+          coveredInEmergencyCur,
+          coveredAmountCHF,
+          coverageStatus,
         });
         absorbedOverdraftSum += overdraftInEmergencyCur;
         absorbedOverdraftSumCHF += sibCalc.overdraftAmountCHF;

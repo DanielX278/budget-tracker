@@ -386,30 +386,6 @@ export function DateGroupedFeed({
 
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 min-w-0">
-                          {isIgnored && <EyeOff className="h-3.5 w-3.5 text-muted-foreground shrink-0" />}
-                          {regTx?.needsReview && (
-                            !regTx.paid ? (
-                              <span title="Planned transaction overdue (7+ days unpaid)">
-                                <CalendarClock className="h-3.5 w-3.5 text-amber-700 shrink-0" />
-                              </span>
-                            ) : regTx.source === 'email' ? (
-                              <span title="Scraped from email receipt — needs confirmation">
-                                <Mail className="h-3.5 w-3.5 text-amber-700 shrink-0" />
-                              </span>
-                            ) : (
-                              <span title="Needs verification">
-                                <Tag className="h-3.5 w-3.5 text-amber-700 shrink-0" />
-                              </span>
-                            )
-                          )}
-                          {row.isRecurring && <Repeat className="h-3.5 w-3.5 text-muted-foreground shrink-0" />}
-                          {regTx?.recurringId && (
-                            <span
-                              title={`Linked to recurring: ${recurringById.get(regTx.recurringId)?.description ?? 'Recurring'}${regTx.originalDescription ? ` (from "${regTx.originalDescription}")` : ''}`}
-                            >
-                              <Repeat className="h-3.5 w-3.5 text-foreground/65 shrink-0" />
-                            </span>
-                          )}
                           <ExpenseDescription
                             description={row.description}
                             originalDescription={regTx?.originalDescription ?? piItem?.originalDescription}
@@ -417,22 +393,109 @@ export function DateGroupedFeed({
                             ignored={isIgnored}
                             className="text-[15px] font-medium"
                           />
+                          {isIgnored && <EyeOff className="h-3.5 w-3.5 text-muted-foreground shrink-0" />}
+                          {regTx?.needsReview && (
+                            !regTx.paid ? (
+                              <span title="Planned transaction overdue (7+ days unpaid)" className="inline-flex shrink-0">
+                                <CalendarClock className="h-3.5 w-3.5 text-amber-700" />
+                              </span>
+                            ) : regTx.source === 'email' ? (
+                              <span title="Scraped from email receipt — needs confirmation" className="inline-flex shrink-0">
+                                <Mail className="h-3.5 w-3.5 text-amber-700" />
+                              </span>
+                            ) : (
+                              <span title="Needs verification" className="inline-flex shrink-0">
+                                <Tag className="h-3.5 w-3.5 text-amber-700" />
+                              </span>
+                            )
+                          )}
+                          {row.isRecurring && (
+                            <span title="Recurring occurrence" className="inline-flex shrink-0">
+                              <Repeat className="h-3.5 w-3.5 text-muted-foreground" />
+                            </span>
+                          )}
+                          {regTx?.recurringId && (
+                            <span
+                              title={`Linked to recurring: ${recurringById.get(regTx.recurringId)?.description ?? 'Recurring'}${regTx.originalDescription ? ` (from "${regTx.originalDescription}")` : ''}`}
+                              className="inline-flex shrink-0"
+                            >
+                              <Repeat className="h-3.5 w-3.5 text-foreground/65" />
+                            </span>
+                          )}
+                          {(regTx || piItem || hasProject) && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className={cn(
+                                'inline-flex items-center gap-1 min-w-0 shrink',
+                                !hasProject &&
+                                  (regTx || piItem) &&
+                                  !isIgnored &&
+                                  'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 has-[[data-state=open]]:opacity-100 transition-opacity duration-150',
+                                !hasProject && isIgnored && 'hidden',
+                              )}
+                            >
+                              <span
+                                aria-hidden="true"
+                                className="text-[13px] text-muted-foreground/45 select-none shrink-0"
+                              >
+                                /
+                              </span>
+                              {regTx ? (
+                                <ProjectCell
+                                  triggerVariant="soft"
+                                  projectId={regTx.projectId}
+                                  estimateBudgetId={regTx.estimateBudgetId}
+                                  projects={projects}
+                                  projectItems={projectItems}
+                                  onSelect={(projId, estId) => onProjectSelect(regTx, projId, estId)}
+                                  onCreateProject={onCreateProject}
+                                  disabled={regTx.ignored}
+                                  isMultiSelected={isSelected && selectedTxIds.size > 1}
+                                  selectedCount={selectedTxIds.size}
+                                />
+                              ) : piItem ? (
+                                <ProjectCell
+                                  triggerVariant="soft"
+                                  projectId={piItem.projectId}
+                                  estimateBudgetId={piItem.parentEstimateId}
+                                  projects={projects}
+                                  projectItems={projectItems}
+                                  onSelect={(projId, estId) => onProjectItemProjectSelect(piItem, projId, estId)}
+                                  onCreateProject={onCreateProject}
+                                  disabled={piItem.ignored}
+                                />
+                              ) : (
+                                <ProjectCell
+                                  triggerVariant="soft"
+                                  projectId={row.projectId}
+                                  estimateBudgetId={row.parentEstimateId}
+                                  projects={projects}
+                                  projectItems={projectItems}
+                                  onSelect={() => {}}
+                                  disabled
+                                />
+                              )}
+                            </div>
+                          )}
                         </div>
                       </div>
                     </div>
 
                     {/* Center-right: Metadata Pills (assigned at rest, empty triggers on hover) + Account + Amount + Actions */}
                     <div
-                      className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0 ml-auto"
+                      className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 shrink-0 ml-auto"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      {/* Category Pill */}
-                      {regTx ? (
-                        <div
-                          className={cn(
-                            !hasCategory && 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 has-[[data-state=open]]:opacity-100 transition-opacity duration-150',
-                          )}
-                        >
+                      {/* Category Pill — right-aligned */}
+                      <div
+                        className={cn(
+                          'flex items-center justify-end shrink-0',
+                          (regTx || piItem) &&
+                            !hasCategory &&
+                            'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 has-[[data-state=open]]:opacity-100 transition-opacity duration-150',
+                        )}
+                      >
+                        {regTx ? (
                           <CategoryCell
                             category={regTx.category}
                             projectId={regTx.projectId}
@@ -445,13 +508,7 @@ export function DateGroupedFeed({
                             isMultiSelected={isSelected && selectedTxIds.size > 1}
                             selectedCount={selectedTxIds.size}
                           />
-                        </div>
-                      ) : piItem ? (
-                        <div
-                          className={cn(
-                            !hasCategory && 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 has-[[data-state=open]]:opacity-100 transition-opacity duration-150',
-                          )}
-                        >
+                        ) : piItem ? (
                           <CategoryCell
                             category={piItem.category}
                             projectId={piItem.projectId}
@@ -462,54 +519,15 @@ export function DateGroupedFeed({
                             disabled={piItem.ignored}
                             allowProjectLink={false}
                           />
-                        </div>
-                      ) : hasCategory ? (
-                        <CategoryCell category={row.category} onSelect={() => {}} disabled />
-                      ) : null}
+                        ) : hasCategory ? (
+                          <CategoryCell category={row.category} onSelect={() => {}} disabled />
+                        ) : null}
+                      </div>
 
-                      {/* Project Pill */}
-                      {regTx ? (
-                        <div
-                          className={cn(
-                            !hasProject && 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 has-[[data-state=open]]:opacity-100 transition-opacity duration-150',
-                          )}
-                        >
-                          <ProjectCell
-                            projectId={regTx.projectId}
-                            estimateBudgetId={regTx.estimateBudgetId}
-                            projects={projects}
-                            projectItems={projectItems}
-                            onSelect={(projId, estId) => onProjectSelect(regTx, projId, estId)}
-                            onCreateProject={onCreateProject}
-                            disabled={regTx.ignored}
-                            isMultiSelected={isSelected && selectedTxIds.size > 1}
-                            selectedCount={selectedTxIds.size}
-                          />
-                        </div>
-                      ) : piItem ? (
-                        <ProjectCell
-                          projectId={piItem.projectId}
-                          estimateBudgetId={piItem.parentEstimateId}
-                          projects={projects}
-                          projectItems={projectItems}
-                          onSelect={(projId, estId) => onProjectItemProjectSelect(piItem, projId, estId)}
-                          onCreateProject={onCreateProject}
-                          disabled={piItem.ignored}
-                        />
-                      ) : hasProject ? (
-                        <ProjectCell
-                          projectId={row.projectId}
-                          estimateBudgetId={row.parentEstimateId}
-                          projects={projects}
-                          projectItems={projectItems}
-                          onSelect={() => {}}
-                          disabled
-                        />
-                      ) : null}
-
-                      {/* Quiet Account / Route Cell */}
+                      {/* Quiet Account / Route Cell — fixed centered column so categories stay right-aligned */}
                       <div
                         className={cn(
+                          'flex items-center justify-center sm:w-[110px] shrink-0',
                           (regTx || piItem) && !(regTx?.accountId ?? piItem?.accountId) && row.type !== 'transfer' && row.type !== 'investment'
                             ? 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 has-[[data-state=open]]:opacity-100 transition-opacity duration-150'
                             : '',
@@ -531,11 +549,12 @@ export function DateGroupedFeed({
                           disabled={(!regTx && !piItem) || isIgnored}
                           isMultiSelected={isSelected && selectedTxIds.size > 1}
                           selectedCount={selectedTxIds.size}
+                          className="max-w-full"
                         />
                       </div>
 
                       {/* Tabular Amount */}
-                      <span className="text-[15px] tabular-nums whitespace-nowrap min-w-[88px] text-right">
+                      <span className="text-[15px] tabular-nums whitespace-nowrap min-w-[88px] sm:min-w-[92px] text-right">
                         <span className={getExpenseAmountClasses({ paid: rowPaid, ignored: isIgnored, colorClass: amountColor })}>
                           {prefix}{formatCurrency(row.amount, row.currency)}
                         </span>

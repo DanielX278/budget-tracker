@@ -91,7 +91,18 @@ export function BulkActionBar({
   return (
     <>
       <div className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 animate-in fade-in slide-in-from-bottom-5 duration-200 max-w-[calc(100vw-2rem)]">
-        <div className="flex flex-wrap items-center justify-center gap-1.5 px-3 py-2 bg-white/95 backdrop-blur-md ring-1 ring-black/[0.07] shadow-[0_14px_38px_-12px_rgba(22,24,29,0.16)] rounded-full">
+        <div className="flex flex-nowrap items-center gap-1.5 px-2.5 py-1.5 bg-white/95 backdrop-blur-md ring-1 ring-black/[0.07] shadow-[0_14px_38px_-12px_rgba(22,24,29,0.16)] rounded-full overflow-x-auto whitespace-nowrap">
+          {/* Clear Selection */}
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7 rounded-full text-muted-foreground hover:text-foreground shrink-0"
+            onClick={onClearSelection}
+            title="Clear selection (Esc)"
+          >
+            <X className="h-3.5 w-3.5" />
+          </Button>
+
           <Badge className="bg-[#16181D] text-white font-semibold text-xs px-3 py-1 shrink-0 select-none tabular-nums rounded-full border-0">
             {selectedCount} selected
           </Badge>
@@ -341,17 +352,6 @@ export function BulkActionBar({
           >
             <Trash2 className="h-3.5 w-3.5" />
             <span>Delete</span>
-          </Button>
-
-          {/* Clear Selection */}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7 rounded-full text-muted-foreground hover:text-foreground shrink-0 ml-0.5"
-            onClick={onClearSelection}
-            title="Clear selection (Esc)"
-          >
-            <X className="h-3.5 w-3.5" />
           </Button>
         </div>
       </div>

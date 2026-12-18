@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimalist three-strand ribbon knot echoing the Budget Tracker Flux Knot -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M28,64 C36,42 52,34 62,48 C70,60 76,56 82,42"
+        android:strokeWidth="6"
+        android:strokeColor="#0369A1"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M26,54 C38,34 56,42 66,56 C73,66 78,62 84,50"
+        android:strokeWidth="5"
+        android:strokeColor="#047857"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M30,72 C42,56 58,48 68,62 C74,70 79,66 84,58"
+        android:strokeWidth="4.5"
+        android:strokeColor="#16181D"
+        android:strokeLineCap="round" />
+</vector>
