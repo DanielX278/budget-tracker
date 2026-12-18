@@ -19,6 +19,11 @@ import {
   type CapturePipelineOptions,
 } from './capturePipeline';
 import { buildDesktopMetadata } from './phoneSync';
+import {
+  extractEnvelopeVaultId,
+  getDesktopLabel,
+  getOrCreateVaultId,
+} from './pairingQr';
 
 // ─── Minimal File System Access API Types (for strict TS builds) ─────
 
@@ -57,6 +62,8 @@ interface WindowWithPicker extends Window {
 
 export interface VaultMeta {
   schemaVersion: number;
+  vaultId?: string;
+  desktopLabel?: string;
   updatedAt: string;
   baseCurrency: Currency;
   visibleTotalInBase?: number;
@@ -76,6 +83,8 @@ export function buildVaultMeta(options: {
   baseCurrency: Currency;
   currentCashInBase?: number;
   lastReconciliationAt?: string | null;
+  vaultId?: string;
+  desktopLabel?: string;
 }): VaultMeta {
   const desktopMeta = buildDesktopMetadata(
     options.accounts,
@@ -85,6 +94,8 @@ export function buildVaultMeta(options: {
   );
   return {
     schemaVersion: 2,
+    vaultId: options.vaultId ?? getOrCreateVaultId(),
+    desktopLabel: options.desktopLabel ?? getDesktopLabel(),
     updatedAt: desktopMeta.updatedAt ?? new Date().toISOString(),
     baseCurrency: desktopMeta.baseCurrency,
     visibleTotalInBase: desktopMeta.visibleTotalInBase,
@@ -740,6 +751,18 @@ export async function scanVaultInbox(
           failedCount++;
           await archiveInboxFile(inboxDir, failedDir, name, file, 'File was empty after trimming');
           continue;
+        }
+
+        // Skip captures explicitly addressed to a different paired desktop vault
+        const localVaultId = getOrCreateVaultId();
+        if (
+          entries.length === 1 &&
+          entries[0].kind === 'json'
+        ) {
+          const targetVaultId = extractEnvelopeVaultId(entries[0].rawText);
+          if (targetVaultId && targetVaultId !== localVaultId) {
+            continue;
+          }
         }
 
         let fileImported = 0;

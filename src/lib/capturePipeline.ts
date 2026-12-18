@@ -47,6 +47,7 @@ export type CaptureChannel = 'folder' | 'gdrive' | 'todoist' | 'p2p' | 'local_re
 export interface CompanionCaptureEnvelopeJson {
   capture_envelope: 1;
   id?: string;
+  vaultId?: string;
   createdAt?: string;
   kind: 'text' | 'notification' | 'image' | 'file' | 'audio';
   accountHint?: string;

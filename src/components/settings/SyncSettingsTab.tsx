@@ -1,5 +1,13 @@
 import { useState } from 'react';
-import { ArrowRight, ChevronDown, ExternalLink, RefreshCw } from 'lucide-react';
+import {
+  ArrowRight,
+  CheckCircle2,
+  ChevronDown,
+  ExternalLink,
+  FolderOpen,
+  RefreshCw,
+  Unlink,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { useData } from '@/contexts/DataContext';
 import { CATEGORIES } from '@/lib/categorizer';
@@ -16,11 +24,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
-import {
-  SpaciousQrCaptureBlock,
-  SpaciousVaultBlock,
-} from '@/components/info/InfoActionWidgets';
+import { SpaciousQrCaptureBlock } from '@/components/info/InfoActionWidgets';
 import { GoogleDriveSyncCard } from './GoogleDriveSyncCard';
+import { PhonePairingQrCard } from './PhonePairingQrCard';
 import type { PersistedSettingsForm } from './settingsTypes';
 
 interface SyncSettingsTabProps {
@@ -55,8 +61,7 @@ export function SyncSettingsTab({
     updateAccount,
   } = useData();
 
-  const hasTodoistValues = Boolean(form.todoistToken.trim() || form.todoistInboxId.trim());
-  const [todoistOpen, setTodoistOpen] = useState(hasTodoistValues);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [autoCleanupProcessed, setAutoCleanupProcessed] = useState<boolean>(() =>
     getProcessedAutoCleanupEnabled(),
   );
@@ -85,207 +90,284 @@ export function SyncSettingsTab({
 
   return (
     <div className="space-y-8">
-      {/* 0. Direct Google Drive Bridge & Android Companion */}
+      {/* Step 1: Connect your computer */}
       {sync && (
-        <section className="space-y-3">
+        <section className="space-y-4">
           <div className="space-y-1">
             <h3 className="text-[17px] font-semibold text-foreground">
-              Google Drive &amp; Android Companion
+              1. Choose how your computer syncs
             </h3>
-            <p className="text-[15px] leading-relaxed text-muted-foreground">
-              Connect your Google Drive once so the Android app logs bank notifications, Google Wallet payments, receipts, and shared PDFs straight into your inbox.
+            <p className="text-[14.5px] leading-relaxed text-muted-foreground">
+              Pick one option below. Your financial data stays strictly in your own folder or Drive.
             </p>
           </div>
+
+          {/* Option A: Synced Folder (iCloud Drive on Mac + iPhone) */}
+          <div className="rounded-3xl bg-[#F4F3EF] p-5 sm:p-6 space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1 max-w-xl">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h4 className="text-[17px] font-semibold text-foreground">
+                    Synced Folder (iCloud Drive)
+                  </h4>
+                  <span
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold',
+                      sync.vaultStatus === 'connected'
+                        ? 'bg-[#E7F8F0] text-emerald-800'
+                        : sync.vaultStatus === 'needs_permission'
+                          ? 'bg-[#FEF5E4] text-amber-800'
+                          : 'bg-white text-foreground/75',
+                    )}
+                  >
+                    {sync.vaultStatus === 'connected' && <CheckCircle2 className="h-3.5 w-3.5" />}
+                    <span>
+                      {sync.vaultStatus === 'connected'
+                        ? sync.vaultFolderName || 'Connected'
+                        : sync.vaultStatus === 'needs_permission'
+                          ? 'Reconnect folder'
+                          : sync.vaultStatus === 'unsupported'
+                            ? 'Use Chrome or Edge'
+                            : 'Not connected'}
+                    </span>
+                  </span>
+                </div>
+                <p className="text-[14.5px] leading-relaxed text-foreground/75">
+                  Best for Mac and iPhone. Pick your <strong className="font-semibold text-foreground">Budget Tracker</strong> folder in iCloud Drive—no sign-in needed.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {sync.vaultStatus === 'connected' ? (
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="rounded-full h-9 px-4 gap-1.5"
+                      disabled={sync.isSyncing}
+                      onClick={() => void sync.syncNow(true)}
+                    >
+                      <RefreshCw className={cn('h-3.5 w-3.5', sync.isSyncing && 'animate-spin')} />
+                      {sync.isSyncing ? 'Syncing…' : 'Sync now'}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="rounded-full h-9 px-3.5 bg-white hover:bg-white/90 text-foreground gap-1.5"
+                      onClick={() => void sync.disconnectVault()}
+                    >
+                      <Unlink className="h-3.5 w-3.5" />
+                      Disconnect
+                    </Button>
+                  </>
+                ) : sync.vaultStatus === 'needs_permission' ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="rounded-full h-9 px-4 gap-1.5"
+                    onClick={() => void sync.reconnectVault()}
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" />
+                    Reconnect folder
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="rounded-full h-9 px-4 gap-1.5"
+                    disabled={sync.vaultStatus === 'unsupported'}
+                    onClick={() => void sync.connectVault()}
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" />
+                    Choose folder
+                  </Button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Option B: Google Drive (1-tap Sign-In) */}
           <GoogleDriveSyncCard sync={sync} />
         </section>
       )}
 
-      {/* 1. Synced Disk Folder */}
+      {/* Step 2: Pair your phone */}
       {sync && (
         <section className="space-y-3 pt-6 border-t border-border/60">
           <div className="space-y-1">
-            <h3 className="text-[17px] font-semibold text-foreground">Synced Vault Folder</h3>
-            <p className="text-[15px] leading-relaxed text-muted-foreground">
-              Auto-save your database to disk and import phone captures automatically—even while your laptop is closed.
+            <h3 className="text-[17px] font-semibold text-foreground">
+              2. Pair your phone
+            </h3>
+            <p className="text-[14.5px] leading-relaxed text-muted-foreground">
+              Scan this code once from the Budget Tracker app on your phone to link it to this computer.
             </p>
           </div>
-          <SpaciousVaultBlock
-            sync={sync}
-            tintClass="bg-sky-500/[0.08] dark:bg-sky-400/[0.09]"
-          />
-          <div className="flex items-start justify-between gap-6 pt-2">
-            <div className="space-y-0.5 max-w-xl">
-              <Label
-                htmlFor="settings-processed-auto-cleanup"
-                className="text-[15px] font-medium text-foreground cursor-pointer"
-              >
-                Auto-delete processed files after {PROCESSED_RETENTION_DAYS} days
-              </Label>
-              <p className="text-[14px] leading-relaxed text-muted-foreground">
-                Automatically remove archived files from <code className="font-mono text-xs">processed/</code> once they are {PROCESSED_RETENTION_DAYS} days old. Turn off to keep all receipts indefinitely.
-              </p>
-            </div>
-            <Switch
-              id="settings-processed-auto-cleanup"
-              size="default"
-              checked={autoCleanupProcessed}
-              onCheckedChange={(next) => {
-                setAutoCleanupProcessed(next);
-                setProcessedAutoCleanupEnabled(next);
-                toast.success(
-                  next
-                    ? `Processed files will auto-delete after ${PROCESSED_RETENTION_DAYS} days`
-                    : 'Processed files will be kept indefinitely',
-                );
-              }}
-              className="mt-0.5"
-            />
-          </div>
+          <PhonePairingQrCard sync={sync} />
         </section>
       )}
 
-      {/* 2. Live QR Phone Pairing */}
-      <section className="space-y-3 pt-6 border-t border-border/60">
-        <div className="space-y-1">
-          <h3 className="text-[17px] font-semibold text-foreground">Quick Capture (QR Pairing)</h3>
-          <p className="text-[15px] leading-relaxed text-muted-foreground">
-            Pair any iPhone or Android in seconds for cash, paper receipts, and screenshots—no account needed.
-          </p>
-        </div>
-        <SpaciousQrCaptureBlock
-          connectionState={phoneSyncState}
-          connectedPhones={connectedPhones}
-          onPairingRegenerated={onPairingRegenerated}
-        />
-      </section>
-
-      {/* 3. Optional Todoist Bridge Credentials (tucked cleanly unless needed) */}
+      {/* Collapsed Advanced & Legacy Sync */}
       <section className="pt-6 border-t border-border/60 space-y-4">
         <button
           type="button"
-          onClick={() => setTodoistOpen((v) => !v)}
+          onClick={() => setAdvancedOpen((v) => !v)}
           className="w-full flex items-center justify-between gap-4 text-left cursor-pointer group"
         >
           <div className="space-y-0.5">
-            <p className="text-[16px] font-semibold text-foreground flex items-center gap-2">
-              Todoist Bridge credentials
-              <span className="text-xs font-medium text-muted-foreground">
-                {hasTodoistValues ? '· Configured' : '· Optional fallback'}
-              </span>
+            <p className="text-[15.5px] font-semibold text-foreground">
+              Advanced &amp; legacy sync options
             </p>
-            <p className="text-[14.5px] text-muted-foreground">
-              Only needed if you route Shortcuts or MacroDroid through Todoist (e.g. Safari or Firefox).
+            <p className="text-[13.5px] text-muted-foreground">
+              Automatic receipt cleanup, browser-only Quick Capture QR, and Todoist inbox.
             </p>
           </div>
           <ChevronDown
             className={cn(
               'h-5 w-5 text-muted-foreground transition-transform shrink-0',
-              todoistOpen && 'rotate-180',
+              advancedOpen && 'rotate-180',
             )}
           />
         </button>
 
-        {todoistOpen && (
-          <div className="rounded-2xl bg-muted/40 p-5 sm:p-6 space-y-4">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <Label htmlFor="settings-todoist-token" className="text-sm font-medium">
-                  Todoist API Token
-                </Label>
-                <a
-                  href="https://app.todoist.com/app/settings/integrations/developer"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 dark:text-sky-300 hover:underline underline-offset-4"
-                >
-                  Get token in Todoist
-                  <ExternalLink className="h-3 w-3" />
-                </a>
+        {advancedOpen && (
+          <div className="space-y-6 pt-2">
+            {sync && (
+              <div className="flex items-start justify-between gap-6 rounded-2xl bg-[#F4F3EF] p-4 sm:p-5">
+                <div className="space-y-0.5 max-w-xl">
+                  <Label
+                    htmlFor="settings-processed-auto-cleanup"
+                    className="text-[14.5px] font-semibold text-foreground cursor-pointer"
+                  >
+                    Auto-delete processed files after {PROCESSED_RETENTION_DAYS} days
+                  </Label>
+                  <p className="text-[13.5px] leading-relaxed text-muted-foreground">
+                    Remove archived receipts once they are {PROCESSED_RETENTION_DAYS} days old. Turn off to keep all receipts indefinitely.
+                  </p>
+                </div>
+                <Switch
+                  id="settings-processed-auto-cleanup"
+                  size="default"
+                  checked={autoCleanupProcessed}
+                  onCheckedChange={(next) => {
+                    setAutoCleanupProcessed(next);
+                    setProcessedAutoCleanupEnabled(next);
+                    toast.success(
+                      next
+                        ? `Processed files will auto-delete after ${PROCESSED_RETENTION_DAYS} days`
+                        : 'Processed files will be kept indefinitely',
+                    );
+                  }}
+                  className="mt-0.5"
+                />
               </div>
-              <Input
-                id="settings-todoist-token"
-                type="password"
-                value={form.todoistToken}
-                onChange={(e) => onUpdateField('todoistToken', e.target.value)}
-                placeholder="Paste your Todoist API token"
-                className="h-10 bg-background"
+            )}
+
+            {/* Legacy Live QR (browser PWA) */}
+            <div className="space-y-2">
+              <h4 className="text-sm font-semibold text-foreground">
+                Browser Quick Capture (Live QR)
+              </h4>
+              <SpaciousQrCaptureBlock
+                connectionState={phoneSyncState}
+                connectedPhones={connectedPhones}
+                onPairingRegenerated={onPairingRegenerated}
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {/* Todoist Bridge */}
+            <div className="rounded-2xl bg-[#F4F3EF] p-5 space-y-4">
+              <div className="space-y-0.5">
+                <h4 className="text-sm font-semibold text-foreground">Todoist inbox (optional)</h4>
+                <p className="text-xs text-muted-foreground">
+                  Only needed if you route older automations through Todoist.
+                </p>
+              </div>
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <Label htmlFor="settings-todoist-inbox" className="text-sm font-medium">
-                    Sync Inbox Project ID
+                  <Label htmlFor="settings-todoist-token" className="text-xs font-semibold">
+                    Todoist API Token
                   </Label>
                   <a
-                    href="https://app.todoist.com/app/"
+                    href="https://app.todoist.com/app/settings/integrations/developer"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 dark:text-sky-300 hover:underline underline-offset-4"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 hover:underline underline-offset-4"
                   >
-                    Open Todoist
+                    Get token in Todoist
                     <ExternalLink className="h-3 w-3" />
                   </a>
                 </div>
-                <div className="flex gap-2">
-                  <Input
-                    id="settings-todoist-inbox"
-                    value={form.todoistInboxId}
-                    onChange={(e) => onUpdateField('todoistInboxId', e.target.value)}
-                    placeholder="e.g. 6CrfcRgwQ9HHVXj8"
-                    className="h-10 bg-background flex-1"
-                  />
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={handleTodoistSyncNow}
-                    className="gap-1.5 h-10 shrink-0"
-                  >
-                    <RefreshCw className="h-4 w-4" />
-                    Sync
-                  </Button>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Open your project in Todoist Web and copy the ID at the end of its URL.
-                </p>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="settings-todoist-wishlist" className="text-sm font-medium">
-                  Wishlist Project ID (optional)
-                </Label>
                 <Input
-                  id="settings-todoist-wishlist"
-                  value={form.todoistProjectId}
-                  onChange={(e) => onUpdateField('todoistProjectId', e.target.value)}
-                  placeholder="e.g. 23000678"
-                  className="h-10 bg-background"
+                  id="settings-todoist-token"
+                  type="password"
+                  value={form.todoistToken}
+                  onChange={(e) => onUpdateField('todoistToken', e.target.value)}
+                  placeholder="Paste your Todoist API token"
+                  className="h-10 bg-white border-0 rounded-xl"
                 />
               </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="settings-todoist-inbox" className="text-xs font-semibold">
+                    Sync Inbox Project ID
+                  </Label>
+                  <div className="flex gap-2">
+                    <Input
+                      id="settings-todoist-inbox"
+                      value={form.todoistInboxId}
+                      onChange={(e) => onUpdateField('todoistInboxId', e.target.value)}
+                      placeholder="e.g. 6CrfcRgwQ9HHVXj8"
+                      className="h-10 bg-white border-0 rounded-xl flex-1"
+                    />
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={handleTodoistSyncNow}
+                      className="gap-1.5 h-10 shrink-0 rounded-full bg-white hover:bg-white/90"
+                    >
+                      <RefreshCw className="h-4 w-4" />
+                      Sync
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="settings-todoist-wishlist" className="text-xs font-semibold">
+                    Wishlist Project ID (optional)
+                  </Label>
+                  <Input
+                    id="settings-todoist-wishlist"
+                    value={form.todoistProjectId}
+                    onChange={(e) => onUpdateField('todoistProjectId', e.target.value)}
+                    placeholder="e.g. 23000678"
+                    className="h-10 bg-white border-0 rounded-xl"
+                  />
+                </div>
+              </div>
             </div>
+
+            {onOpenPhoneGuide && (
+              <button
+                type="button"
+                onClick={onOpenPhoneGuide}
+                className="group w-full text-left rounded-2xl bg-[#E8F4FD] hover:bg-[#DCEEFB] px-5 py-4 flex items-center justify-between gap-4 transition-colors cursor-pointer"
+              >
+                <div className="space-y-0.5">
+                  <p className="text-[14.5px] font-semibold text-foreground">
+                    Open the full Phone Sync guide
+                  </p>
+                  <p className="text-xs text-foreground/75">
+                    Detailed steps and legacy automation files in Help &amp; Setup.
+                  </p>
+                </div>
+                <ArrowRight className="h-5 w-5 text-sky-800 group-hover:translate-x-1 transition-transform shrink-0" />
+              </button>
+            )}
           </div>
         )}
       </section>
-
-      {/* 4. Direct Link to Phone Sync Guide in Info */}
-      {onOpenPhoneGuide && (
-        <button
-          type="button"
-          onClick={onOpenPhoneGuide}
-          className="group w-full text-left rounded-2xl bg-sky-500/[0.08] hover:bg-sky-500/[0.13] dark:bg-sky-400/[0.09] dark:hover:bg-sky-400/[0.14] px-6 py-4 flex items-center justify-between gap-4 transition-colors cursor-pointer"
-        >
-          <div className="space-y-0.5">
-            <p className="text-[15.5px] font-semibold text-foreground">
-              Need Apple Pay, Siri, or Android MacroDroid setup steps?
-            </p>
-            <p className="text-sm text-foreground/70">
-              Open the Phone Sync guide in Help &amp; Setup for copyable templates and .macro files.
-            </p>
-          </div>
-          <ArrowRight className="h-5 w-5 text-sky-700 dark:text-sky-300 group-hover:translate-x-1 transition-transform shrink-0" />
-        </button>
-      )}
     </div>
   );
 }

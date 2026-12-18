@@ -219,10 +219,13 @@ class OutboxDb private constructor(context: Context) :
          * Serializes an OutboxItem into the `capture_envelope: 1` JSON format
          * consumed directly by Desktop `resolveCompanionEnvelope()`.
          */
-        fun buildEnvelopeJson(item: OutboxItem): String {
+        fun buildEnvelopeJson(item: OutboxItem, vaultId: String? = null): String {
             val env = JSONObject()
             env.put("capture_envelope", 1)
             env.put("id", item.id)
+            if (!vaultId.isNullOrBlank()) {
+                env.put("vaultId", vaultId)
+            }
             env.put("createdAt", item.createdAt)
             env.put("kind", item.kind.wireName)
             if (!item.accountHint.isNullOrBlank()) {

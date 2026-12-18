@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildPairingQrUrl,
+  parsePairingQrUrl,
+  extractEnvelopeVaultId,
+} from '../src/lib/pairingQr.ts';
+import {
   evaluateMathExpression,
   isMathOperation,
   normalizeMathExpression,
@@ -3784,4 +3789,44 @@ test('resolveCompanionEnvelope unwraps Android notification and PDF+note capture
   assert.equal(added[1].amount, 48.9);
   assert.equal(added[1].currency, 'CHF');
   assert.equal(added[1].accountId, 'acc-ubs');
+});
+
+test('Unified pairing QR URL round-trips vaultId, mode, desktopLabel, and folderName', () => {
+  const url = buildPairingQrUrl({
+    vaultId: 'vlt_abc1234567890def',
+    mode: 'icloud',
+    desktopLabel: 'Work MacBook',
+    folderName: 'Budget Tracker',
+  });
+  assert.ok(url.startsWith('budgettracker://pair?'));
+  const parsed = parsePairingQrUrl(url);
+  assert.deepEqual(parsed, {
+    version: 1,
+    vaultId: 'vlt_abc1234567890def',
+    mode: 'icloud',
+    desktopLabel: 'Work MacBook',
+    folderName: 'Budget Tracker',
+  });
+  assert.equal(parsePairingQrUrl('https://example.com'), null);
+  assert.equal(parsePairingQrUrl('budgettracker://pair?id=vlt_1&mode=dropbox'), null);
+});
+
+test('extractEnvelopeVaultId extracts vaultId from companion envelopes and ignores legacy ones', () => {
+  const withVault = JSON.stringify({
+    capture_envelope: 1,
+    id: 'ios_123',
+    vaultId: 'vlt_999',
+    kind: 'text',
+    text: '12 coffee',
+  });
+  assert.equal(extractEnvelopeVaultId(withVault), 'vlt_999');
+
+  const legacy = JSON.stringify({
+    capture_envelope: 1,
+    id: 'and_456',
+    kind: 'text',
+    text: '8 tea',
+  });
+  assert.equal(extractEnvelopeVaultId(legacy), null);
+  assert.equal(extractEnvelopeVaultId('plain text line'), null);
 });

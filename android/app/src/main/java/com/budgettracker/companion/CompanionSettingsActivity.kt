@@ -27,13 +27,15 @@ import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.Scope
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import java.util.concurrent.Executors
 
 /**
- * Companion Settings:
- * 1. One-tap Google Drive sign-in (with copyable package + SHA-1 for GCP OAuth setup).
- * 2. NotificationListenerService permission status + per-app bank/Google Wallet toggles
- *    and optional per-app Budget Tracker account mapping.
+ * Companion Settings (1:1 parity with iOS SettingsView):
+ * 1. Unified Computer & Sync card (QR scan pairing + 1-tap Google Drive, zero OAuth/SHA-1 jargon).
+ * 2. Automatic payment capture (Notification access + per-app toggles & account mapping).
  */
 class CompanionSettingsActivity : ComponentActivity() {
 
@@ -45,9 +47,12 @@ class CompanionSettingsActivity : ComponentActivity() {
 
     private val ioExecutor = Executors.newSingleThreadExecutor()
 
+    private lateinit var driveTitleView: TextView
     private lateinit var driveStatusBadge: TextView
     private lateinit var driveAccountText: TextView
     private lateinit var driveActionRow: LinearLayout
+    private lateinit var driveSecondaryRow: LinearLayout
+    private lateinit var statusBannerView: TextView
     private lateinit var listenerBadge: TextView
     private lateinit var listenerActionBtn: TextView
     private lateinit var searchInput: EditText
@@ -55,6 +60,7 @@ class CompanionSettingsActivity : ComponentActivity() {
 
     private var allInstalledApps: List<InstalledAppEntry> = emptyList()
     private var currentFilter = ""
+    private var pendingPairing: PairingQrPayload? = null
 
     private val googleSignInLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -64,19 +70,12 @@ class CompanionSettingsActivity : ComponentActivity() {
             val account = task.getResult(ApiException::class.java)
             val email = account.email
             if (!email.isNullOrBlank()) {
-                CompanionPrefs.setDriveAccountEmail(this, email)
-                renderDriveCard()
-                DriveSyncWorker.enqueueNow(this)
-                Toast.makeText(this, "Connected to Google Drive ($email)", Toast.LENGTH_SHORT).show()
+                verifyAndFinishPairing(email)
             } else {
-                Toast.makeText(this, "No Google email returned", Toast.LENGTH_SHORT).show()
+                showStatusBanner("Google Sign-In did not return an account. Please try again.")
             }
-        } catch (e: ApiException) {
-            Toast.makeText(
-                this,
-                "Google Sign-In failed (code ${e.statusCode}). Check Android OAuth Client ID & SHA-1.",
-                Toast.LENGTH_LONG,
-            ).show()
+        } catch (_: ApiException) {
+            showStatusBanner("Could not complete Google Sign-In. Please try again.")
         }
     }
 
@@ -129,10 +128,10 @@ class CompanionSettingsActivity : ComponentActivity() {
             verticalDp = 8,
         ) { finish() }
         val title = TextView(this).apply {
-            text = "Sync & Auto-Capture"
+            text = "Settings"
             setTextColor(UiStyle.INK_PRIMARY)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            typeface = UiStyle.manropeBold(this@CompanionSettingsActivity)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginStart = UiStyle.dp(this@CompanionSettingsActivity, 12)
             }
@@ -142,37 +141,38 @@ class CompanionSettingsActivity : ComponentActivity() {
         root.addView(topBar)
         root.addView(UiStyle.spacer(this, 16))
 
-        // Card 1: Google Drive Bridge
+        // Card 1: Unified Computer & Sync
         val driveCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = UiStyle.roundedBg(this@CompanionSettingsActivity, UiStyle.SKY_CONTAINER, 26)
             setPadding(
                 UiStyle.dp(this@CompanionSettingsActivity, 18),
-                UiStyle.dp(this@CompanionSettingsActivity, 16),
                 UiStyle.dp(this@CompanionSettingsActivity, 18),
-                UiStyle.dp(this@CompanionSettingsActivity, 16),
+                UiStyle.dp(this@CompanionSettingsActivity, 18),
+                UiStyle.dp(this@CompanionSettingsActivity, 18),
             )
         }
         val driveHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val driveTitle = TextView(this).apply {
-            text = "Google Drive Bridge"
-            setTextColor(UiStyle.INK_PRIMARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        driveTitleView = TextView(this).apply {
+            text = "Pair with your computer"
+            setTextColor(UiStyle.SKY_TEXT)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            typeface = UiStyle.manropeBold(this@CompanionSettingsActivity)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        driveStatusBadge = UiStyle.statusBadge(this, "Not connected", UiStyle.SURFACE_WHITE, UiStyle.INK_SECONDARY)
-        driveHeader.addView(driveTitle)
+        driveStatusBadge = UiStyle.statusBadge(this, "Not paired", UiStyle.TRIAGE_CONTAINER, UiStyle.TRIAGE_TEXT)
+        driveHeader.addView(driveTitleView)
         driveHeader.addView(driveStatusBadge)
         driveCard.addView(driveHeader)
 
         driveAccountText = TextView(this).apply {
-            setTextColor(UiStyle.SKY_TEXT)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(0, UiStyle.dp(this@CompanionSettingsActivity, 6), 0, UiStyle.dp(this@CompanionSettingsActivity, 12))
+            setTextColor(UiStyle.INK_SECONDARY)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = UiStyle.manropeRegular(this@CompanionSettingsActivity)
+            setPadding(0, UiStyle.dp(this@CompanionSettingsActivity, 8), 0, UiStyle.dp(this@CompanionSettingsActivity, 14))
         }
         driveCard.addView(driveAccountText)
 
@@ -181,64 +181,41 @@ class CompanionSettingsActivity : ComponentActivity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         driveCard.addView(driveActionRow)
-        driveCard.addView(UiStyle.spacer(this, 12))
 
-        // Copyable SHA-1 & Package info for one-time GCP Android OAuth Client ID
-        val sha1 = MediaUtils.getSigningSha1(this)
-        val oauthHintBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = UiStyle.roundedBg(this@CompanionSettingsActivity, UiStyle.SURFACE_WHITE, 16)
-            setPadding(
-                UiStyle.dp(this@CompanionSettingsActivity, 12),
-                UiStyle.dp(this@CompanionSettingsActivity, 10),
-                UiStyle.dp(this@CompanionSettingsActivity, 12),
-                UiStyle.dp(this@CompanionSettingsActivity, 10),
-            )
+        driveSecondaryRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, UiStyle.dp(this@CompanionSettingsActivity, 10), 0, 0)
         }
-        oauthHintBox.addView(
-            TextView(this).apply {
-                text = "Google Cloud Android OAuth details"
-                setTextColor(UiStyle.INK_PRIMARY)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            },
-        )
-        oauthHintBox.addView(
-            TextView(this).apply {
-                text = "Package: $packageName\nSHA-1: $sha1"
-                setTextColor(UiStyle.INK_SECONDARY)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                typeface = Typeface.MONOSPACE
-                setPadding(0, UiStyle.dp(this@CompanionSettingsActivity, 4), 0, UiStyle.dp(this@CompanionSettingsActivity, 8))
-            },
-        )
-        oauthHintBox.addView(
-            UiStyle.pillButton(
-                this,
-                "Copy SHA-1",
-                fillColor = UiStyle.SURFACE_STONE,
-                textColor = UiStyle.INK_PRIMARY,
-                horizontalDp = 12,
-                verticalDp = 6,
-            ) {
-                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("SHA-1", sha1))
-                Toast.makeText(this, "Copied SHA-1 fingerprint", Toast.LENGTH_SHORT).show()
-            },
-        )
-        driveCard.addView(oauthHintBox)
+        driveCard.addView(driveSecondaryRow)
+
         root.addView(driveCard)
         root.addView(UiStyle.spacer(this, 16))
 
-        // Card 2: Notification Listener (Google Wallet & Bank Apps)
+        statusBannerView = TextView(this).apply {
+            setTextColor(UiStyle.ALERT_TEXT)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = UiStyle.manropeRegular(this@CompanionSettingsActivity)
+            background = UiStyle.roundedBg(this@CompanionSettingsActivity, UiStyle.ALERT_CONTAINER, 16)
+            setPadding(
+                UiStyle.dp(this@CompanionSettingsActivity, 14),
+                UiStyle.dp(this@CompanionSettingsActivity, 12),
+                UiStyle.dp(this@CompanionSettingsActivity, 14),
+                UiStyle.dp(this@CompanionSettingsActivity, 12),
+            )
+            visibility = View.GONE
+        }
+        root.addView(statusBannerView)
+
+        // Card 2: Automatic Payment Capture (Google Wallet & Bank Apps)
         val notifCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = UiStyle.roundedBg(this@CompanionSettingsActivity, UiStyle.SURFACE_STONE, 26)
             setPadding(
                 UiStyle.dp(this@CompanionSettingsActivity, 18),
-                UiStyle.dp(this@CompanionSettingsActivity, 16),
                 UiStyle.dp(this@CompanionSettingsActivity, 18),
-                UiStyle.dp(this@CompanionSettingsActivity, 16),
+                UiStyle.dp(this@CompanionSettingsActivity, 18),
+                UiStyle.dp(this@CompanionSettingsActivity, 18),
             )
         }
         val notifHeader = LinearLayout(this).apply {
@@ -246,23 +223,24 @@ class CompanionSettingsActivity : ComponentActivity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         val notifTitle = TextView(this).apply {
-            text = "Bank & Wallet Auto-Capture"
+            text = "Automatic payment capture"
             setTextColor(UiStyle.INK_PRIMARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            typeface = UiStyle.manropeBold(this@CompanionSettingsActivity)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        listenerBadge = UiStyle.statusBadge(this, "Disabled", UiStyle.TRIAGE_CONTAINER, UiStyle.TRIAGE_TEXT)
+        listenerBadge = UiStyle.statusBadge(this, "Off", UiStyle.TRIAGE_CONTAINER, UiStyle.TRIAGE_TEXT)
         notifHeader.addView(notifTitle)
         notifHeader.addView(listenerBadge)
         notifCard.addView(notifHeader)
 
         notifCard.addView(
             TextView(this).apply {
-                text = "Silently reads payment alerts from Google Wallet and your selected bank apps, ignoring OTP codes and promos."
+                text = "Logs payment alerts from Google Wallet and your chosen bank apps automatically, ignoring security codes and promos."
                 setTextColor(UiStyle.INK_SECONDARY)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                setPadding(0, UiStyle.dp(this@CompanionSettingsActivity, 6), 0, UiStyle.dp(this@CompanionSettingsActivity, 10))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                typeface = UiStyle.manropeRegular(this@CompanionSettingsActivity)
+                setPadding(0, UiStyle.dp(this@CompanionSettingsActivity, 6), 0, UiStyle.dp(this@CompanionSettingsActivity, 12))
             },
         )
 
@@ -315,26 +293,38 @@ class CompanionSettingsActivity : ComponentActivity() {
         setContentView(scroll)
     }
 
+    private fun showStatusBanner(msg: String?) {
+        if (msg.isNullOrBlank()) {
+            statusBannerView.visibility = View.GONE
+        } else {
+            statusBannerView.text = msg
+            statusBannerView.visibility = View.VISIBLE
+            (statusBannerView.layoutParams as? LinearLayout.LayoutParams)?.bottomMargin = UiStyle.dp(this, 16)
+        }
+    }
+
     private fun renderDriveCard() {
         val email = CompanionPrefs.getDriveAccountEmail(this)
         driveActionRow.removeAllViews()
+        driveSecondaryRow.removeAllViews()
 
         if (email != null) {
+            driveTitleView.text = "Paired with ${CompanionPrefs.getPairedDesktopName(this)}"
             driveStatusBadge.text = "Connected"
             driveStatusBadge.setTextColor(UiStyle.SURPLUS_TEXT)
             driveStatusBadge.background = UiStyle.pillBg(this, UiStyle.SURPLUS_CONTAINER)
-            driveAccountText.text = "$email · Budget Tracker/inbox/"
+            driveAccountText.text = "Google Drive · $email"
 
             val syncNowBtn = UiStyle.pillButton(
                 this,
-                "Sync Now",
+                "Sync now",
                 fillColor = UiStyle.INK_PRIMARY,
                 textColor = UiStyle.SURFACE_WHITE,
                 horizontalDp = 16,
                 verticalDp = 9,
             ) {
                 DriveSyncWorker.enqueueNow(this)
-                Toast.makeText(this, "Syncing accounts & outbox…", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Syncing…", Toast.LENGTH_SHORT).show()
             }.apply {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -343,35 +333,125 @@ class CompanionSettingsActivity : ComponentActivity() {
                     marginEnd = UiStyle.dp(this@CompanionSettingsActivity, 8)
                 }
             }
-            val signOutBtn = UiStyle.pillButton(
+            val switchBtn = UiStyle.pillButton(
                 this,
-                "Sign out",
+                "Switch computer",
                 fillColor = UiStyle.SURFACE_WHITE,
                 textColor = UiStyle.INK_PRIMARY,
                 horizontalDp = 14,
                 verticalDp = 9,
             ) {
-                signOutGoogle()
+                startQrScan()
             }
             driveActionRow.addView(syncNowBtn)
-            driveActionRow.addView(signOutBtn)
+            driveActionRow.addView(switchBtn)
+
+            val disconnectLink = TextView(this).apply {
+                text = "Disconnect"
+                setTextColor(UiStyle.ALERT_TEXT)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = UiStyle.manropeSemiBold(this@CompanionSettingsActivity)
+                setOnClickListener { signOutGoogle() }
+            }
+            driveSecondaryRow.addView(disconnectLink)
+            driveSecondaryRow.visibility = View.VISIBLE
         } else {
-            driveStatusBadge.text = "Not connected"
+            driveTitleView.text = "Pair with your computer"
+            driveStatusBadge.text = "Not paired"
             driveStatusBadge.setTextColor(UiStyle.TRIAGE_TEXT)
             driveStatusBadge.background = UiStyle.pillBg(this, UiStyle.TRIAGE_CONTAINER)
-            driveAccountText.text = "Sign in with the same Google account used in Budget Tracker Web Settings."
+            driveAccountText.text = "Open Budget Tracker on your computer, go to Settings → Sync, and scan the QR code once."
 
-            val signInBtn = UiStyle.pillButton(
+            val scanBtn = UiStyle.pillButton(
                 this,
-                "Sign in with Google",
+                "Scan QR code",
                 fillColor = UiStyle.INK_PRIMARY,
                 textColor = UiStyle.SURFACE_WHITE,
                 horizontalDp = 18,
                 verticalDp = 10,
             ) {
+                startQrScan()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    marginEnd = UiStyle.dp(this@CompanionSettingsActivity, 12)
+                }
+            }
+            val manualBtn = TextView(this).apply {
+                text = "Sign in with Google"
+                setTextColor(UiStyle.SKY_TEXT)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                typeface = UiStyle.manropeSemiBold(this@CompanionSettingsActivity)
+                setOnClickListener {
+                    pendingPairing = null
+                    launchGoogleSignIn()
+                }
+            }
+            driveActionRow.addView(scanBtn)
+            driveActionRow.addView(manualBtn)
+            driveSecondaryRow.visibility = View.GONE
+        }
+    }
+
+    private fun startQrScan() {
+        showStatusBanner(null)
+        val options = GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .enableAutoZoom()
+            .build()
+        GmsBarcodeScanning.getClient(this, options)
+            .startScan()
+            .addOnSuccessListener { barcode ->
+                val raw = barcode.rawValue.orEmpty()
+                val payload = PairingQrPayload.parse(raw)
+                if (payload == null) {
+                    showStatusBanner("That doesn't look like a Budget Tracker pairing code. Scan the QR code in Settings → Sync on your computer.")
+                    return@addOnSuccessListener
+                }
+                if (payload.mode == "icloud") {
+                    showStatusBanner("Your Mac is syncing with iCloud Drive, which Android can't open. Switch your Mac to Google Drive in Settings → Sync, then scan again.")
+                    return@addOnSuccessListener
+                }
+                pendingPairing = payload
                 launchGoogleSignIn()
             }
-            driveActionRow.addView(signInBtn)
+            .addOnFailureListener {
+                showStatusBanner("Could not open the QR scanner. You can still tap Sign in with Google.")
+            }
+    }
+
+    private fun verifyAndFinishPairing(email: String) {
+        val expected = pendingPairing
+        CompanionPrefs.setDriveAccountEmail(this, email)
+        showStatusBanner(null)
+        ioExecutor.execute {
+            val remoteMeta = try {
+                DriveClient.fetchVaultMeta(this)
+            } catch (_: Exception) {
+                null
+            }
+            runOnUiThread {
+                if (expected != null && !remoteMeta?.vaultId.isNullOrBlank() && remoteMeta?.vaultId != expected.vaultId) {
+                    CompanionPrefs.disconnectComputer(this)
+                    val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN).build()
+                    GoogleSignIn.getClient(this, gso).signOut()
+                    showStatusBanner("We couldn't find ${expected.desktopLabel}'s folder in this Google account. Sign into the same Google account you used on your computer.")
+                    renderDriveCard()
+                    return@runOnUiThread
+                }
+                CompanionPrefs.setPairedVault(
+                    this,
+                    expected?.vaultId ?: remoteMeta?.vaultId,
+                    remoteMeta?.desktopLabel ?: expected?.desktopLabel,
+                )
+                CompanionPrefs.setOnboardingCompleted(this, true)
+                pendingPairing = null
+                renderDriveCard()
+                DriveSyncWorker.enqueueNow(this)
+                Toast.makeText(this, "Paired with ${CompanionPrefs.getPairedDesktopName(this)}", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -387,9 +467,10 @@ class CompanionSettingsActivity : ComponentActivity() {
     private fun signOutGoogle() {
         val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN).build()
         GoogleSignIn.getClient(this, gso).signOut().addOnCompleteListener {
-            CompanionPrefs.setDriveAccountEmail(this, null)
+            CompanionPrefs.disconnectComputer(this)
+            showStatusBanner(null)
             renderDriveCard()
-            Toast.makeText(this, "Signed out of Google Drive", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Disconnected", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -411,7 +492,7 @@ class CompanionSettingsActivity : ComponentActivity() {
             listenerBadge.text = "Off"
             listenerBadge.setTextColor(UiStyle.TRIAGE_TEXT)
             listenerBadge.background = UiStyle.pillBg(this, UiStyle.TRIAGE_CONTAINER)
-            listenerActionBtn.text = "Enable Notification Access"
+            listenerActionBtn.text = "Turn on auto-capture"
             listenerActionBtn.background = UiStyle.pillBg(this, UiStyle.INK_PRIMARY)
             listenerActionBtn.setTextColor(UiStyle.SURFACE_WHITE)
         }

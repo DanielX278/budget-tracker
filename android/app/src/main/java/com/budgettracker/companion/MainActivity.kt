@@ -16,6 +16,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -42,6 +43,9 @@ class MainActivity : ComponentActivity() {
     private var pendingCameraFile: File? = null
 
     private lateinit var syncStatusPill: TextView
+    private lateinit var balanceHeroContainer: FrameLayout
+    private lateinit var balanceHeroRibbon: FluxKnotRibbonView
+    private lateinit var balanceHeading: TextView
     private lateinit var freshnessLabel: TextView
     private lateinit var revealBtn: TextView
     private lateinit var totalBalanceView: TextView
@@ -111,6 +115,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!CompanionPrefs.hasCompletedOnboarding(this) && CompanionPrefs.getDriveAccountEmail(this) == null) {
+            startActivity(Intent(this, OnboardingActivity::class.java))
+            finish()
+            return
+        }
         buildLayout()
         initVoice()
         refreshUi()
@@ -173,13 +182,15 @@ class MainActivity : ComponentActivity() {
         val title = TextView(this).apply {
             text = "Quick Capture"
             setTextColor(UiStyle.INK_PRIMARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
+            typeface = UiStyle.manropeBold(this@MainActivity)
+            letterSpacing = -0.02f
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         syncStatusPill = TextView(this).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            typeface = UiStyle.manropeSemiBold(this@MainActivity)
+            UiStyle.applyTabularNums(this)
             setPadding(
                 UiStyle.dp(this@MainActivity, 12),
                 UiStyle.dp(this@MainActivity, 7),
@@ -218,10 +229,26 @@ class MainActivity : ComponentActivity() {
         root.addView(header)
         root.addView(UiStyle.spacer(this, 16))
 
-        // 2. Pastel Sky Balance Hero Card (masked by default)
+        // 2. Adaptive Atmosphere Balance Hero Card (masked by default) with Flux Knot accent
+        balanceHeroContainer = FrameLayout(this).apply {
+            background = UiStyle.roundedBg(this@MainActivity, AtmosphereTheme.OCEAN.containerColor, 28)
+            clipToOutline = true
+        }
+
+        balanceHeroRibbon = FluxKnotRibbonView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                UiStyle.dp(this@MainActivity, 180),
+                UiStyle.dp(this@MainActivity, 84),
+                Gravity.TOP or Gravity.END,
+            ).apply {
+                topMargin = UiStyle.dp(this@MainActivity, 6)
+                marginEnd = UiStyle.dp(this@MainActivity, 6)
+            }
+        }
+        balanceHeroContainer.addView(balanceHeroRibbon)
+
         val balanceCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = UiStyle.roundedBg(this@MainActivity, UiStyle.SKY_CONTAINER, 28)
             setPadding(
                 UiStyle.dp(this@MainActivity, 20),
                 UiStyle.dp(this@MainActivity, 18),
@@ -238,15 +265,17 @@ class MainActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val balanceHeading = TextView(this).apply {
+        balanceHeading = TextView(this).apply {
             text = "Remaining balance"
-            setTextColor(UiStyle.SKY_TEXT)
+            setTextColor(AtmosphereTheme.OCEAN.labelInk)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            typeface = UiStyle.manropeSemiBold(this@MainActivity)
         }
         freshnessLabel = TextView(this).apply {
             setTextColor(UiStyle.INK_SECONDARY)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = UiStyle.manropeRegular(this@MainActivity)
+            UiStyle.applyTabularNums(this)
         }
         balanceMetaCol.addView(balanceHeading)
         balanceMetaCol.addView(freshnessLabel)
@@ -268,8 +297,10 @@ class MainActivity : ComponentActivity() {
 
         totalBalanceView = TextView(this).apply {
             setTextColor(UiStyle.INK_PRIMARY)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
+            typeface = UiStyle.manropeBold(this@MainActivity)
+            letterSpacing = -0.03f
+            UiStyle.applyTabularNums(this)
             setPadding(0, UiStyle.dp(this@MainActivity, 10), 0, UiStyle.dp(this@MainActivity, 14))
             setOnClickListener {
                 balancesVisible = !balancesVisible
@@ -288,7 +319,8 @@ class MainActivity : ComponentActivity() {
         pillsScroll.addView(accountPillsRow)
         balanceCard.addView(pillsScroll)
 
-        root.addView(balanceCard)
+        balanceHeroContainer.addView(balanceCard)
+        root.addView(balanceHeroContainer)
         root.addView(UiStyle.spacer(this, 14))
 
         // 3. Two Hero Capture Buttons: Snap Receipt & Open Document
@@ -297,8 +329,8 @@ class MainActivity : ComponentActivity() {
         }
 
         val cameraCard = buildActionTile(
-            titleText = "Snap Receipt",
-            subtitleText = "Camera photo",
+            titleText = "Snap receipt",
+            subtitleText = "Camera or photo",
             fillColor = UiStyle.INK_PRIMARY,
             titleColor = UiStyle.SURFACE_WHITE,
             subtitleColor = android.graphics.Color.argb(190, 255, 255, 255),
@@ -311,7 +343,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val docCard = buildActionTile(
-            titleText = "Open File",
+            titleText = "Open file",
             subtitleText = "PDF, photo, email",
             fillColor = UiStyle.SURFACE_STONE,
             titleColor = UiStyle.INK_PRIMARY,
@@ -353,7 +385,7 @@ class MainActivity : ComponentActivity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         val clearAccBtn = TextView(this).apply {
-            text = "Reset to Auto"
+            text = "Change"
             setTextColor(UiStyle.SKY_TEXT)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
@@ -469,14 +501,14 @@ class MainActivity : ComponentActivity() {
             text = "Recent Captures"
             setTextColor(UiStyle.INK_PRIMARY)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            typeface = UiStyle.manropeBold(this@MainActivity)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         clearSyncedBtn = TextView(this).apply {
             text = "Clear synced"
             setTextColor(UiStyle.INK_SECONDARY)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            typeface = UiStyle.manropeSemiBold(this@MainActivity)
             visibility = View.GONE
             setOnClickListener {
                 OutboxDb.get(this@MainActivity).clearSynced()
@@ -520,7 +552,7 @@ class MainActivity : ComponentActivity() {
                     text = titleText
                     setTextColor(titleColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    typeface = UiStyle.manropeBold(this@MainActivity)
                 },
             )
             addView(
@@ -528,6 +560,7 @@ class MainActivity : ComponentActivity() {
                     text = subtitleText
                     setTextColor(subtitleColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    typeface = UiStyle.manropeRegular(this@MainActivity)
                 },
             )
             setOnClickListener { onClick() }
@@ -567,7 +600,7 @@ class MainActivity : ComponentActivity() {
                     )
                     DriveSyncWorker.enqueueNow(this)
                     renderOutbox()
-                    Toast.makeText(this, "Voice clip queued for Google Drive", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Voice clip saved", Toast.LENGTH_SHORT).show()
                 }
             },
             onError = { msg ->
@@ -636,17 +669,17 @@ class MainActivity : ComponentActivity() {
         val pendingCount = OutboxDb.get(this).listPendingAndFailed().size
         when {
             email == null -> {
-                syncStatusPill.text = "Connect Drive"
+                syncStatusPill.text = "Not paired"
                 syncStatusPill.setTextColor(UiStyle.TRIAGE_TEXT)
                 syncStatusPill.background = UiStyle.pillBg(this, UiStyle.TRIAGE_CONTAINER)
             }
             pendingCount > 0 -> {
-                syncStatusPill.text = "$pendingCount queued"
+                syncStatusPill.text = "$pendingCount waiting"
                 syncStatusPill.setTextColor(UiStyle.SKY_TEXT)
                 syncStatusPill.background = UiStyle.pillBg(this, UiStyle.SKY_CONTAINER)
             }
             else -> {
-                syncStatusPill.text = "Drive linked"
+                syncStatusPill.text = "Synced"
                 syncStatusPill.setTextColor(UiStyle.SURPLUS_TEXT)
                 syncStatusPill.background = UiStyle.pillBg(this, UiStyle.SURPLUS_CONTAINER)
             }
@@ -656,29 +689,55 @@ class MainActivity : ComponentActivity() {
     private fun renderBalanceCard() {
         val meta = CompanionPrefs.getCachedMeta(this)
         val email = CompanionPrefs.getDriveAccountEmail(this)
+        val pendingItems = OutboxDb.get(this).listPendingAndFailed()
+        val hasFailed = pendingItems.any { it.status == OutboxStatus.FAILED }
 
+        val atmosphere = when {
+            hasFailed || (meta?.visibleTotalInBase != null && meta.visibleTotalInBase < 0) -> AtmosphereTheme.ALERT
+            email == null || pendingItems.isNotEmpty() -> AtmosphereTheme.TRIAGE
+            meta?.visibleTotalInBase != null && meta.visibleTotalInBase > 0 -> AtmosphereTheme.OCEAN
+            else -> AtmosphereTheme.SURPLUS
+        }
+        balanceHeroContainer.background = UiStyle.roundedBg(this, atmosphere.containerColor, 28)
+        balanceHeroRibbon.setAtmosphere(atmosphere)
+        balanceHeading.setTextColor(atmosphere.labelInk)
+
+        balanceHeading.text = if (email == null) "Not paired yet" else "Remaining balance"
         freshnessLabel.text = when {
-            email == null -> "Connect Google Drive in Settings to load accounts"
-            meta == null -> "Waiting for Desktop to write vault/meta.json"
+            email == null -> "Pair with your computer to see your balance and sync expenses automatically."
+            meta == null -> "Open Budget Tracker on your computer to finish syncing"
             else -> formatFreshness(CompanionPrefs.getLastSyncMs(this))
         }
 
-        revealBtn.text = if (balancesVisible) "Hide" else "Show"
-        revealBtn.visibility = if (meta != null) View.VISIBLE else View.GONE
-
-        if (meta != null && meta.visibleTotalInBase != null) {
-            totalBalanceView.text = if (balancesVisible) {
-                CurrencyFormatter.format(meta.visibleTotalInBase, meta.baseCurrency)
+        revealBtn.text = if (email == null) "Pair computer" else if (balancesVisible) "Hide" else "Show"
+        revealBtn.visibility = if (email == null || meta != null) View.VISIBLE else View.GONE
+        revealBtn.setOnClickListener {
+            if (email == null) {
+                openSettings()
             } else {
-                "••••• ${meta.baseCurrency}"
+                balancesVisible = !balancesVisible
+                renderBalanceCard()
             }
-            totalBalanceView.setTextColor(
-                if (balancesVisible && meta.visibleTotalInBase < 0) UiStyle.ALERT_TEXT else UiStyle.INK_PRIMARY,
-            )
-            composerInput.hint = "12.50 coffee, 45 ${meta.baseCurrency} coop…"
+        }
+
+        if (email == null) {
+            totalBalanceView.visibility = View.GONE
         } else {
-            totalBalanceView.text = "•••••"
-            totalBalanceView.setTextColor(UiStyle.INK_PRIMARY)
+            totalBalanceView.visibility = View.VISIBLE
+            if (meta != null && meta.visibleTotalInBase != null) {
+                totalBalanceView.text = if (balancesVisible) {
+                    CurrencyFormatter.format(meta.visibleTotalInBase, meta.baseCurrency)
+                } else {
+                    "••••• ${meta.baseCurrency}"
+                }
+                totalBalanceView.setTextColor(
+                    if (balancesVisible && meta.visibleTotalInBase < 0) UiStyle.ALERT_TEXT else UiStyle.INK_PRIMARY,
+                )
+                composerInput.hint = "12.50 coffee, 45 ${meta.baseCurrency} coop…"
+            } else {
+                totalBalanceView.text = "•••••"
+                totalBalanceView.setTextColor(UiStyle.INK_PRIMARY)
+            }
         }
 
         accountPillsRow.removeAllViews()
@@ -693,7 +752,8 @@ class MainActivity : ComponentActivity() {
             val pill = TextView(this).apply {
                 text = "${acc.name}$balanceText"
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                typeface = UiStyle.manropeSemiBold(this@MainActivity)
+                UiStyle.applyTabularNums(this)
                 setTextColor(if (active) UiStyle.SURFACE_WHITE else UiStyle.INK_PRIMARY)
                 background = UiStyle.pillBg(this@MainActivity, if (active) UiStyle.INK_PRIMARY else UiStyle.SURFACE_WHITE)
                 setPadding(
@@ -718,7 +778,7 @@ class MainActivity : ComponentActivity() {
 
         if (!selectedAccount.isNullOrBlank()) {
             selectedAccountStrip.visibility = View.VISIBLE
-            selectedAccountLabel.text = "Logging to $selectedAccount"
+            selectedAccountLabel.text = "Adding to $selectedAccount"
         } else {
             selectedAccountStrip.visibility = View.GONE
         }
@@ -732,7 +792,7 @@ class MainActivity : ComponentActivity() {
 
         if (items.isEmpty()) {
             val empty = TextView(this).apply {
-                text = "No captures yet. Bank notifications, shared PDFs/photos, voice notes, and text expenses appear here."
+                text = "Nothing logged yet. Snap a receipt, share a PDF, or type an expense above."
                 setTextColor(UiStyle.INK_MUTED)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 background = UiStyle.roundedBg(this@MainActivity, UiStyle.SURFACE_STONE, 20)
@@ -781,8 +841,8 @@ class MainActivity : ComponentActivity() {
             }
 
             val (badgeText, badgeFill, badgeInk) = when (item.status) {
-                OutboxStatus.SYNCED -> Triple("In Drive", UiStyle.SURPLUS_CONTAINER, UiStyle.SURPLUS_TEXT)
-                OutboxStatus.PENDING -> Triple("Queued", UiStyle.SKY_CONTAINER, UiStyle.SKY_TEXT)
+                OutboxStatus.SYNCED -> Triple("Synced", UiStyle.SURPLUS_CONTAINER, UiStyle.SURPLUS_TEXT)
+                OutboxStatus.PENDING -> Triple("Waiting", UiStyle.SKY_CONTAINER, UiStyle.SKY_TEXT)
                 OutboxStatus.FAILED -> Triple("Retry", UiStyle.ALERT_CONTAINER, UiStyle.ALERT_TEXT)
             }
             val statusBadge = UiStyle.statusBadge(this, badgeText, badgeFill, badgeInk).apply {

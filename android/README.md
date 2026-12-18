@@ -15,10 +15,8 @@ JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradle
 ~/Library/Android/sdk/platform-tools/adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-## One-Time Google Cloud OAuth Setup
-1. Open [Google Cloud Console](https://console.cloud.google.com/apis/credentials) and create/select a project.
-2. Enable **Google Drive API** and add your Gmail address as a **Test User** under *OAuth consent screen*.
-3. Create a **Web application** OAuth Client ID with Authorized JavaScript origin `https://danielx278.github.io` (and `http://localhost:5175` for local dev), then paste it into Budget Tracker Web → **Settings → Sync → Google Drive**.
-4. In the **same project**, create an **Android** OAuth Client ID using:
-   - Package name: `com.budgettracker.companion`
-   - SHA-1 fingerprint: copied directly from the Android app's **Settings** screen.
+## Maintainer Build-Time Google OAuth Setup
+End users never enter OAuth Client IDs or SHA-1 fingerprints—they just scan the QR code on Desktop and tap Sign in with Google:
+1. In [Google Cloud Console](https://console.cloud.google.com/apis/credentials), enable **Google Drive API** and create a **Web** OAuth Client ID (`VITE_GOOGLE_CLIENT_ID` in `.env` / GitHub Pages CI).
+2. In the **same project**, create an **Android** OAuth Client ID for package `com.budgettracker.companion` with your debug/release keystore SHA-1 (`keytool -list -v -keystore ~/.android/debug.keystore`).
+3. Rebuild and share the APK—Play Services handles 1-tap Sign-In automatically.

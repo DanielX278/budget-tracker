@@ -31,20 +31,23 @@ class DriveSyncWorker(
         val pending = db.listPendingAndFailed()
         var hadTransientError = false
 
+        val activeVaultId = CompanionPrefs.getPairedVaultId(applicationContext)
+            ?: CompanionPrefs.getCachedMeta(applicationContext)?.vaultId
+
         for (item in pending) {
             try {
                 val stamp = item.createdAt.replace(Regex("[:.]"), "-").take(19)
                 val shortId = item.id.takeLast(6)
                 val filename = "capture_${stamp}_${shortId}.json"
-                val envelopeJson = OutboxDb.buildEnvelopeJson(item)
+                val envelopeJson = OutboxDb.buildEnvelopeJson(item, activeVaultId)
                 val driveFileId = DriveClient.uploadCaptureJson(applicationContext, filename, envelopeJson)
                 db.markSynced(item.id, driveFileId)
             } catch (authErr: DriveClient.AuthRequiredException) {
-                db.markFailed(item.id, authErr.messageText)
+                db.markFailed(item.id, "Sign in again in Settings to sync.")
                 notifyUi()
                 return Result.failure()
-            } catch (e: Exception) {
-                db.markFailed(item.id, e.message ?: "Upload failed")
+            } catch (_: Exception) {
+                db.markFailed(item.id, "Couldn't send right now — tap Retry.")
                 hadTransientError = true
             }
         }

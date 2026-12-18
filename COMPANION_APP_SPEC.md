@@ -23,11 +23,21 @@ The companion app is intentionally **minimal** — it does **not** render full b
 
 ---
 
-## 2. Shared Google Drive Bridge Contract (Zero Backend)
+## 2. Shared Sync & Univocal QR Pairing Contract (Zero Backend)
 
-Both the GitHub Pages web app and native mobile companions connect directly to the user's own Google Drive using Google's non-restricted **`https://www.googleapis.com/auth/drive.file`** scope.
+All platforms exchange data strictly inside the user's own **iCloud Drive** (Mac + iPhone) or **Google Drive** (`drive.file` scope — Android & Windows + iPhone). Zero user data is collected on any server, and end users never see OAuth Client IDs or SHA-1 fingerprints.
 
-> **Important**: Web, Android, and future iOS OAuth Client IDs **must belong to the same Google Cloud Project**. Under `drive.file`, Google Drive scopes file visibility per Google Cloud Project—so all three platforms share read/write access to `Budget Tracker/` without ever requesting broad access to the rest of the user's Drive.
+### Univocal Pairing QR (`budgettracker://pair`)
+Desktop generates a persistent `vaultId` (`vlt_<hex>`) + editable `desktopLabel` (`Mac`, `Windows PC`, etc.), writes both into `vault/meta.json`, and displays one single QR code:
+```text
+budgettracker://pair?v=1&id=<vaultId>&mode=icloud|gdrive&name=<desktopLabel>&folder=<folderName>
+```
+When iOS or Android scans this QR once, it automatically opens the matching 1-tap connect flow (iCloud Folder picker or Google Sign-In), verifies `vaultId` against `vault/meta.json`, and stamps `"vaultId"` into every outgoing `inbox/capture_*.json` envelope.
+
+> **Maintainer Build-Time OAuth Setup (3 lines)**:
+> 1. **Web**: Set `VITE_GOOGLE_CLIENT_ID` in `.env` / GitHub Pages CI (Web OAuth Client ID).
+> 2. **iOS**: Set `GOOGLE_OAUTH_CLIENT_ID` in `ios/BudgetCompanion/Info.plist` (iOS OAuth Client ID from the same Google Cloud Project).
+> 3. **Android**: Register `com.budgettracker.companion` + your signing keystore SHA-1 as an Android OAuth Client ID in the same Google Cloud Project.
 
 ### Folder Layout inside Google Drive Root (`My Drive`)
 ```text
@@ -47,6 +57,8 @@ Written by `buildVaultMeta()` in `src/lib/vaultFolderSync.ts` and uploaded by `w
 ```json
 {
   "schemaVersion": 2,
+  "vaultId": "vlt_8f3a9c1b2e4d5a6f",
+  "desktopLabel": "Mac",
   "updatedAt": "2026-12-16T15:30:00.000Z",
   "baseCurrency": "CHF",
   "visibleTotalInBase": 2885.25,
@@ -72,6 +84,7 @@ Unwrapped by `resolveCompanionEnvelope()` in `src/lib/capturePipeline.ts` (works
 {
   "capture_envelope": 1,
   "id": "and_<uuid>",
+  "vaultId": "vlt_8f3a9c1b2e4d5a6f",
   "createdAt": "2026-12-16T14:00:00.000Z",
   "kind": "text | notification | image | file | audio",
   "accountHint": "Revolut",
@@ -161,21 +174,21 @@ Unwrapped by `resolveCompanionEnvelope()` in `src/lib/capturePipeline.ts` (works
 
 ---
 
-## 5. Future iOS Porting Guide (Swift / SwiftUI)
+## 5. Native iOS Companion Implementation (`ios/`)
 
-When building `ios/` in the future, reuse the **exact same Google Drive folder layout and `capture_envelope: 1` JSON contract** so zero web-side changes are needed.
+The native iOS companion lives in `ios/BudgetCompanion.xcodeproj` (Swift / SwiftUI, iOS 16+, zero third-party SDK dependencies) and reuses the **exact same Google Drive folder layout and `capture_envelope: 1` JSON contract** as Android and the GitHub Pages web app, plus optional iCloud Drive folder sync (via Files picker + security-scoped bookmark, compatible with a Free Apple ID).
 
 ### 1:1 Component Mapping
-| Capability | Android (`android/`) | iOS (`ios/` — Recommended Native Stack) |
+| Capability | Android (`android/`) | iOS (`ios/`) |
 |---|---|---|
-| **UI Framework** | Kotlin + Android Views | Swift + SwiftUI (locked `.preferredColorScheme(.light)`, exact hex tokens from §1) |
-| **Google Drive Auth** | `play-services-auth` (`GoogleSignIn` + `GoogleAuthUtil`) | `GoogleSignIn-iOS` (`GIDSignIn`, scope `https://www.googleapis.com/auth/drive.file`, using an **iOS OAuth Client ID** in the *same* Google Cloud Project) |
-| **Drive REST & Background Sync** | `HttpsURLConnection` + `WorkManager` | `URLSession` (background session config for uploads) + `BGProcessingTask` + App Group shared SQLite/JSON outbox |
-| **Offline Outbox Storage** | `SQLiteOpenHelper` | Lightweight `sqlite3` (C API built into iOS) stored inside an **App Group container** (`group.com.budgettracker.companion`) so the Main App, Share Extension, and App Intents share the same queue |
-| **Share-While-Viewing** | `ShareViewerActivity` (`ACTION_SEND`) + `PdfRenderer` | **iOS Share Extension** (`NSExtensionActivationSupportsFileWithMaxCount`, `Image`, `Text`, `PDF`) using Apple's built-in **`PDFKit` (`PDFView`)** + SwiftUI zoomable `Image` on top, bottom sheet with Account pills + note + `Send to Inbox` |
-| **Receipt Camera** | `TakePicture` + `FileProvider` | `VNDocumentCameraViewController` (VisionKit — built-in auto-deskewing receipt scanner!) or `UIImagePickerController`, compressed to `<= 1280px` JPEG |
-| **Voice Capture** | `SpeechRecognizer` + `MediaRecorder` | Apple **`Speech` (`SFSpeechRecognizer`, `requiresOnDeviceRecognition = true`)** with `AVAudioRecorder` `.m4a` fallback |
-| **Wallet & Bank Auto-Capture** | `NotificationListenerService` (Google Wallet + Bank Apps) | **Platform Difference (see below)** |
+| **UI Framework & Typography** | Kotlin + Android Views, bundled `Manrope` + `JetBrains Mono` (`tnum`), adaptive `AtmosphereTheme` + `FluxKnotRibbonView` | Swift + SwiftUI (locked `.preferredColorScheme(.light)`), bundled `Manrope` + `JetBrains Mono` (`.monospacedDigit()`), adaptive `AtmosphereTheme` + `FluxKnotRibbonView` |
+| **Google Drive Auth** | `play-services-auth` (`GoogleSignIn` + `GoogleAuthUtil`) | Zero-dependency `ASWebAuthenticationSession` (OAuth 2.0 + PKCE) + Keychain refresh tokens (`GoogleDriveClient.swift`) |
+| **Drive REST & iCloud Sync** | `HttpsURLConnection` + `WorkManager` | `URLSession` Drive REST v3 + optional `ICloudFolderBridge` (security-scoped bookmark to `iCloud Drive/Budget Tracker`) orchestrated by `SyncEngine.swift` |
+| **Offline Outbox Storage** | `SQLiteOpenHelper` (`OutboxDb.kt`) | Thread-safe JSON outbox (`SharedStore.swift`) using App Group container (`group.com.budgettracker.companion`) when entitled, with automatic `Documents/` fallback for Free Apple ID signing |
+| **Share-While-Viewing** | `ShareViewerActivity` (`ACTION_SEND` / `ACTION_SEND_MULTIPLE` / `ACTION_VIEW`) + `PdfRenderer` | `BudgetCompanionShare` Share Extension (`ShareViewController.swift`) + shared `DocumentPreviewPanel.swift` (`PDFKit` `PDFView` + zoomable `Image` + scrollable text/URL) |
+| **Receipt Camera** | `TakePicture` + `FileProvider` | `VNDocumentCameraViewController` (VisionKit auto-deskewing receipt scanner) with `UIImagePickerController` fallback (`ReceiptScannerView.swift`) |
+| **Voice Capture** | `SpeechRecognizer` + `MediaRecorder` | `SFSpeechRecognizer` (`requiresOnDeviceRecognition`) with `AVAudioRecorder` `.m4a` fallback (`VoiceCaptureManager.swift`) |
+| **Wallet & Bank Auto-Capture** | `NotificationListenerService` (`ExpenseNotificationService.kt`) | Native `AppIntents` (`LogPaymentIntent`, `openAppWhenRun = false` in `ApplePayIntents.swift`) invoked silently by Apple Shortcuts → Automation → *Transaction* |
 
 ### Important iOS Platform Constraint: Bank & Apple Pay Notifications
 Unlike Android, **iOS does not allow third-party apps to read notifications from other apps** (`NotificationListenerService` has no iOS equivalent). To achieve the same low-friction auto-capture on iOS without MacroDroid:

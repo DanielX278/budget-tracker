@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>Quick Capture</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.budgettracker.companion</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>budgettracker</string>
+				<string>com.googleusercontent.apps.562899492527-qs1d6s6mcme22ts6aud2llvvtvq39ss7</string>
+			</array>
+		</dict>
+	</array>
+	<key>GOOGLE_OAUTH_CLIENT_ID</key>
+	<string>562899492527-qs1d6s6mcme22ts6aud2llvvtvq39ss7.apps.googleusercontent.com</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Quick Capture uses the camera to scan your computer's pairing QR code and snap receipts.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Quick Capture uses the microphone to dictate expenses or record short voice memos.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Quick Capture uses on-device speech recognition to transcribe spoken expenses.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Quick Capture reads selected receipt photos from your photo library.</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>Manrope-Regular.ttf</string>
+		<string>Manrope-SemiBold.ttf</string>
+		<string>Manrope-Bold.ttf</string>
+		<string>JetBrainsMono-Medium.ttf</string>
+	</array>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+	</dict>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string></string>
+	</dict>
+	<key>UIRequiresFullScreen</key>
+	<true/>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+	<key>UIUserInterfaceStyle</key>
+	<string>Light</string>
+</dict>
+</plist>

@@ -42,6 +42,7 @@ class ShareViewerActivity : ComponentActivity() {
 
     private var kind: CaptureKind = CaptureKind.IMAGE
     private var preparedAttachmentFile: File? = null
+    private val extraPreparedImageFiles = mutableListOf<Pair<File, String>>()
     private var attachmentMime: String = "image/jpeg"
     private var attachmentName: String = "capture"
     private var sharedPlainText: String? = null
@@ -114,7 +115,7 @@ class ShareViewerActivity : ComponentActivity() {
             text = "Preview & Log"
             setTextColor(UiStyle.INK_PRIMARY)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            typeface = UiStyle.manropeBold(this@ShareViewerActivity)
             maxLines = 1
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginStart = UiStyle.dp(this@ShareViewerActivity, 12)
@@ -183,7 +184,8 @@ class ShareViewerActivity : ComponentActivity() {
         pdfPageLabel = TextView(this).apply {
             setTextColor(UiStyle.INK_PRIMARY)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            typeface = UiStyle.jetBrainsMono(this@ShareViewerActivity)
+            UiStyle.applyTabularNums(this)
             setPadding(UiStyle.dp(this@ShareViewerActivity, 12), 0, UiStyle.dp(this@ShareViewerActivity, 12), 0)
         }
         val nextBtn = UiStyle.pillButton(this, "Next", UiStyle.SURFACE_STONE, UiStyle.INK_PRIMARY, 12, 6) {
@@ -369,7 +371,7 @@ class ShareViewerActivity : ComponentActivity() {
         return TextView(this).apply {
             text = label
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            typeface = UiStyle.manropeSemiBold(this@ShareViewerActivity)
             setTextColor(if (active) UiStyle.SURFACE_WHITE else UiStyle.INK_PRIMARY)
             background = UiStyle.pillBg(this@ShareViewerActivity, if (active) UiStyle.INK_PRIMARY else UiStyle.SURFACE_WHITE)
             setPadding(
@@ -389,18 +391,42 @@ class ShareViewerActivity : ComponentActivity() {
     }
 
     @Suppress("DEPRECATION")
-    private fun extractIncomingUri(): Uri? {
+    private fun extractIncomingUris(): List<Uri> {
+        if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            val list: ArrayList<Uri>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+            }
+            if (!list.isNullOrEmpty()) return list
+        }
         val streamUri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
         } else {
             intent.getParcelableExtra(Intent.EXTRA_STREAM)
         }
-        return streamUri ?: intent.data
+        return listOfNotNull(streamUri ?: intent.data)
+    }
+
+    private fun looksLikePdf(uri: Uri, mime: String): Boolean {
+        if (mime.equals("application/pdf", ignoreCase = true)) return true
+        val name = MediaUtils.queryDisplayName(this, uri)
+        if (name?.endsWith(".pdf", ignoreCase = true) == true) return true
+        return try {
+            contentResolver.openInputStream(uri)?.use { input ->
+                val header = ByteArray(5)
+                val read = input.read(header)
+                read >= 4 && String(header, 0, 4) == "%PDF"
+            } ?: false
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun loadIncomingPayload() {
         val internalPath = intent.getStringExtra(EXTRA_LOCAL_FILE_PATH)
-        val incomingUri = extractIncomingUri()
+        val incomingUris = extractIncomingUris()
+        val incomingUri = incomingUris.firstOrNull()
         val mime = (intent.getStringExtra(EXTRA_MIME_TYPE) ?: intent.type ?: incomingUri?.let { contentResolver.getType(it) }).orEmpty()
         val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
         val sharedSubject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim()
@@ -431,20 +457,27 @@ class ShareViewerActivity : ComponentActivity() {
                     incomingUri != null && (mime.startsWith("image/") || isImageName(MediaUtils.queryDisplayName(this, incomingUri))) -> {
                         val name = MediaUtils.queryDisplayName(this, incomingUri) ?: "receipt.jpg"
                         val compressed = MediaUtils.saveCompressedImage(this, incomingUri)
+                        extraPreparedImageFiles.clear()
+                        for (extraUri in incomingUris.drop(1).take(9)) {
+                            val extraName = MediaUtils.queryDisplayName(this, extraUri) ?: "receipt.jpg"
+                            val extraFile = MediaUtils.saveCompressedImage(this, extraUri)
+                            extraPreparedImageFiles.add(extraFile to extraName)
+                        }
                         kind = CaptureKind.IMAGE
                         attachmentMime = "image/jpeg"
                         attachmentName = name
                         preparedAttachmentFile = compressed
                         val bmp = BitmapFactory.decodeFile(compressed.absolutePath)
+                        val extraCount = extraPreparedImageFiles.size
                         runOnUiThread {
-                            titleView.text = name
+                            titleView.text = if (extraCount > 0) "$name (+$extraCount more)" else name
                             docCanvas.visibility = View.VISIBLE
                             textPreviewScroll.visibility = View.GONE
                             docCanvas.displayBitmap(bmp)
                             enableSend()
                         }
                     }
-                    incomingUri != null && (mime == "application/pdf" || MediaUtils.queryDisplayName(this, incomingUri)?.endsWith(".pdf", true) == true) -> {
+                    incomingUri != null && looksLikePdf(incomingUri, mime) -> {
                         val name = MediaUtils.queryDisplayName(this, incomingUri) ?: "document.pdf"
                         val pdfFile = MediaUtils.copyUriToAttachment(this, incomingUri, "pdf")
                         kind = CaptureKind.FILE
@@ -576,6 +609,19 @@ class ShareViewerActivity : ComponentActivity() {
         // Ownership transferred to OutboxDb — prevent cleanup on destroy
         preparedAttachmentFile = null
 
+        for ((extraFile, extraName) in extraPreparedImageFiles) {
+            OutboxDb.get(this).enqueue(
+                kind = CaptureKind.IMAGE,
+                previewSummary = if (typedNote.isNotBlank()) typedNote.take(80) else extraName,
+                accountHint = selectedAccount,
+                noteText = effectiveNote,
+                attachmentPath = extraFile.absolutePath,
+                attachmentMime = "image/jpeg",
+                attachmentName = extraName,
+            )
+        }
+        extraPreparedImageFiles.clear()
+
         sendBroadcast(Intent(CompanionPrefs.ACTION_SYNC_UPDATED).setPackage(packageName))
         DriveSyncWorker.enqueueNow(this)
         Toast.makeText(this, "Queued for Google Drive inbox", Toast.LENGTH_SHORT).show()
@@ -591,6 +637,14 @@ class ShareViewerActivity : ComponentActivity() {
             }
         }
         preparedAttachmentFile = null
+        for ((extraFile, _) in extraPreparedImageFiles) {
+            try {
+                extraFile.delete()
+            } catch (_: Exception) {
+                // ignore
+            }
+        }
+        extraPreparedImageFiles.clear()
     }
 
     override fun onDestroy() {

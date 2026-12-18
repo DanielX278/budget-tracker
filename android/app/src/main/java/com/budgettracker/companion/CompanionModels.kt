@@ -1,10 +1,41 @@
 package com.budgettracker.companion
 
 import android.content.Context
+import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.NumberFormat
 import java.util.Locale
+
+data class PairingQrPayload(
+    val vaultId: String,
+    val mode: String, // "icloud" or "gdrive"
+    val desktopLabel: String,
+    val folderName: String,
+) {
+    companion object {
+        fun parse(raw: String): PairingQrPayload? {
+            val trimmed = raw.trim()
+            if (!trimmed.lowercase(Locale.ROOT).startsWith("budgettracker://pair")) return null
+            return try {
+                val uri = Uri.parse(trimmed)
+                val id = uri.getQueryParameter("id")?.trim().orEmpty()
+                val mode = uri.getQueryParameter("mode")?.trim().orEmpty()
+                if (id.isEmpty() || (mode != "icloud" && mode != "gdrive")) return null
+                val name = uri.getQueryParameter("name")?.trim().orEmpty().ifEmpty { "My Computer" }
+                val folder = uri.getQueryParameter("folder")?.trim().orEmpty().ifEmpty { "Budget Tracker" }
+                PairingQrPayload(
+                    vaultId = id,
+                    mode = mode,
+                    desktopLabel = name,
+                    folderName = folder,
+                )
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+}
 
 data class AccountSummary(
     val id: String,
@@ -20,6 +51,8 @@ data class SyncedVaultMeta(
     val baseCurrency: String,
     val visibleTotalInBase: Double?,
     val accounts: List<AccountSummary>,
+    val vaultId: String? = null,
+    val desktopLabel: String? = null,
 ) {
     val visibleAccounts: List<AccountSummary>
         get() = accounts.filter { !it.excludeFromProjection }
@@ -28,6 +61,8 @@ data class SyncedVaultMeta(
         val obj = JSONObject()
         obj.put("updatedAt", updatedAt)
         obj.put("baseCurrency", baseCurrency)
+        if (!vaultId.isNullOrBlank()) obj.put("vaultId", vaultId)
+        if (!desktopLabel.isNullOrBlank()) obj.put("desktopLabel", desktopLabel)
         if (visibleTotalInBase != null) obj.put("visibleTotalInBase", visibleTotalInBase)
         val arr = JSONArray()
         for (a in accounts) {
@@ -50,6 +85,8 @@ data class SyncedVaultMeta(
                 val obj = JSONObject(raw)
                 val baseCurrency = obj.optString("baseCurrency", "CHF").ifBlank { "CHF" }
                 val updatedAt = obj.optString("updatedAt", "")
+                val vaultId = obj.optString("vaultId", "").takeIf { it.isNotBlank() }
+                val desktopLabel = obj.optString("desktopLabel", "").takeIf { it.isNotBlank() }
                 val visibleTotal = if (obj.has("visibleTotalInBase") && !obj.isNull("visibleTotalInBase")) {
                     obj.optDouble("visibleTotalInBase")
                 } else {
@@ -79,6 +116,8 @@ data class SyncedVaultMeta(
                     baseCurrency = baseCurrency,
                     visibleTotalInBase = visibleTotal,
                     accounts = accounts,
+                    vaultId = vaultId,
+                    desktopLabel = desktopLabel,
                 )
             } catch (_: Exception) {
                 null
@@ -148,11 +187,48 @@ object CompanionPrefs {
     private const val KEY_WATCHED_PACKAGES = "watched_notification_packages"
     private const val KEY_APP_ACCOUNT_MAP = "app_account_mapping_json"
     private const val KEY_WATCHED_INIT = "watched_packages_initialized"
+    private const val KEY_PAIRED_VAULT_ID = "paired_vault_id"
+    private const val KEY_PAIRED_DESKTOP_NAME = "paired_desktop_name"
+    private const val KEY_ONBOARDING_DONE = "has_completed_onboarding"
 
     const val ACTION_SYNC_UPDATED = "com.budgettracker.companion.SYNC_UPDATED"
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun hasCompletedOnboarding(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_ONBOARDING_DONE, false)
+
+    fun setOnboardingCompleted(context: Context, done: Boolean = true) {
+        prefs(context).edit().putBoolean(KEY_ONBOARDING_DONE, done).apply()
+    }
+
+    fun getPairedVaultId(context: Context): String? =
+        prefs(context).getString(KEY_PAIRED_VAULT_ID, null)?.takeIf { it.isNotBlank() }
+
+    fun getPairedDesktopName(context: Context): String =
+        prefs(context).getString(KEY_PAIRED_DESKTOP_NAME, null)?.takeIf { it.isNotBlank() }
+            ?: getCachedMeta(context)?.desktopLabel
+            ?: "your computer"
+
+    fun setPairedVault(context: Context, vaultId: String?, desktopName: String?) {
+        prefs(context).edit().apply {
+            if (vaultId.isNullOrBlank()) remove(KEY_PAIRED_VAULT_ID) else putString(KEY_PAIRED_VAULT_ID, vaultId.trim())
+            if (desktopName.isNullOrBlank()) remove(KEY_PAIRED_DESKTOP_NAME) else putString(KEY_PAIRED_DESKTOP_NAME, desktopName.trim())
+            apply()
+        }
+    }
+
+    fun disconnectComputer(context: Context) {
+        prefs(context).edit().apply {
+            remove(KEY_ACCOUNT_EMAIL)
+            remove(KEY_PAIRED_VAULT_ID)
+            remove(KEY_PAIRED_DESKTOP_NAME)
+            remove(KEY_LAST_SYNC_MS)
+            clearCachedFolderIds(this)
+            apply()
+        }
+    }
 
     fun getDriveAccountEmail(context: Context): String? =
         prefs(context).getString(KEY_ACCOUNT_EMAIL, null)?.takeIf { it.isNotBlank() }

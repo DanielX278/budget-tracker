@@ -47,7 +47,7 @@ jobs:
         env:
           VITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}/
           VITE_DEFAULT_AI_MODEL: ${{ vars.VITE_DEFAULT_AI_MODEL || 'gemini-2.5-flash-lite' }}
-          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID || '' }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID || '562899492527-gv0redimhmp9nd4kutacg9op4b1tg21b.apps.googleusercontent.com' }}
         run: |
           npm run build
           touch dist/.nojekyll

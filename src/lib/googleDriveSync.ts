@@ -26,6 +26,7 @@ import {
   type VaultInboxScanResult,
   type VaultMeta,
 } from './vaultFolderSync';
+import { extractEnvelopeVaultId, getOrCreateVaultId } from './pairingQr';
 
 export const GDRIVE_SCOPE =
   'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email';
@@ -750,6 +751,15 @@ export async function scanGoogleDriveInbox(
             'File was empty',
           );
           continue;
+        }
+
+        // Skip captures explicitly addressed to a different paired desktop vault
+        const localVaultId = getOrCreateVaultId();
+        if (entries.length === 1 && entries[0].kind === 'json') {
+          const targetVaultId = extractEnvelopeVaultId(entries[0].rawText);
+          if (targetVaultId && targetVaultId !== localVaultId) {
+            continue;
+          }
         }
 
         let fileImported = 0;
