@@ -496,7 +496,7 @@ export function computeMultiTreeQuickCalc(
       }
     }
 
-    const fallbackTreeName = `Flow ${String.fromCharCode(65 + (treeIndex % 26))}`;
+    const fallbackTreeName = `Scenario ${String.fromCharCode(65 + (treeIndex % 26))}`;
     const treeName = tree.name.trim() || fallbackTreeName;
 
     for (const outcome of calc.outcomes) {
@@ -562,7 +562,7 @@ export function createBlankQuickCalcRows(): QuickCalcRow[] {
 export function createBlankQuickCalcTree(index = 0): QuickCalcTree {
   return {
     id: createQuickCalcId('tree'),
-    name: `Flow ${String.fromCharCode(65 + (index % 26))}`,
+    name: `Scenario ${String.fromCharCode(65 + (index % 26))}`,
     rows: createBlankQuickCalcRows(),
   };
 }
@@ -570,7 +570,7 @@ export function createBlankQuickCalcTree(index = 0): QuickCalcTree {
 export function duplicateQuickCalcTree(source: QuickCalcTree): QuickCalcTree {
   return {
     id: createQuickCalcId('tree'),
-    name: `${source.name.trim() || 'Flow'} (Copy)`,
+    name: `${source.name.trim() || 'Scenario'} (Copy)`,
     rows: source.rows.map(row => ({
       ...row,
       id: createQuickCalcId('row'),

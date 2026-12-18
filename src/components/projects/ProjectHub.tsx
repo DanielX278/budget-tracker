@@ -2,8 +2,6 @@ import { useState } from 'react';
 import {
   Plus,
   Calculator,
-  Download,
-  Loader2,
   Lock,
   ChevronRight,
   ChevronDown,
@@ -71,8 +69,6 @@ export function ProjectHub({
   onDeleteProject,
   onToggleArchive,
   onToggleProjectForecast,
-  isSyncingTodoist,
-  onSyncTodoist,
 }: ProjectHubProps) {
   const { setPreview, clearPreview, triggerPulse } = useCashPreviewActions();
   const [archivedExpanded, setArchivedExpanded] = useState(false);
@@ -104,7 +100,6 @@ export function ProjectHub({
     const isSettled = !isOverPlan && Math.abs(stats.unpaid) < 0.005 && Math.abs(stats.paid) >= 0.005;
     const paidIsNetInflow = stats.paid < -0.005;
     const plannedIsNetInflow = stats.unpaid < -0.005;
-    const canArchive = Math.abs(stats.unpaid) < 0.005;
 
     const handleForecastHover = () => {
       const delta = previewToggleProjectForecast({
@@ -315,7 +310,7 @@ export function ProjectHub({
               className="flex items-center gap-0.5 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 transition-opacity"
               onClick={(e) => e.stopPropagation()}
             >
-              {variant !== 'archived' && canArchive && (
+              {variant !== 'archived' && (
                 <Button
                   variant="ghost"
                   size="icon-xs"
@@ -368,10 +363,22 @@ export function ProjectHub({
       <section className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <CashSummary variant="pill" hideBaselineNet />
-          <div className="flex flex-wrap items-center gap-2 ml-auto">
+        </div>
+
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-1">
+            <h1 className="text-3xl sm:text-[34px] font-semibold tracking-[-0.03em] leading-[1.1] text-foreground">
+              Projects
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              Paid affects Today. Planned affects Future.
+            </p>
+          </div>
+          <div className="inline-grid grid-cols-2 gap-2.5">
             <Button
               variant="secondary"
-              size="sm"
+              size="default"
+              className="w-full"
               onClick={onOpenQuickCalc}
               title="Open quick calculation scratchpad"
             >
@@ -384,20 +391,11 @@ export function ProjectHub({
                 />
               )}
             </Button>
-            <Button size="sm" onClick={onAddProject}>
+            <Button size="default" className="w-full" onClick={onAddProject}>
               <Plus className="h-4 w-4" />
               New Project
             </Button>
           </div>
-        </div>
-
-        <div className="space-y-1">
-          <h1 className="text-3xl sm:text-[34px] font-semibold tracking-[-0.03em] leading-[1.1] text-foreground">
-            Projects
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Paid affects Today. Planned affects Future.
-          </p>
         </div>
 
         {activeProjects.length === 0 ? (
@@ -433,19 +431,6 @@ export function ProjectHub({
             )}
           </div>
           <div className="flex items-center gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={onSyncTodoist}
-              disabled={isSyncingTodoist}
-            >
-              {isSyncingTodoist ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Download className="h-4 w-4" />
-              )}
-              Sync Todoist
-            </Button>
             <Button size="sm" variant="secondary" onClick={onAddWishlist}>
               <Plus className="h-4 w-4" />
               New Wishlist

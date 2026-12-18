@@ -50,7 +50,7 @@ export function useProjection(initialMonths?: number) {
     }, 0);
 
     const ignoredProjectIds = new Set(
-      projects.filter(p => p.ignored).map(p => p.id)
+      projects.filter(p => p.ignored || p.archived).map(p => p.id)
     );
 
     const ignoredEstimateIds = new Set(

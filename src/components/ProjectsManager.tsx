@@ -52,6 +52,7 @@ import {
   type QuickCalcState,
 } from '@/lib/quick-calc';
 import {
+  cn,
   evaluateMathExpression,
   isMathOperation,
   normalizeMathExpression,
@@ -300,7 +301,7 @@ export function ProjectsManager() {
     if (emergencyInputMode === 'manual') {
       const parsedManual = parseFloat(emergencyManualInput);
       if (isNaN(parsedManual) || parsedManual <= 0) {
-        toast.error('Please enter a valid emergency fund amount');
+        toast.error('Please enter a valid emergency buffer amount');
         return;
       }
       amount = Math.round(parsedManual * 100) / 100;
@@ -315,7 +316,7 @@ export function ProjectsManager() {
       amount = Math.round(Math.max(0, stats.total) * (parsed / 100) * 100) / 100;
       if (amount <= 0) {
         updateProject({ ...emergencyDialogProject, emergencyPercent: parsed });
-        toast.success(`Set ${parsed}% emergency fund (applies once items are added)`);
+        toast.success(`Set ${parsed}% emergency buffer (applies once items are added)`);
         setEmergencyDialogProject(null);
         return;
       }
@@ -323,7 +324,7 @@ export function ProjectsManager() {
 
     addProjectItem({
       projectId: emergencyDialogProject.id,
-      description: 'Emergency fund',
+      description: 'Emergency buffer',
       amount,
       currency: bufferCurrency,
       type: 'expense',
@@ -338,7 +339,7 @@ export function ProjectsManager() {
       const amountBase = convertCurrency(amount, bufferCurrency, baseCurrency);
       triggerPulse({ currentDelta: 0, projectedDelta: -amountBase });
     }
-    toast.success(`Added emergency fund (${formatCurrency(amount, bufferCurrency)})`);
+    toast.success(`Added emergency buffer (${formatCurrency(amount, bufferCurrency)})`);
     setEmergencyDialogProject(null);
   }, [
     emergencyDialogProject,
@@ -371,9 +372,9 @@ export function ProjectsManager() {
       const nextExcluded = !item.excludeFromEmergency;
       updateProjectItem({ ...item, excludeFromEmergency: nextExcluded });
       if (nextExcluded) {
-        toast.info(`"${item.description}" overbudget will not use the emergency fund`);
+        toast.info(`"${item.description}" overbudget will not use the emergency buffer`);
       } else {
-        toast.success(`"${item.description}" overbudget covered by emergency fund`);
+        toast.success(`"${item.description}" overbudget covered by emergency buffer`);
       }
     },
     [updateProjectItem],
@@ -423,7 +424,7 @@ export function ProjectsManager() {
       if (emergencyPct > 0 && roundedEmergency > 0) {
         addProjectItem({
           projectId: project.id,
-          description: 'Emergency fund',
+          description: 'Emergency buffer',
           amount: roundedEmergency,
           currency: baseCurrency,
           type: 'expense',
@@ -1381,7 +1382,7 @@ export function ProjectsManager() {
             )}
             {!editingProject && projectDialogType === 'wishlist' && (
               <p className="text-xs text-muted-foreground">
-                Starts off your forecast so you can add items freely and flip it on anytime to preview cash impact.
+                Won&apos;t count toward your future balance until you turn it on.
               </p>
             )}
           </div>
@@ -1409,7 +1410,7 @@ export function ProjectsManager() {
             <DialogTitle>
               {editingBudget
                 ? editingBudget.isEmergency
-                  ? 'Edit Emergency Fund'
+                  ? 'Edit Emergency Buffer'
                   : 'Edit Budget'
                 : 'New Budget'}
             </DialogTitle>
@@ -1869,7 +1870,7 @@ export function ProjectsManager() {
           <DialogHeader className="flex-row items-center justify-between gap-2 space-y-0">
             <DialogTitle className="flex items-center gap-2">
               <ShieldAlert className="h-5 w-5 text-rose-700 shrink-0" />
-              Emergency Fund
+              Emergency Buffer
             </DialogTitle>
             <button
               type="button"
@@ -1902,7 +1903,7 @@ export function ProjectsManager() {
 
                   <div>
                     <SegmentedControl
-                      ariaLabel="Emergency fund input mode"
+                      ariaLabel="Emergency buffer input mode"
                       size="sm"
                       value={emergencyInputMode}
                       onValueChange={(next) => setEmergencyInputMode(next)}
@@ -1975,7 +1976,7 @@ export function ProjectsManager() {
                           min="0"
                           step="any"
                           placeholder="0.00"
-                          aria-label={`Emergency fund amount in ${emergencyManualCurrency}`}
+                          aria-label={`Emergency buffer amount in ${emergencyManualCurrency}`}
                           value={emergencyManualInput}
                           onChange={(e) => setEmergencyManualInput(e.target.value)}
                           onKeyDown={(e) => {
@@ -2005,7 +2006,7 @@ export function ProjectsManager() {
                             <div className="absolute right-0 top-full pt-1.5 z-50">
                               <div
                                 role="listbox"
-                                aria-label="Select emergency fund currency"
+                                aria-label="Select emergency buffer currency"
                                 className="w-48 max-h-60 overflow-y-auto rounded-2xl bg-white p-1.5 shadow-[0_14px_38px_-12px_rgba(22,24,29,0.18)] ring-1 ring-black/[0.06]"
                               >
                                 <div className="space-y-0.5">
@@ -2093,8 +2094,8 @@ export function ProjectsManager() {
                     <div className="flex items-center justify-between">
                       <span className="text-muted-foreground">
                         {emergencyInputMode === 'percent' && previewPct > 0
-                          ? `Emergency fund (${previewPct}%)`
-                          : 'Emergency fund'}
+                          ? `Emergency buffer (${previewPct}%)`
+                          : 'Emergency buffer'}
                       </span>
                       <span className="font-semibold text-rose-800">
                         + {formatCurrency(previewEmergencyBase, baseCurrency)}
@@ -2118,7 +2119,7 @@ export function ProjectsManager() {
                 className="text-destructive hover:text-destructive"
                 onClick={() => {
                   updateProject({ ...emergencyDialogProject, emergencyPercent: undefined });
-                  toast.info('Removed emergency fund');
+                  toast.info('Removed emergency buffer');
                   setEmergencyDialogProject(null);
                 }}
               >

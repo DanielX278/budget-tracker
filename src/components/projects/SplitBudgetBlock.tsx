@@ -156,7 +156,7 @@ export function SplitBudgetBlock({
   const displayTitle = isBuffer
     ? (() => {
       const cleaned = budget.description.replace(/\s*\(\d+(?:\.\d+)?%\)\s*$/i, '').trim();
-      if (!cleaned || /^safety\s+buffer$/i.test(cleaned)) return 'Emergency fund';
+      if (!cleaned || /^(?:safety\s+buffer|emergency\s+fund)$/i.test(cleaned)) return 'Emergency buffer';
       return cleaned;
     })()
     : budget.description;
@@ -257,22 +257,22 @@ export function SplitBudgetBlock({
   const bufferStatusLabel = (() => {
     const overdraftStr = formatCurrency(calc.overdraftAmount, budget.currency);
     if (!activeEmergencyCalc) return `${overdraftStr} over`;
-    if (budget.excludeFromEmergency) return 'Not in emergency fund';
+    if (budget.excludeFromEmergency) return 'Not in emergency buffer';
     const entry = activeEmergencyCalc.absorbedOverdrafts.find(
       (ov) => ov.estimateId === budget.id,
     );
     if (entry) {
-      if (entry.coverageStatus === 'full') return 'Covered by emergency fund';
+      if (entry.coverageStatus === 'full') return 'Covered by emergency buffer';
       if (entry.coverageStatus === 'partial') {
         return `${formatCurrency(coveredInBudgetCur, budget.currency)} covered · ${formatCurrency(uncoveredOverdraft, budget.currency)} not covered`;
       }
-      return 'Not covered (emergency fund ran out)';
+      return 'Not covered (emergency buffer ran out)';
     }
-    if (!activeEmergencyCalc.isOverBudget) return 'Covered by emergency fund';
+    if (!activeEmergencyCalc.isOverBudget) return 'Covered by emergency buffer';
     if (activeEmergencyCalc.subItemsSumCHF < activeEmergencyCalc.originalAmountCHF) {
       return `${formatCurrency(coveredInBudgetCur, budget.currency)} covered · ${formatCurrency(uncoveredOverdraft, budget.currency)} not covered`;
     }
-    return 'Not covered (emergency fund ran out)';
+    return 'Not covered (emergency buffer ran out)';
   })();
 
   const handleBufferToggleHover = (targetBudget: ProjectItem = budget) => {
@@ -742,8 +742,8 @@ export function SplitBudgetBlock({
                 }}
                 title={
                   budget.excludeFromEmergency
-                    ? 'Cover this overbudget with the emergency fund'
-                    : 'Remove this overbudget from the emergency fund'
+                    ? 'Cover this overbudget with the emergency buffer'
+                    : 'Remove this overbudget from the emergency buffer'
                 }
                 className={cn(
                   'group/buf inline-grid place-items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold tabular-nums transition-colors duration-150 cursor-pointer shrink-0',
@@ -766,12 +766,12 @@ export function SplitBudgetBlock({
                   {budget.excludeFromEmergency ? (
                     <>
                       <ShieldAlert className="h-3 w-3 shrink-0" />
-                      <span>Cover with emergency fund</span>
+                      <span>Cover with emergency buffer</span>
                     </>
                   ) : (
                     <>
                       <ShieldOff className="h-3 w-3 shrink-0" />
-                      <span>Remove from emergency fund</span>
+                      <span>Remove from emergency buffer</span>
                     </>
                   )}
                 </span>
@@ -845,11 +845,6 @@ export function SplitBudgetBlock({
               <Check className="h-3 w-3 shrink-0" />
               <span>Close budget</span>
             </button>
-          )}
-          {budget.date && (
-            <span className="text-[11px] text-foreground/60 tabular-nums hidden md:inline">
-              {formatDisplayDate(budget.date)}
-            </span>
           )}
         </div>
 
@@ -1141,7 +1136,7 @@ export function SplitBudgetBlock({
                           )}
                         >
                           {isExhausted
-                            ? `Emergency fund empty · ${formatCurrency(ov.overdraftInEmergencyCur, budget.currency)} not covered`
+                            ? `Emergency buffer empty · ${formatCurrency(ov.overdraftInEmergencyCur, budget.currency)} not covered`
                             : isPartial
                               ? `Covers ${formatCurrency(ov.coveredInEmergencyCur, budget.currency)} of ${formatCurrency(ov.overdraftInEmergencyCur, budget.currency)} overbudget`
                               : 'Covers full overbudget'}
@@ -1168,8 +1163,8 @@ export function SplitBudgetBlock({
                             onFocus={() => handleBufferToggleHover(sourceEst)}
                             onBlur={clearPreview}
                             onClick={() => handleBufferToggleClick(sourceEst)}
-                            title={`Stop covering ${ov.description} from emergency fund`}
-                            aria-label={`Stop covering ${ov.description} from emergency fund`}
+                            title={`Stop covering ${ov.description} from emergency buffer`}
+                            aria-label={`Stop covering ${ov.description} from emergency buffer`}
                           >
                             <ShieldOff className="h-3.5 w-3.5" />
                           </Button>

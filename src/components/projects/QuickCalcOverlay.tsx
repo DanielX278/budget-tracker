@@ -17,13 +17,13 @@ import {
   Trash2,
   Pin,
   PinOff,
-  ArrowUpDown,
   Copy,
   GitBranch,
   Bookmark,
   BookmarkPlus,
   Shuffle,
   Replace,
+  Sparkles,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Currency } from '@/lib/types';
@@ -48,7 +48,6 @@ import {
   saveQuickCalcFlow,
 } from '@/lib/quick-calc';
 import type {
-  QuickCalcCadence,
   QuickCalcOption,
   QuickCalcRow,
   QuickCalcState,
@@ -91,21 +90,35 @@ interface ConnectorEdge {
   y2: number;
 }
 
+interface BlockAnchor {
+  x: number;
+  bottomY: number;
+}
+
+interface ConnectorBadge {
+  id: string;
+  x: number;
+  y: number;
+  label: string;
+  isNeg: boolean;
+  accent: string;
+}
+
 const INITIAL_VISIBLE_OUTCOMES = 24;
 
-// Restrained accent tokens used subtly to distinguish trees only when >= 2 trees exist
-const TREE_ACCENTS = [
-  'var(--foreground)',
-  'var(--chart-2)',
-  'var(--chart-1)',
-  'var(--chart-3)',
-  'var(--chart-5)',
-  'var(--chart-4)',
+// Light-canvas WCAG-tuned accents (DESIGN.md) used to distinguish scenarios when >= 2 exist
+const SCENARIO_ACCENTS = [
+  '#16181D',
+  '#0369A1',
+  '#047857',
+  '#6D28D9',
+  '#B45309',
+  '#BE123C',
 ];
 
-function getTreeAccent(index: number, multiTree: boolean): string {
-  if (!multiTree) return 'var(--foreground)';
-  return TREE_ACCENTS[index % TREE_ACCENTS.length];
+function getScenarioAccent(index: number, multiScenario: boolean): string {
+  if (!multiScenario) return '#16181D';
+  return SCENARIO_ACCENTS[index % SCENARIO_ACCENTS.length];
 }
 
 function getRectRelativeTo(el: HTMLElement, ancestor: HTMLElement) {
@@ -145,9 +158,13 @@ function formatSavedTimestamp(iso: string): string {
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-function isGenericFlowName(name: string): boolean {
+function isGenericScenarioName(name: string): boolean {
   const trimmed = name.trim();
-  return !trimmed || /^Flow [A-Z]( \(Copy\))*$/i.test(trimmed);
+  return !trimmed || /^(Flow|Scenario) [A-Z]( \(Copy\))*$/i.test(trimmed);
+}
+
+function getFallbackScenarioName(index: number): string {
+  return `Scenario ${String.fromCharCode(65 + (index % 26))}`;
 }
 
 export function QuickCalcOverlay({
@@ -157,8 +174,8 @@ export function QuickCalcOverlay({
   state,
   onStateChange,
 }: QuickCalcOverlayProps) {
-  const { trees, cadenceEnabled, targetPeriod } = state;
-  const multiTree = trees.length > 1;
+  const { trees } = state;
+  const multiScenario = trees.length > 1;
 
   const isBlankState = useMemo(
     () =>
@@ -178,7 +195,7 @@ export function QuickCalcOverlay({
   const [showAllOutcomes, setShowAllOutcomes] = useState(false);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
-  // Saved computations & flows (explicitly saved; board still starts blank on reload)
+  // Saved boards & scenarios (explicitly saved; board starts blank on reload)
   const [savedLibrary, setSavedLibrary] = useState<SavedQuickCalcLibrary>(() =>
     loadSavedQuickCalcLibrary(),
   );
@@ -224,7 +241,7 @@ export function QuickCalcOverlay({
       setSaveFlowTreeId(targetTreeId);
       setSuggestedSaveName(rollSuggestedName(mode));
       setSaveNameInput(
-        mode === 'flow' && targetTree && !isGenericFlowName(targetTree.name)
+        mode === 'flow' && targetTree && !isGenericScenarioName(targetTree.name)
           ? targetTree.name.trim()
           : '',
       );
@@ -246,12 +263,15 @@ export function QuickCalcOverlay({
         const { saved, library } = saveQuickCalcFlow(targetTree, chosenName);
         setSavedLibrary(library);
         setSavePopoverOpen(false);
-        toast.success(`Saved flow "${saved.name}"`);
+        toast.success(`Saved scenario "${saved.name}"`);
       } else {
-        const { saved, library } = saveQuickCalcComputation(state, chosenName);
+        const { saved, library } = saveQuickCalcComputation(
+          { ...state, cadenceEnabled: false },
+          chosenName,
+        );
         setSavedLibrary(library);
         setSavePopoverOpen(false);
-        toast.success(`Saved computation "${saved.name}"`);
+        toast.success(`Saved board "${saved.name}"`);
       }
     },
     [saveMode, saveFlowTreeId, saveNameInput, suggestedSaveName, state, trees],
@@ -266,7 +286,8 @@ export function QuickCalcOverlay({
       setShowAllOutcomes(false);
       setOpenMenuId(null);
       setSavedPopoverOpen(false);
-      onStateChange(cloneQuickCalcStateWithFreshIds(item.state));
+      const cloned = cloneQuickCalcStateWithFreshIds(item.state);
+      onStateChange({ ...cloned, cadenceEnabled: false });
       toast.success(`Loaded "${item.name}"`);
     },
     [onStateChange],
@@ -288,15 +309,17 @@ export function QuickCalcOverlay({
         setShowAllOutcomes(false);
         onStateChange(prev => ({
           ...prev,
+          cadenceEnabled: false,
           trees: [clonedTree],
         }));
-        toast.success(`Loaded flow "${item.name}"`);
+        toast.success(`Loaded scenario "${item.name}"`);
       } else {
         onStateChange(prev => ({
           ...prev,
+          cadenceEnabled: false,
           trees: [...prev.trees, clonedTree],
         }));
-        toast.success(`Added flow "${item.name}" to board`);
+        toast.success(`Added scenario "${item.name}"`);
       }
     },
     [isBlankState, onStateChange],
@@ -323,18 +346,31 @@ export function QuickCalcOverlay({
   );
 
   const focusTargetIdRef = useRef<string | null>(null);
+  const inputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
   const boardRef = useRef<HTMLDivElement | null>(null);
   const blockRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const [edges, setEdges] = useState<ConnectorEdge[]>([]);
+  const [blockAnchors, setBlockAnchors] = useState<Record<string, BlockAnchor>>({});
   const [boardSize, setBoardSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+
+  // Focus first value input when opening a blank board so user can type numbers immediately
+  useEffect(() => {
+    if (!open || !isBlankState) return;
+    const firstOptId = trees[0]?.rows[0]?.options[0]?.id;
+    if (!firstOptId) return;
+    const raf = requestAnimationFrame(() => {
+      inputRefs.current.get(`opt-expr-${firstOptId}`)?.focus();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [open, isBlankState, trees]);
 
   const computed = useMemo(
     () =>
       computeMultiTreeQuickCalc(trees, {
-        cadenceEnabled,
-        targetPeriod,
+        cadenceEnabled: false,
+        targetPeriod: 'monthly',
       }),
-    [trees, cadenceEnabled, targetPeriod],
+    [trees],
   );
 
   const hasAnyEnteredValue = useMemo(
@@ -390,13 +426,26 @@ export function QuickCalcOverlay({
     return set;
   }, [activeTraceOutcome]);
 
-  // Measure block positions per tree via layout offsets (immune to dialog zoom animations and scrolling)
+  // Measure block positions per scenario via layout offsets (immune to dialog zoom animations and scrolling)
   const measureConnectors = useCallback(() => {
     const board = boardRef.current;
     if (!board) return;
     const nextEdges: ConnectorEdge[] = [];
+    const nextAnchors: Record<string, BlockAnchor> = {};
 
     for (const tree of trees) {
+      for (const row of tree.rows) {
+        for (const opt of row.options) {
+          const el = blockRefs.current.get(opt.id);
+          if (!el) continue;
+          const rect = getRectRelativeTo(el, board);
+          nextAnchors[opt.id] = {
+            x: rect.left + rect.width / 2,
+            bottomY: rect.top + rect.height,
+          };
+        }
+      }
+
       for (let i = 0; i < tree.rows.length - 1; i++) {
         const fromOpts = tree.rows[i].options;
         const toOpts = tree.rows[i + 1].options;
@@ -429,6 +478,7 @@ export function QuickCalcOverlay({
     }
 
     setBoardSize({ w: board.scrollWidth, h: board.scrollHeight });
+    setBlockAnchors(nextAnchors);
     setEdges(nextEdges);
   }, [trees]);
 
@@ -436,7 +486,7 @@ export function QuickCalcOverlay({
     if (!open) return;
     const raf = requestAnimationFrame(measureConnectors);
     return () => cancelAnimationFrame(raf);
-  }, [open, trees, cadenceEnabled, measureConnectors]);
+  }, [open, trees, measureConnectors]);
 
   useEffect(() => {
     if (!open) return;
@@ -447,10 +497,138 @@ export function QuickCalcOverlay({
     return () => ro.disconnect();
   }, [open, measureConnectors]);
 
+  // Compute running-total pills positioned directly on connectors when hovering a block or tracing a path
+  const connectorBadges = useMemo<ConnectorBadge[]>(() => {
+    if (!hasAnyEnteredValue) return [];
+
+    // Mode 1: Hovering or pinning a specific outcome in the right panel
+    if (activeTraceOutcome) {
+      const runningByOptId = new Map<string, number>();
+      for (const step of activeTraceOutcome.trace) {
+        if (step.optId) {
+          runningByOptId.set(step.optId, step.running);
+        }
+      }
+      const accent = getScenarioAccent(activeTraceOutcome.treeIndex, multiScenario);
+      const badges: ConnectorBadge[] = [];
+
+      for (const edge of edges) {
+        if (!activeTraceEdgePairs.has(edge.id)) continue;
+        const val = runningByOptId.get(edge.fromOptId);
+        if (val === undefined) continue;
+        badges.push({
+          id: `trace:${edge.id}`,
+          x: (edge.x1 + edge.x2) / 2,
+          y: (edge.y1 + edge.y2) / 2,
+          label: formatCompactCurrency(val, baseCurrency),
+          isNeg: val < 0,
+          accent,
+        });
+      }
+      return badges;
+    }
+
+    // Mode 2: Hovering a specific block on the canvas
+    if (!hoveredOptId) return [];
+
+    let foundTreeIdx = -1;
+    let foundTree: QuickCalcTree | null = null;
+    let foundRowIdx = -1;
+    for (let tIdx = 0; tIdx < trees.length; tIdx++) {
+      const tree = trees[tIdx];
+      for (let rIdx = 0; rIdx < tree.rows.length; rIdx++) {
+        if (tree.rows[rIdx].options.some(o => o.id === hoveredOptId)) {
+          foundTreeIdx = tIdx;
+          foundTree = tree;
+          foundRowIdx = rIdx;
+          break;
+        }
+      }
+      if (foundTree) break;
+    }
+    if (!foundTree || foundRowIdx < 0) return [];
+
+    const matchingOutcomes = computed.outcomes.filter(
+      o =>
+        o.treeId === foundTree!.id &&
+        o.trace[foundRowIdx]?.optId === hoveredOptId,
+    );
+    if (matchingOutcomes.length === 0) return [];
+
+    let minRun = Infinity;
+    let maxRun = -Infinity;
+    for (const o of matchingOutcomes) {
+      const val = o.trace[foundRowIdx]?.running ?? 0;
+      if (val < minRun) minRun = val;
+      if (val > maxRun) maxRun = val;
+    }
+    if (!Number.isFinite(minRun) || !Number.isFinite(maxRun)) return [];
+
+    const label =
+      Math.abs(maxRun - minRun) < 0.01
+        ? formatCompactCurrency(maxRun, baseCurrency)
+        : `${formatCompactCurrency(minRun, baseCurrency)} – ${formatCompactCurrency(maxRun, baseCurrency)}`;
+    const accent = getScenarioAccent(foundTreeIdx, multiScenario);
+    const outgoing = edges.filter(e => e.fromOptId === hoveredOptId);
+
+    if (outgoing.length === 1) {
+      const e = outgoing[0];
+      return [
+        {
+          id: `hover:${hoveredOptId}`,
+          x: (e.x1 + e.x2) / 2,
+          y: (e.y1 + e.y2) / 2,
+          label,
+          isNeg: maxRun < 0,
+          accent,
+        },
+      ];
+    }
+
+    if (outgoing.length > 1) {
+      return [
+        {
+          id: `hover:${hoveredOptId}`,
+          x: outgoing[0].x1,
+          y: outgoing[0].y1 + 20,
+          label,
+          isNeg: maxRun < 0,
+          accent,
+        },
+      ];
+    }
+
+    // Bottom-most block: show pill on the vertical stem directly below it
+    const anchor = blockAnchors[hoveredOptId];
+    if (!anchor) return [];
+    return [
+      {
+        id: `hover-stem:${hoveredOptId}`,
+        x: anchor.x,
+        y: anchor.bottomY + 14,
+        label,
+        isNeg: maxRun < 0,
+        accent,
+      },
+    ];
+  }, [
+    hasAnyEnteredValue,
+    activeTraceOutcome,
+    activeTraceEdgePairs,
+    hoveredOptId,
+    edges,
+    blockAnchors,
+    trees,
+    computed.outcomes,
+    baseCurrency,
+    multiScenario,
+  ]);
+
   const updateTrees = useCallback(
     (updater: (prev: QuickCalcTree[]) => QuickCalcTree[]) => {
       onStateChange(prev => ({
         ...prev,
+        cadenceEnabled: false,
         trees: updater(prev.trees),
       }));
     },
@@ -473,8 +651,13 @@ export function QuickCalcOverlay({
     setPinnedComboKey(null);
     setShowAllOutcomes(false);
     setOpenMenuId(null);
+    const blankTree = createBlankQuickCalcTree(0);
+    const firstOptId = blankTree.rows[0]?.options[0]?.id;
+    if (firstOptId) {
+      focusTargetIdRef.current = `opt-expr-${firstOptId}`;
+    }
     onStateChange({
-      trees: [createBlankQuickCalcTree(0)],
+      trees: [blankTree],
       cadenceEnabled: false,
       targetPeriod: 'monthly',
     });
@@ -488,6 +671,7 @@ export function QuickCalcOverlay({
     setShowAllOutcomes(false);
     onStateChange(prev => ({
       ...prev,
+      cadenceEnabled: false,
       trees: createSampleQuickCalcTrees(),
     }));
   }, [onStateChange]);
@@ -497,7 +681,7 @@ export function QuickCalcOverlay({
       const nextTree = createBlankQuickCalcTree(prev.length);
       const firstOptId = nextTree.rows[0]?.options[0]?.id;
       if (firstOptId) {
-        focusTargetIdRef.current = `opt-name-${firstOptId}`;
+        focusTargetIdRef.current = `opt-expr-${firstOptId}`;
       }
       return [...prev, nextTree];
     });
@@ -540,7 +724,7 @@ export function QuickCalcOverlay({
     (treeId: string) => {
       const newRowId = createQuickCalcId('row');
       const newOptId = createQuickCalcId('opt');
-      focusTargetIdRef.current = `opt-name-${newOptId}`;
+      focusTargetIdRef.current = `opt-expr-${newOptId}`;
       updateTreeRows(treeId, prev => [
         ...prev,
         {
@@ -548,18 +732,18 @@ export function QuickCalcOverlay({
           label: '',
           kind: prev.length === 0 ? 'inflow' : 'outflow',
           pctBase: 'remaining',
-          cadence: targetPeriod,
+          cadence: 'monthly',
           options: [{ id: newOptId, name: '', expr: '' }],
         },
       ]);
     },
-    [targetPeriod, updateTreeRows],
+    [updateTreeRows],
   );
 
   const handleAddAlternative = useCallback(
     (treeId: string, rowId: string) => {
       const newOptId = createQuickCalcId('opt');
-      focusTargetIdRef.current = `opt-name-${newOptId}`;
+      focusTargetIdRef.current = `opt-expr-${newOptId}`;
       updateTreeRows(treeId, prev =>
         prev.map(r => {
           if (r.id !== rowId) return r;
@@ -638,12 +822,20 @@ export function QuickCalcOverlay({
     [updateTreeRows],
   );
 
-  const focusIfTargeted = useCallback((el: HTMLInputElement | null, targetId: string) => {
-    if (el && focusTargetIdRef.current === targetId) {
-      focusTargetIdRef.current = null;
-      requestAnimationFrame(() => el.focus());
-    }
-  }, []);
+  const registerInputRef = useCallback(
+    (el: HTMLInputElement | null, targetId: string) => {
+      if (el) {
+        inputRefs.current.set(targetId, el);
+        if (focusTargetIdRef.current === targetId) {
+          focusTargetIdRef.current = null;
+          requestAnimationFrame(() => el.focus());
+        }
+      } else {
+        inputRefs.current.delete(targetId);
+      }
+    },
+    [],
+  );
 
   const displayedOutcomes = useMemo(() => {
     const base = sortByAmount
@@ -673,67 +865,40 @@ export function QuickCalcOverlay({
 
   const maxDotLane = rangeDots.reduce((acc, d) => Math.max(acc, d.lane), 0);
 
+  const singleOutcome = computed.outcomes[0] ?? null;
+  const resultCardTone = !hasAnyEnteredValue
+    ? 'bg-[#F4F3EF]'
+    : computed.finalMax < 0
+      ? 'bg-[#FFEBEF]'
+      : computed.finalMin >= 0
+        ? 'bg-[#E7F8F0]'
+        : 'bg-[#FEF5E4]';
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[96vw] max-w-[96vw] sm:max-w-[min(96vw,78rem)] lg:max-w-[min(96vw,88rem)] h-[86vh] max-h-[840px] p-0 gap-0 flex flex-col overflow-hidden">
-        {/* Minimal Header */}
-        <DialogHeader className="px-5 py-3 border-b border-border bg-background shrink-0 text-left">
-          <div className="flex flex-wrap items-center justify-between gap-3 pr-7">
-            <div className="flex items-baseline gap-2.5 min-w-0">
-              <DialogTitle className="text-sm font-semibold tracking-tight">
+      <DialogContent className="w-[96vw] max-w-[96vw] sm:max-w-[min(96vw,78rem)] lg:max-w-[min(96vw,88rem)] h-[86vh] max-h-[840px] p-0 sm:p-0 gap-0 flex flex-col overflow-hidden rounded-[28px] border-0 bg-[#FCFCFA] ring-1 ring-[#16181D]/[0.08] shadow-[0_24px_64px_-16px_rgba(22,24,29,0.18)]">
+        {/* Clean Editorial Header */}
+        <DialogHeader className="px-6 py-4 border-b border-[#E4E2DC]/75 bg-[#FCFCFA] shrink-0 text-left">
+          <div className="flex flex-wrap items-center justify-between gap-3 pr-10">
+            <div className="flex items-baseline gap-3 min-w-0">
+              <DialogTitle className="font-sans text-[17px] font-semibold tracking-[-0.015em] text-[#16181D]">
                 Quick Calc
               </DialogTitle>
-              <DialogDescription className="text-xs text-muted-foreground">
-                Scratchpad · blank on reload
+              <DialogDescription className="text-[13px] text-[#656B78]">
+                Scratchpad · clears on reload
               </DialogDescription>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <Button
+              <button
                 type="button"
-                variant="outline"
-                size="sm"
-                className="h-7 px-2.5 text-xs"
                 onClick={handleAddTree}
-                title="Add another independent flow tree with its own starting point"
+                title="Add another independent scenario to compare on the same scale"
+                className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-[#F4F3EF] text-[12.5px] font-semibold text-[#16181D] hover:bg-[#ECEAE4] transition-all duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.985] cursor-pointer"
               >
-                <GitBranch className="h-3.5 w-3.5 mr-1 text-muted-foreground" />
-                New flow
-              </Button>
-
-              <SegmentedControl
-                size="xs"
-                ariaLabel="Period mode"
-                value={cadenceEnabled ? 'cadence' : 'single'}
-                onValueChange={(val) =>
-                  onStateChange(prev => ({
-                    ...prev,
-                    cadenceEnabled: val === 'cadence',
-                  }))
-                }
-                options={[
-                  { value: 'single', label: 'Single' },
-                  { value: 'cadence', label: 'Mo / Yr' },
-                ]}
-              />
-
-              {cadenceEnabled && (
-                <SegmentedControl
-                  size="xs"
-                  ariaLabel="Target display period"
-                  value={targetPeriod}
-                  onValueChange={(val) =>
-                    onStateChange(prev => ({
-                      ...prev,
-                      targetPeriod: val as QuickCalcCadence,
-                    }))
-                  }
-                  options={[
-                    { value: 'monthly', label: '/mo' },
-                    { value: 'yearly', label: '/yr' },
-                  ]}
-                />
-              )}
+                <GitBranch className="h-3.5 w-3.5 text-[#474C57]" />
+                <span>New scenario</span>
+              </button>
 
               <Popover
                 open={savePopoverOpen}
@@ -746,25 +911,23 @@ export function QuickCalcOverlay({
                 }}
               >
                 <PopoverTrigger asChild>
-                  <Button
+                  <button
                     type="button"
-                    variant="outline"
-                    size="sm"
                     disabled={isBlankState}
-                    className="h-7 px-2.5 text-xs"
                     title={
                       isBlankState
-                        ? 'Enter values to save a computation or flow'
-                        : 'Save this computation or a flow to load later'
+                        ? 'Enter values to save a board or scenario'
+                        : 'Save this board or scenario to load later'
                     }
+                    className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-[#F4F3EF] text-[12.5px] font-semibold text-[#16181D] hover:bg-[#ECEAE4] disabled:opacity-45 disabled:pointer-events-none transition-all duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.985] cursor-pointer"
                   >
-                    <BookmarkPlus className="h-3.5 w-3.5 mr-1 text-muted-foreground" />
-                    Save
-                  </Button>
+                    <BookmarkPlus className="h-3.5 w-3.5 text-[#474C57]" />
+                    <span>Save</span>
+                  </button>
                 </PopoverTrigger>
-                <PopoverContent align="end" className="w-72 p-3 text-xs space-y-3">
+                <PopoverContent align="end" className="w-76 p-4 rounded-2xl text-xs space-y-3.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium text-foreground">Save for later</span>
+                    <span className="text-[13px] font-semibold text-[#16181D]">Save for later</span>
                     <SegmentedControl
                       size="xs"
                       ariaLabel="Save type"
@@ -777,48 +940,51 @@ export function QuickCalcOverlay({
                           const targetId = saveFlowTreeId || trees[0]?.id || '';
                           setSaveFlowTreeId(targetId);
                           const targetTree = trees.find(t => t.id === targetId);
-                          if (targetTree && !isGenericFlowName(targetTree.name) && !saveNameInput.trim()) {
+                          if (targetTree && !isGenericScenarioName(targetTree.name) && !saveNameInput.trim()) {
                             setSaveNameInput(targetTree.name.trim());
                           }
                         }
                       }}
                       options={[
-                        { value: 'computation', label: 'Computation' },
-                        { value: 'flow', label: 'Flow' },
+                        { value: 'computation', label: 'Board' },
+                        { value: 'flow', label: 'Scenario' },
                       ]}
                     />
                   </div>
 
                   {saveMode === 'flow' && trees.length > 1 && (
                     <div className="space-y-1.5">
-                      <span className="text-[11px] text-muted-foreground">Which flow</span>
+                      <span className="text-xs font-medium text-[#656B78]">Which scenario</span>
                       <div className="flex flex-wrap gap-1.5">
                         {trees.map((t, idx) => {
                           const selected = (saveFlowTreeId || trees[0]?.id) === t.id;
-                          const label =
-                            t.name.trim() || `Flow ${String.fromCharCode(65 + (idx % 26))}`;
+                          const label = t.name.trim() || getFallbackScenarioName(idx);
                           return (
                             <button
                               key={t.id}
                               type="button"
                               onClick={() => {
                                 setSaveFlowTreeId(t.id);
-                                if (!isGenericFlowName(t.name)) {
+                                if (!isGenericScenarioName(t.name)) {
                                   setSaveNameInput(t.name.trim());
                                 }
                               }}
                               className={cn(
-                                'inline-flex items-center gap-1.5 px-2 py-1 rounded-md border text-[11px] transition-colors cursor-pointer',
+                                'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs transition-colors cursor-pointer',
                                 selected
-                                  ? 'border-foreground/40 bg-secondary text-foreground font-medium'
-                                  : 'border-border text-muted-foreground hover:text-foreground hover:bg-muted/50',
+                                  ? 'bg-[#16181D] text-white font-medium'
+                                  : 'bg-[#F4F3EF] text-[#474C57] hover:bg-[#ECEAE4] hover:text-[#16181D]',
                               )}
                             >
                               <span
-                                className="h-1.5 w-1.5 rounded-full shrink-0"
-                                style={{ backgroundColor: getTreeAccent(idx, true) }}
+                                className="h-2 w-2 rounded-full shrink-0"
+                                style={{
+                                  backgroundColor: selected
+                                    ? '#FFFFFF'
+                                    : getScenarioAccent(idx, true),
+                                }}
                               />
-                              <span className="truncate max-w-[110px]">{label}</span>
+                              <span className="truncate max-w-[120px]">{label}</span>
                             </button>
                           );
                         })}
@@ -826,11 +992,11 @@ export function QuickCalcOverlay({
                     </div>
                   )}
 
-                  <form onSubmit={handleSaveSubmit} className="space-y-2">
-                    <div className="space-y-1">
+                  <form onSubmit={handleSaveSubmit} className="space-y-2.5">
+                    <div className="space-y-1.5">
                       <label
                         htmlFor="quick-calc-save-name"
-                        className="text-[11px] text-muted-foreground"
+                        className="text-xs font-medium text-[#656B78]"
                       >
                         Name (optional)
                       </label>
@@ -842,22 +1008,22 @@ export function QuickCalcOverlay({
                           value={saveNameInput}
                           onChange={(e) => setSaveNameInput(e.target.value)}
                           placeholder={suggestedSaveName}
-                          className="flex-1 min-w-0 h-7 rounded-md border border-input bg-background px-2 text-xs text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-1 focus:ring-ring"
+                          className="flex-1 min-w-0 h-9 rounded-xl bg-[#F4F3EF] px-3 text-[13px] text-[#16181D] placeholder:text-[#656B78]/70 focus:outline-none focus:ring-2 focus:ring-[#16181D]/15"
                         />
                         <button
                           type="button"
                           onClick={() => setSuggestedSaveName(rollSuggestedName(saveMode))}
                           title="Generate another random name"
                           aria-label="Generate another random name"
-                          className="h-7 w-7 shrink-0 inline-flex items-center justify-center rounded-md border border-input text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+                          className="h-9 w-9 shrink-0 inline-flex items-center justify-center rounded-xl bg-[#F4F3EF] text-[#474C57] hover:text-[#16181D] hover:bg-[#ECEAE4] cursor-pointer transition-colors"
                         >
                           <Shuffle className="h-3.5 w-3.5" />
                         </button>
                       </div>
                       {!saveNameInput.trim() && (
-                        <p className="text-[11px] text-muted-foreground/80">
-                          Leave blank to name it{' '}
-                          <span className="text-foreground/90 font-medium">
+                        <p className="text-xs text-[#656B78]">
+                          Leave blank to save as{' '}
+                          <span className="text-[#16181D] font-semibold">
                             {suggestedSaveName}
                           </span>
                         </p>
@@ -865,12 +1031,12 @@ export function QuickCalcOverlay({
                     </div>
 
                     <div className="flex items-center justify-between pt-1">
-                      <span className="text-[11px] text-muted-foreground">
+                      <span className="text-xs text-[#656B78]">
                         {saveMode === 'flow'
-                          ? 'Saves 1 flow to reuse'
-                          : `Saves ${trees.length === 1 ? 'entire board' : `all ${trees.length} flows`}`}
+                          ? 'Saves 1 scenario'
+                          : `Saves ${trees.length === 1 ? 'entire board' : `all ${trees.length} scenarios`}`}
                       </span>
-                      <Button type="submit" size="sm" className="h-7 px-3 text-xs">
+                      <Button type="submit" size="sm" className="h-8 px-4 rounded-full text-xs">
                         Save
                       </Button>
                     </div>
@@ -890,49 +1056,47 @@ export function QuickCalcOverlay({
                 }}
               >
                 <PopoverTrigger asChild>
-                  <Button
+                  <button
                     type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-7 px-2.5 text-xs"
-                    title="Load a saved computation or flow"
+                    title="Load a saved board or scenario"
+                    className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-[#F4F3EF] text-[12.5px] font-semibold text-[#16181D] hover:bg-[#ECEAE4] transition-all duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.985] cursor-pointer"
                   >
-                    <Bookmark className="h-3.5 w-3.5 mr-1 text-muted-foreground" />
+                    <Bookmark className="h-3.5 w-3.5 text-[#474C57]" />
                     <span>Saved</span>
                     {totalSavedCount > 0 && (
-                      <span className="ml-1.5 inline-flex items-center justify-center rounded-full bg-secondary px-1.5 text-[11px] font-mono tabular-nums text-foreground">
+                      <span className="ml-0.5 inline-flex items-center justify-center rounded-full bg-white px-1.5 py-0.5 text-xs font-semibold tabular-nums text-[#16181D]">
                         {totalSavedCount}
                       </span>
                     )}
-                  </Button>
+                  </button>
                 </PopoverTrigger>
                 <PopoverContent
                   align="end"
-                  className="w-80 max-h-[65vh] overflow-y-auto p-2 text-xs space-y-2.5"
+                  className="w-80 max-h-[65vh] overflow-y-auto p-3 rounded-2xl text-xs space-y-3"
                 >
                   {totalSavedCount === 0 ? (
-                    <div className="px-2 py-4 text-center space-y-1">
-                      <p className="font-medium text-foreground">No saved items yet</p>
-                      <p className="text-[11px] text-muted-foreground leading-relaxed">
-                        Quick Calc starts blank when you reload the app. Use{' '}
-                        <span className="font-medium text-foreground">Save</span> to keep a
-                        computation or flow and load it back anytime.
+                    <div className="px-2 py-4 text-center space-y-1.5">
+                      <p className="text-[13px] font-semibold text-[#16181D]">No saved items yet</p>
+                      <p className="text-xs text-[#656B78] leading-relaxed">
+                        Quick Calc clears when you reload the app. Use{' '}
+                        <span className="font-semibold text-[#16181D]">Save</span> to keep a
+                        board or scenario for later.
                       </p>
                     </div>
                   ) : (
                     <>
                       {savedLibrary.computations.length > 0 && (
                         <div className="space-y-1">
-                          <div className="px-2 pt-0.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                            Computations
+                          <div className="px-2 pt-0.5 text-xs font-semibold text-[#656B78]">
+                            Saved boards
                           </div>
                           <div className="space-y-0.5">
                             {savedLibrary.computations.map((item) => {
                               const summary = computeMultiTreeQuickCalc(item.state.trees, {
-                                cadenceEnabled: item.state.cadenceEnabled,
-                                targetPeriod: item.state.targetPeriod,
+                                cadenceEnabled: false,
+                                targetPeriod: 'monthly',
                               });
-                              const flowCount = item.state.trees.length;
+                              const scenarioCount = item.state.trees.length;
                               const timeLabel = formatSavedTimestamp(item.savedAt);
                               return (
                                 <div
@@ -946,28 +1110,26 @@ export function QuickCalcOverlay({
                                       handleLoadSavedComputation(item);
                                     }
                                   }}
-                                  className="group flex items-center justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-accent cursor-pointer transition-colors"
+                                  className="group flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl hover:bg-[#F4F3EF] cursor-pointer transition-colors"
                                 >
                                   <div className="min-w-0 flex-1">
-                                    <div className="font-medium text-foreground truncate">
+                                    <div className="text-[13px] font-semibold text-[#16181D] truncate">
                                       {item.name}
                                     </div>
-                                    <div className="text-[11px] text-muted-foreground truncate">
-                                      {flowCount} {flowCount === 1 ? 'flow' : 'flows'} ·{' '}
+                                    <div className="text-xs text-[#656B78] tabular-nums truncate">
+                                      {scenarioCount}{' '}
+                                      {scenarioCount === 1 ? 'scenario' : 'scenarios'} ·{' '}
                                       {summary.totalCombinations}{' '}
-                                      {summary.totalCombinations === 1 ? 'option' : 'options'}
-                                      {item.state.cadenceEnabled
-                                        ? ` · /${item.state.targetPeriod === 'yearly' ? 'yr' : 'mo'}`
-                                        : ''}
+                                      {summary.totalCombinations === 1 ? 'path' : 'paths'}
                                       {timeLabel ? ` · ${timeLabel}` : ''}
                                     </div>
                                   </div>
                                   <button
                                     type="button"
                                     onClick={(e) => handleDeleteSavedComputation(item, e)}
-                                    title="Delete saved computation"
-                                    aria-label={`Delete saved computation ${item.name}`}
-                                    className="h-6 w-6 shrink-0 inline-flex items-center justify-center rounded text-muted-foreground opacity-50 group-hover:opacity-100 hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                                    title="Delete saved board"
+                                    aria-label={`Delete saved board ${item.name}`}
+                                    className="h-7 w-7 shrink-0 inline-flex items-center justify-center rounded-full text-[#656B78] opacity-60 group-hover:opacity-100 hover:text-rose-700 hover:bg-[#FFEBEF] cursor-pointer transition-colors"
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
                                   </button>
@@ -980,9 +1142,9 @@ export function QuickCalcOverlay({
 
                       {savedLibrary.flows.length > 0 && (
                         <div className="space-y-1">
-                          <div className="px-2 pt-0.5 flex items-center justify-between text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                            <span>Flows</span>
-                            <span className="normal-case font-normal tracking-normal text-[11px]">
+                          <div className="px-2 pt-0.5 flex items-center justify-between text-xs font-semibold text-[#656B78]">
+                            <span>Saved scenarios</span>
+                            <span className="font-normal text-xs">
                               {isBlankState ? 'Click to load' : 'Click to add'}
                             </span>
                           </div>
@@ -1003,16 +1165,16 @@ export function QuickCalcOverlay({
                                       handleLoadSavedFlow(item, 'smart');
                                     }
                                   }}
-                                  className="group flex items-center justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-accent cursor-pointer transition-colors"
+                                  className="group flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl hover:bg-[#F4F3EF] cursor-pointer transition-colors"
                                 >
                                   <div className="min-w-0 flex-1">
-                                    <div className="font-medium text-foreground truncate">
+                                    <div className="text-[13px] font-semibold text-[#16181D] truncate">
                                       {item.name}
                                     </div>
-                                    <div className="text-[11px] text-muted-foreground truncate">
+                                    <div className="text-xs text-[#656B78] tabular-nums truncate">
                                       {stepCount} {stepCount === 1 ? 'step' : 'steps'} ·{' '}
                                       {summary.totalCombinations}{' '}
-                                      {summary.totalCombinations === 1 ? 'option' : 'options'}
+                                      {summary.totalCombinations === 1 ? 'path' : 'paths'}
                                       {timeLabel ? ` · ${timeLabel}` : ''}
                                     </div>
                                   </div>
@@ -1024,9 +1186,9 @@ export function QuickCalcOverlay({
                                           e.stopPropagation();
                                           handleLoadSavedFlow(item, 'replace');
                                         }}
-                                        title="Replace current board with only this flow"
-                                        aria-label={`Replace board with flow ${item.name}`}
-                                        className="h-6 w-6 inline-flex items-center justify-center rounded text-muted-foreground opacity-50 group-hover:opacity-100 hover:text-foreground hover:bg-muted cursor-pointer"
+                                        title="Replace current board with only this scenario"
+                                        aria-label={`Replace board with scenario ${item.name}`}
+                                        className="h-7 w-7 inline-flex items-center justify-center rounded-full text-[#656B78] opacity-60 group-hover:opacity-100 hover:text-[#16181D] hover:bg-[#ECEAE4] cursor-pointer transition-colors"
                                       >
                                         <Replace className="h-3.5 w-3.5" />
                                       </button>
@@ -1034,9 +1196,9 @@ export function QuickCalcOverlay({
                                     <button
                                       type="button"
                                       onClick={(e) => handleDeleteSavedFlow(item, e)}
-                                      title="Delete saved flow"
-                                      aria-label={`Delete saved flow ${item.name}`}
-                                      className="h-6 w-6 inline-flex items-center justify-center rounded text-muted-foreground opacity-50 group-hover:opacity-100 hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                                      title="Delete saved scenario"
+                                      aria-label={`Delete saved scenario ${item.name}`}
+                                      className="h-7 w-7 inline-flex items-center justify-center rounded-full text-[#656B78] opacity-60 group-hover:opacity-100 hover:text-rose-700 hover:bg-[#FFEBEF] cursor-pointer transition-colors"
                                     >
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </button>
@@ -1052,49 +1214,35 @@ export function QuickCalcOverlay({
                 </PopoverContent>
               </Popover>
 
-              {isBlankState && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
-                  onClick={handleLoadSample}
-                >
-                  Example
-                </Button>
-              )}
-
-              <Button
+              <button
                 type="button"
-                variant="ghost"
-                size="sm"
-                className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
                 onClick={handleReset}
                 title="Clear board"
+                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-[12.5px] font-medium text-[#474C57] hover:text-[#16181D] hover:bg-[#F4F3EF] transition-all duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.985] cursor-pointer"
               >
-                <RotateCcw className="h-3.5 w-3.5 mr-1" />
-                Reset
-              </Button>
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Reset</span>
+              </button>
             </div>
           </div>
         </DialogHeader>
 
-        {/* Split Side-by-Side Body */}
-        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1.7fr)_minmax(310px,1fr)] divide-y lg:divide-y-0 lg:divide-x divide-border overflow-hidden">
-          {/* LEFT: Miro-style Top-to-Bottom Dot-Grid Canvas (supports multiple independent trees) */}
+        {/* Split Side-by-Side Body: Porcelain Canvas + Divided Summary Panel */}
+        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1.95fr)_minmax(297px,1fr)] divide-y lg:divide-y-0 lg:divide-x divide-[#E4E2DC]/80 overflow-hidden">
+          {/* LEFT: Open Porcelain Dot-Grid Canvas */}
           <div
-            className="min-h-0 overflow-auto bg-background"
+            className="min-h-0 overflow-auto bg-[#FCFCFA]"
             style={{
               backgroundImage:
-                'radial-gradient(color-mix(in oklch, var(--border) 90%, transparent) 1px, transparent 1px)',
-              backgroundSize: '20px 20px',
+                'radial-gradient(#E4E2DC 1px, transparent 1px)',
+              backgroundSize: '22px 22px',
             }}
           >
             <div
               ref={boardRef}
               className="relative min-w-full min-h-full px-10 py-8 flex flex-col items-center justify-start"
             >
-              {/* Dynamic SVG Flow Connectors (strictly intra-tree) */}
+              {/* Dynamic SVG Connectors (strictly intra-scenario) */}
               {edges.length > 0 && boardSize.w > 0 && (
                 <svg
                   className="pointer-events-none absolute inset-0 overflow-visible"
@@ -1125,8 +1273,8 @@ export function QuickCalcOverlay({
 
                     const treeIdx = trees.findIndex(t => t.id === edge.treeId);
                     const strokeColor = isHighlighted
-                      ? getTreeAccent(Math.max(0, treeIdx), multiTree)
-                      : 'var(--border)';
+                      ? getScenarioAccent(Math.max(0, treeIdx), multiScenario)
+                      : '#D4D1C8';
 
                     return (
                       <path
@@ -1134,19 +1282,42 @@ export function QuickCalcOverlay({
                         d={d}
                         fill="none"
                         stroke={strokeColor}
-                        strokeWidth={isHighlighted ? 1.75 : 1.25}
-                        strokeOpacity={isDimmed ? 0.2 : 1}
-                        className="transition-[stroke,stroke-opacity,stroke-width] duration-150"
+                        strokeWidth={isHighlighted ? 2 : 1.35}
+                        strokeOpacity={isDimmed ? 0.22 : 1}
+                        className="transition-[stroke,stroke-opacity,stroke-width] duration-180"
                       />
                     );
                   })}
                 </svg>
               )}
 
-              {/* Side-by-side Independent Flow Trees */}
-              <div className="relative z-10 flex items-start justify-center gap-12 min-w-max mx-auto">
+              {/* Hover/Trace Running-Total Pills Directly on Active Connectors */}
+              {connectorBadges.length > 0 && (
+                <div className="pointer-events-none absolute inset-0 z-20 overflow-visible">
+                  {connectorBadges.map(badge => (
+                    <div
+                      key={badge.id}
+                      style={{
+                        left: `${badge.x}px`,
+                        top: `${badge.y}px`,
+                      }}
+                      className={cn(
+                        'absolute -translate-x-1/2 -translate-y-1/2 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-sans font-semibold tabular-nums whitespace-nowrap shadow-[0_4px_12px_-4px_rgba(22,24,29,0.16)] ring-1 transition-all duration-150',
+                        badge.isNeg
+                          ? 'bg-[#FFEBEF] text-rose-700 ring-rose-700/20'
+                          : 'bg-white text-[#16181D] ring-[#16181D]/12',
+                      )}
+                    >
+                      {badge.label}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Side-by-side Independent Scenarios */}
+              <div className="relative z-10 flex items-start justify-center gap-16 min-w-max mx-auto pr-28">
                 {trees.map((tree, tIdx) => {
-                  const treeAccent = getTreeAccent(tIdx, multiTree);
+                  const scenarioAccent = getScenarioAccent(tIdx, multiScenario);
                   const isOtherTreeTraced =
                     Boolean(activeTraceOutcome && activeTraceOutcome.treeId !== tree.id) ||
                     Boolean(!activeTraceOutcome && hoveredTreeId && hoveredTreeId !== tree.id);
@@ -1155,25 +1326,25 @@ export function QuickCalcOverlay({
                     <div
                       key={tree.id}
                       className={cn(
-                        'flex flex-col items-center transition-opacity duration-150',
-                        tIdx > 0 && 'pl-12 border-l border-dashed border-border/60',
+                        'flex flex-col items-center transition-opacity duration-180',
+                        tIdx > 0 && 'pl-12 border-l border-[#E4E2DC]/80',
                         isOtherTreeTraced && 'opacity-35',
                       )}
                     >
-                      {/* Quiet Editable Tree Header (shown when >= 2 trees exist) */}
-                      {multiTree && (
-                        <div className="group/tree mb-5 flex items-center gap-2 px-1">
+                      {/* Editable Scenario Header (shown when >= 2 scenarios exist) */}
+                      {multiScenario && (
+                        <div className="group/tree mb-5 flex items-center gap-2 px-3 py-1 rounded-full bg-[#F4F3EF]">
                           <span
-                            className="h-2 w-2 rounded-full shrink-0"
-                            style={{ backgroundColor: treeAccent }}
+                            className="h-2.5 w-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: scenarioAccent }}
                           />
                           <input
                             type="text"
                             value={tree.name}
                             onChange={(e) => handleRenameTree(tree.id, e.target.value)}
-                            placeholder={`Flow ${String.fromCharCode(65 + (tIdx % 26))}`}
-                            aria-label="Flow tree name"
-                            className="w-28 bg-transparent text-xs font-medium text-foreground placeholder:text-muted-foreground/50 focus:outline-none text-center"
+                            placeholder={getFallbackScenarioName(tIdx)}
+                            aria-label="Scenario name"
+                            className="w-28 bg-transparent text-[13px] font-semibold text-[#16181D] placeholder:text-[#656B78]/70 focus:outline-none text-center"
                           />
                           <Popover
                             open={openMenuId === `tree:${tree.id}`}
@@ -1184,51 +1355,51 @@ export function QuickCalcOverlay({
                             <PopoverTrigger asChild>
                               <button
                                 type="button"
-                                aria-label="Flow options"
+                                aria-label="Scenario options"
                                 className={cn(
-                                  'h-5 w-5 inline-flex items-center justify-center rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-opacity cursor-pointer',
+                                  'h-6 w-6 inline-flex items-center justify-center rounded-full text-[#474C57] hover:text-[#16181D] hover:bg-white transition-all cursor-pointer',
                                   openMenuId === `tree:${tree.id}`
-                                    ? 'opacity-100'
-                                    : 'opacity-40 group-hover/tree:opacity-100 focus-visible:opacity-100',
+                                    ? 'opacity-100 bg-white'
+                                    : 'opacity-70 group-hover/tree:opacity-100 focus-visible:opacity-100',
                                 )}
                               >
                                 <MoreHorizontal className="h-3.5 w-3.5" />
                               </button>
                             </PopoverTrigger>
-                            <PopoverContent align="center" className="w-44 p-1.5 text-xs space-y-0.5">
+                            <PopoverContent align="center" className="w-48 p-1.5 rounded-2xl text-xs space-y-0.5">
                               <button
                                 type="button"
                                 onClick={() =>
                                   openSavePopover({ mode: 'flow', treeId: tree.id })
                                 }
-                                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-sm hover:bg-accent text-left cursor-pointer"
+                                className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-[#16181D] hover:bg-[#F4F3EF] text-left cursor-pointer transition-colors"
                               >
-                                <BookmarkPlus className="h-3.5 w-3.5 text-muted-foreground" />
-                                <span>Save flow</span>
+                                <BookmarkPlus className="h-3.5 w-3.5 text-[#474C57]" />
+                                <span>Save scenario</span>
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleDuplicateTree(tree.id)}
-                                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-sm hover:bg-accent text-left cursor-pointer"
+                                className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-[#16181D] hover:bg-[#F4F3EF] text-left cursor-pointer transition-colors"
                               >
-                                <Copy className="h-3.5 w-3.5 text-muted-foreground" />
-                                <span>Duplicate flow</span>
+                                <Copy className="h-3.5 w-3.5 text-[#474C57]" />
+                                <span>Duplicate scenario</span>
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleDeleteTree(tree.id)}
-                                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-sm hover:bg-destructive/10 text-destructive text-left cursor-pointer"
+                                className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl hover:bg-[#FFEBEF] text-rose-700 text-left cursor-pointer transition-colors"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
-                                <span>Remove flow</span>
+                                <span>Remove scenario</span>
                               </button>
                             </PopoverContent>
                           </Popover>
                         </div>
                       )}
 
-                      {/* Layers Top-to-Bottom inside this Tree */}
-                      <div className="flex flex-col items-center gap-9">
+                      {/* Steps Top-to-Bottom inside this Scenario */}
+                      <div className="flex flex-col items-center gap-10">
                         {tree.rows.map((row, rIdx) => {
                           const tracedStep =
                             activeTraceOutcome && activeTraceOutcome.treeId === tree.id
@@ -1240,24 +1411,11 @@ export function QuickCalcOverlay({
                               key={row.id}
                               className="relative flex items-center justify-center"
                             >
-                              {/* Quiet running total on the left side when tracing this tree */}
-                              {tracedStep && hasAnyEnteredValue && (
-                                <div className="pointer-events-none hidden sm:flex items-center absolute right-full mr-3 whitespace-nowrap text-[11px] font-mono tabular-nums text-muted-foreground">
-                                  <span className="mr-1 opacity-60">→</span>
-                                  <span
-                                    className={cn(tracedStep.running < 0 && 'text-destructive')}
-                                  >
-                                    {formatCompactCurrency(tracedStep.running, baseCurrency)}
-                                  </span>
-                                </div>
-                              )}
-
-                              {/* Peer Blocks in This Layer */}
+                              {/* Peer Blocks in This Step */}
                               <div className="flex items-stretch justify-center gap-3.5">
-                                {row.options.map((opt) => {
+                                {row.options.map((opt, optIdx) => {
                                   const parsed = parseSmartQuickCalcInput(opt.expr, row.kind);
                                   const effPctBase = opt.pctBase ?? row.pctBase;
-                                  const effCadence = opt.cadence ?? row.cadence;
                                   const isMuted = Boolean(row.muted || opt.muted);
                                   const isInTracedTree =
                                     activeTraceOutcome?.treeId === tree.id;
@@ -1278,14 +1436,14 @@ export function QuickCalcOverlay({
                                         )?.trace[rIdx] ?? null;
 
                                   const valueTone = !parsed.valid
-                                    ? 'text-destructive'
+                                    ? 'text-rose-700'
                                     : parsed.isEmpty
-                                      ? 'text-foreground'
+                                      ? 'text-[#16181D]'
                                       : parsed.kind === 'inflow'
-                                        ? 'text-emerald-700 dark:text-emerald-400'
+                                        ? 'text-emerald-700'
                                         : parsed.kind === 'percent'
-                                          ? 'text-amber-700 dark:text-amber-400'
-                                          : 'text-foreground';
+                                          ? 'text-amber-700'
+                                          : 'text-[#16181D]';
 
                                   const subHint = (() => {
                                     if (parsed.isEmpty || !parsed.valid || isMuted) return null;
@@ -1294,17 +1452,14 @@ export function QuickCalcOverlay({
                                         sampleTrace && Math.abs(sampleTrace.delta) > 0.005
                                           ? formatSignedCompact(sampleTrace.delta, baseCurrency)
                                           : null;
-                                      const baseLabel = effPctBase === 'gross' ? 'gross' : 'rem';
-                                      return impact
-                                        ? `${impact} · ${baseLabel}`
-                                        : `% of ${baseLabel}`;
+                                      if (effPctBase === 'gross') {
+                                        return impact ? `${impact} · of starting` : '% of starting';
+                                      }
+                                      return impact;
                                     }
                                     if (parsed.isFormula) {
                                       const signed = parsed.sign * parsed.value;
                                       return `= ${formatSignedCompact(signed, baseCurrency)}`;
-                                    }
-                                    if (cadenceEnabled && effCadence !== targetPeriod) {
-                                      return `/${effCadence === 'yearly' ? 'yr' : 'mo'}`;
                                     }
                                     return null;
                                   })();
@@ -1326,15 +1481,16 @@ export function QuickCalcOverlay({
                                       }}
                                       style={
                                         isLit && !isMuted
-                                          ? { borderColor: treeAccent }
+                                          ? {
+                                              boxShadow: `0 0 0 1.5px ${scenarioAccent}, 0 8px 20px -8px rgba(22,24,29,0.14)`,
+                                            }
                                           : undefined
                                       }
                                       className={cn(
-                                        'group relative w-[160px] rounded-xl border bg-card px-3 py-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all duration-150 focus-within:border-foreground/40 focus-within:shadow-sm',
-                                        isMuted && 'opacity-40 border-dashed',
-                                        isLit && !isMuted && 'ring-1 ring-foreground/10 shadow-sm',
+                                        'group relative w-[172px] rounded-2xl bg-white px-3.5 py-3 ring-1 ring-[#16181D]/[0.08] shadow-[0_2px_10px_-3px_rgba(22,24,29,0.06)] transition-all duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] focus-within:ring-[#16181D]/30 focus-within:shadow-[0_6px_18px_-6px_rgba(22,24,29,0.12)]',
+                                        isMuted && 'opacity-50 bg-[#F4F3EF] shadow-none',
                                         isDimmed && 'opacity-35',
-                                        !parsed.valid && 'border-destructive/70',
+                                        !parsed.valid && 'ring-rose-700/45 bg-[#FFEBEF]/45',
                                       )}
                                     >
                                       {/* Hover/Focus-only quiet overflow menu */}
@@ -1347,11 +1503,11 @@ export function QuickCalcOverlay({
                                         <PopoverTrigger asChild>
                                           <button
                                             type="button"
-                                            aria-label="Block options"
+                                            aria-label="Step options"
                                             className={cn(
-                                              'absolute top-1.5 right-1.5 h-5 w-5 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-opacity cursor-pointer',
+                                              'absolute top-2 right-2 h-6 w-6 inline-flex items-center justify-center rounded-full text-[#474C57] hover:text-[#16181D] hover:bg-[#F4F3EF] transition-opacity cursor-pointer',
                                               openMenuId === menuKey
-                                                ? 'opacity-100'
+                                                ? 'opacity-100 bg-[#F4F3EF]'
                                                 : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100',
                                             )}
                                           >
@@ -1360,7 +1516,7 @@ export function QuickCalcOverlay({
                                         </PopoverTrigger>
                                         <PopoverContent
                                           align="end"
-                                          className="w-48 p-1.5 text-xs space-y-0.5"
+                                          className="w-56 p-1.5 rounded-2xl text-xs space-y-0.5"
                                         >
                                           {parsed.kind === 'percent' && (
                                             <button
@@ -1373,29 +1529,13 @@ export function QuickCalcOverlay({
                                                       : 'remaining',
                                                 });
                                               }}
-                                              className="w-full flex items-center justify-between px-2 py-1.5 rounded-sm hover:bg-accent text-left cursor-pointer"
+                                              className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl hover:bg-[#F4F3EF] text-left cursor-pointer transition-colors"
                                             >
-                                              <span>Calculate on</span>
-                                              <span className="font-mono text-[11px] text-muted-foreground">
-                                                {effPctBase === 'remaining' ? 'remaining' : 'gross'}
-                                              </span>
-                                            </button>
-                                          )}
-
-                                          {cadenceEnabled && parsed.kind !== 'percent' && (
-                                            <button
-                                              type="button"
-                                              onClick={() => {
-                                                handleUpdateOption(tree.id, row.id, opt.id, {
-                                                  cadence:
-                                                    effCadence === 'monthly' ? 'yearly' : 'monthly',
-                                                });
-                                              }}
-                                              className="w-full flex items-center justify-between px-2 py-1.5 rounded-sm hover:bg-accent text-left cursor-pointer"
-                                            >
-                                              <span>Unit</span>
-                                              <span className="font-mono text-[11px] text-muted-foreground">
-                                                /{effCadence === 'yearly' ? 'yr' : 'mo'}
+                                              <span className="text-[#474C57]">Apply % to</span>
+                                              <span className="font-semibold text-[#16181D]">
+                                                {effPctBase === 'remaining'
+                                                  ? "What's left"
+                                                  : 'Starting total'}
                                               </span>
                                             </button>
                                           )}
@@ -1408,14 +1548,14 @@ export function QuickCalcOverlay({
                                               });
                                               setOpenMenuId(null);
                                             }}
-                                            className="w-full flex items-center gap-2 px-2 py-1.5 rounded-sm hover:bg-accent text-left cursor-pointer"
+                                            className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-[#16181D] hover:bg-[#F4F3EF] text-left cursor-pointer transition-colors"
                                           >
                                             {opt.muted ? (
-                                              <Eye className="h-3.5 w-3.5 text-muted-foreground" />
+                                              <Eye className="h-3.5 w-3.5 text-[#474C57]" />
                                             ) : (
-                                              <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />
+                                              <EyeOff className="h-3.5 w-3.5 text-[#474C57]" />
                                             )}
-                                            <span>{opt.muted ? 'Include' : 'Mute'}</span>
+                                            <span>{opt.muted ? 'Include' : 'Skip'}</span>
                                           </button>
 
                                           {tree.rows.length > 1 && (
@@ -1426,9 +1566,9 @@ export function QuickCalcOverlay({
                                                 onClick={() =>
                                                   handleMoveLayer(tree.id, row.id, -1)
                                                 }
-                                                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-sm hover:bg-accent text-left disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
+                                                className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-[#16181D] hover:bg-[#F4F3EF] text-left disabled:opacity-35 disabled:pointer-events-none cursor-pointer transition-colors"
                                               >
-                                                <ArrowUp className="h-3.5 w-3.5 text-muted-foreground" />
+                                                <ArrowUp className="h-3.5 w-3.5 text-[#474C57]" />
                                                 <span>Move step up</span>
                                               </button>
                                               <button
@@ -1437,35 +1577,35 @@ export function QuickCalcOverlay({
                                                 onClick={() =>
                                                   handleMoveLayer(tree.id, row.id, 1)
                                                 }
-                                                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-sm hover:bg-accent text-left disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
+                                                className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-[#16181D] hover:bg-[#F4F3EF] text-left disabled:opacity-35 disabled:pointer-events-none cursor-pointer transition-colors"
                                               >
-                                                <ArrowDown className="h-3.5 w-3.5 text-muted-foreground" />
+                                                <ArrowDown className="h-3.5 w-3.5 text-[#474C57]" />
                                                 <span>Move step down</span>
                                               </button>
                                             </>
                                           )}
 
-                                          <div className="my-1 border-t border-border" />
+                                          <div className="my-1 border-t border-[#E4E2DC]/80" />
                                           <button
                                             type="button"
                                             onClick={() =>
                                               handleDeleteOptionOrLayer(tree.id, row.id, opt.id)
                                             }
-                                            className="w-full flex items-center gap-2 px-2 py-1.5 rounded-sm hover:bg-destructive/10 text-destructive text-left cursor-pointer"
+                                            className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl hover:bg-[#FFEBEF] text-rose-700 text-left cursor-pointer transition-colors"
                                           >
                                             <Trash2 className="h-3.5 w-3.5" />
                                             <span>
                                               {row.options.length > 1
-                                                ? 'Remove option'
+                                                ? 'Remove variant'
                                                 : 'Remove step'}
                                             </span>
                                           </button>
                                         </PopoverContent>
                                       </Popover>
 
-                                      {/* Line 1: Quiet Label */}
+                                      {/* Line 1: Plain Label */}
                                       <input
-                                        ref={(el) => focusIfTargeted(el, `opt-name-${opt.id}`)}
+                                        ref={(el) => registerInputRef(el, `opt-name-${opt.id}`)}
                                         type="text"
                                         value={opt.name}
                                         onChange={(e) =>
@@ -1473,19 +1613,28 @@ export function QuickCalcOverlay({
                                             name: e.target.value,
                                           })
                                         }
+                                        onKeyDown={(e) => {
+                                          if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            inputRefs.current
+                                              .get(`opt-expr-${opt.id}`)
+                                              ?.focus();
+                                          }
+                                        }}
                                         placeholder={
                                           rIdx === 0
-                                            ? 'Starting inflow'
+                                            ? 'Starting amount'
                                             : row.options.length > 1
-                                              ? 'Option'
-                                              : 'Label'
+                                              ? 'Variant name'
+                                              : 'Step name'
                                         }
-                                        aria-label="Block label"
-                                        className="w-full pr-5 bg-transparent text-xs text-muted-foreground placeholder:text-muted-foreground/45 focus:outline-none truncate"
+                                        aria-label="Step label"
+                                        className="w-full pr-6 bg-transparent font-sans text-[12.5px] font-medium text-[#474C57] placeholder:text-[#656B78]/75 focus:outline-none truncate"
                                       />
 
                                       {/* Line 2: Operation + Value */}
                                       <input
+                                        ref={(el) => registerInputRef(el, `opt-expr-${opt.id}`)}
                                         type="text"
                                         inputMode="decimal"
                                         value={opt.expr}
@@ -1495,57 +1644,79 @@ export function QuickCalcOverlay({
                                           })
                                         }
                                         onKeyDown={(e) => {
-                                          if (e.key === 'Enter' && rIdx === tree.rows.length - 1) {
+                                          if (e.key === 'Enter') {
                                             e.preventDefault();
-                                            handleAddNextLayer(tree.id);
+                                            const nextRow = tree.rows[rIdx + 1];
+                                            if (nextRow && nextRow.options.length > 0) {
+                                              const nextOpt =
+                                                nextRow.options[
+                                                  Math.min(optIdx, nextRow.options.length - 1)
+                                                ];
+                                              inputRefs.current
+                                                .get(`opt-expr-${nextOpt.id}`)
+                                                ?.focus();
+                                            } else {
+                                              handleAddNextLayer(tree.id);
+                                            }
                                           }
                                         }}
-                                        placeholder={rIdx === 0 ? '+8000' : '-350 or -22%'}
-                                        aria-label="Block value and operation"
+                                        placeholder={rIdx === 0 ? '0' : '-0 or -0%'}
+                                        aria-label="Step amount or formula"
                                         className={cn(
-                                          'w-full mt-0.5 bg-transparent font-mono tabular-nums text-base font-medium placeholder:text-muted-foreground/35 focus:outline-none',
+                                          'w-full mt-1 bg-transparent font-mono tabular-nums text-[17px] font-medium placeholder:text-[#656B78]/50 focus:outline-none',
                                           valueTone,
                                         )}
                                       />
 
-                                      {/* Whisper-quiet computed hint only when useful */}
-                                      {subHint && (
-                                        <div className="mt-0.5 text-[11px] font-mono tabular-nums text-muted-foreground/75 truncate">
-                                          {subHint}
+                                      {/* Quiet computed result for % or math formulas (or Skipped indicator) */}
+                                      {isMuted ? (
+                                        <div className="mt-1 text-xs font-medium text-[#656B78]">
+                                          Skipped
                                         </div>
+                                      ) : (
+                                        subHint && (
+                                          <div className="mt-1 text-xs font-sans tabular-nums text-[#656B78] truncate">
+                                            {subHint}
+                                          </div>
+                                        )
                                       )}
                                     </div>
                                   );
                                 })}
                               </div>
 
-                              {/* Quiet ghost + on the right edge to add a parallel alternative */}
+                              {/* Quiet fill-less "+" that smoothly morphs into a tonal pill with "Add variant" on hover */}
                               <button
                                 type="button"
                                 onClick={() => handleAddAlternative(tree.id, row.id)}
-                                title="Add alternative to this step"
-                                aria-label="Add alternative to this step"
-                                className="absolute left-full ml-2.5 h-6 w-6 rounded-full border border-dashed border-border text-muted-foreground/55 opacity-55 hover:opacity-100 hover:border-foreground/40 hover:text-foreground hover:bg-card inline-flex items-center justify-center transition-all cursor-pointer"
+                                title="Branch this step with another variant to compare"
+                                aria-label="Add variant to this step"
+                                className="group/addvar absolute left-full ml-2.5 h-8 px-2 hover:px-3 focus-visible:px-3 rounded-full bg-transparent hover:bg-[#F4F3EF] focus-visible:bg-[#F4F3EF] text-xs font-medium text-[#656B78]/65 hover:text-[#16181D] focus-visible:text-[#16181D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16181D]/20 inline-flex items-center whitespace-nowrap transition-[background-color,color,padding] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.985] cursor-pointer"
                               >
-                                <Plus className="h-3 w-3" />
+                                <Plus className="h-4 w-4 shrink-0" />
+                                <span className="inline-grid grid-cols-[0fr] group-hover/addvar:grid-cols-[1fr] group-focus-visible/addvar:grid-cols-[1fr] transition-[grid-template-columns] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]">
+                                  <span className="overflow-hidden opacity-0 -translate-x-1 group-hover/addvar:opacity-100 group-hover/addvar:translate-x-0 group-focus-visible/addvar:opacity-100 group-focus-visible/addvar:translate-x-0 transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]">
+                                    <span className="pl-1.5">Add variant</span>
+                                  </span>
+                                </span>
                               </button>
                             </div>
                           );
                         })}
                       </div>
 
-                      {/* Bottom Stem + Quiet Add Next Step Button */}
+                      {/* Bottom Stem + Add Step Pill */}
                       <div className="flex flex-col items-center">
-                        <div className="h-6 w-px bg-border" />
+                        <div className="h-7 w-[1.5px] bg-[#D4D1C8]" />
                         <button
                           type="button"
                           onClick={() => handleAddNextLayer(tree.id)}
                           title="Add next step below"
                           aria-label="Add next step below"
-                          className="h-7 px-2.5 rounded-full border border-dashed border-border bg-background/80 text-xs text-muted-foreground hover:text-foreground hover:border-foreground/40 hover:bg-card inline-flex items-center gap-1 transition-all cursor-pointer"
+                          className="h-8 px-3.5 rounded-full bg-[#F4F3EF] text-[12.5px] font-semibold text-[#16181D] hover:bg-[#ECEAE4] inline-flex items-center gap-1.5 transition-all duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.985] cursor-pointer"
                         >
-                          <Plus className="h-3 w-3" />
-                          <span>Step</span>
+                          <Plus className="h-3.5 w-3.5 text-[#474C57]" />
+                          <span>Add step</span>
                         </button>
                       </div>
                     </div>
@@ -1553,59 +1724,63 @@ export function QuickCalcOverlay({
                 })}
               </div>
 
-              {/* Ultra-quiet syntax hint only when board is blank */}
+              {/* Plain-language tip + 1-click Example when board is blank */}
               {isBlankState && (
-                <p className="relative z-10 mt-6 text-xs text-muted-foreground/70 text-center max-w-sm leading-relaxed">
-                  Type <span className="font-mono text-foreground/80">+8000</span> for inflow,{' '}
-                  <span className="font-mono text-foreground/80">-22%</span> for tax, or{' '}
-                  <span className="font-mono text-foreground/80">-4800/12</span> for expenses.
-                  Use <span className="font-mono">New flow</span> to compare a completely separate tree on the same range.
-                </p>
+                <div className="relative z-10 mt-8 rounded-2xl bg-[#F4F3EF] px-5 py-4 max-w-md text-center space-y-3">
+                  <p className="text-[13px] text-[#474C57] leading-relaxed">
+                    Enter a starting number, then press{' '}
+                    <span className="font-semibold text-[#16181D]">Enter</span> to add steps using{' '}
+                    <span className="font-mono text-xs text-[#16181D]">+</span>,{' '}
+                    <span className="font-mono text-xs text-[#16181D]">-</span>,{' '}
+                    <span className="font-mono text-xs text-[#16181D]">%</span>, or math like{' '}
+                    <span className="font-mono text-xs text-[#16181D]">a/b</span>. Use{' '}
+                    <span className="font-semibold text-[#16181D]">Add variant</span> to branch a
+                    step, or <span className="font-semibold text-[#16181D]">New scenario</span> to
+                    compare paths side by side.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleLoadSample}
+                    className="inline-flex items-center gap-1.5 h-8 px-4 rounded-full bg-white text-[12.5px] font-semibold text-[#16181D] shadow-[0_1px_4px_rgba(22,24,29,0.08)] hover:bg-[#ECEAE4] transition-all duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.985] cursor-pointer"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-[#0369A1]" />
+                    <span>Try example</span>
+                  </button>
+                </div>
               )}
             </div>
           </div>
 
-          {/* RIGHT: Shared Final Range Axis + Unified Operations Comparison List */}
+          {/* RIGHT: Open Porcelain Summary & Comparison Panel */}
           <aside
-            className="min-h-0 flex flex-col bg-card/30 overflow-hidden"
-            aria-label="Final outcomes comparison"
+            className="min-h-0 flex flex-col bg-[#FCFCFA] overflow-hidden"
+            aria-label="Final result comparison"
           >
-            {/* Range Header & Visual Scale */}
-            <div className="px-5 pt-4 pb-3.5 border-b border-border/80 space-y-3 shrink-0">
+            {/* Top Summary Card & Controls */}
+            <div className="px-6 pt-5 pb-4 space-y-3.5 shrink-0">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-baseline gap-2">
-                  <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                    Left with
-                  </span>
-                  {cadenceEnabled && (
-                    <span className="text-[11px] font-mono text-muted-foreground">
-                      /{targetPeriod === 'monthly' ? 'mo' : 'yr'}
-                    </span>
-                  )}
-                </div>
+                <h2 className="font-sans text-sm font-semibold tracking-[-0.01em] text-[#16181D]">
+                  Final result
+                </h2>
 
                 <div className="flex items-center gap-2">
                   {computed.outcomes.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => setSortByAmount(prev => !prev)}
-                      title="Switch between flow order and grouping by final amount"
-                      className={cn(
-                        'inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded transition-colors cursor-pointer',
-                        sortByAmount
-                          ? 'bg-secondary text-foreground font-medium'
-                          : 'text-muted-foreground hover:text-foreground',
-                      )}
-                    >
-                      <ArrowUpDown className="h-3 w-3" />
-                      <span>{sortByAmount ? 'By amount' : 'Flow order'}</span>
-                    </button>
+                    <SegmentedControl
+                      size="xs"
+                      ariaLabel="Sort outcomes"
+                      value={sortByAmount ? 'amount' : 'path'}
+                      onValueChange={(val) => setSortByAmount(val === 'amount')}
+                      options={[
+                        { value: 'path', label: 'By path' },
+                        { value: 'amount', label: 'By amount' },
+                      ]}
+                    />
                   )}
                   {effectivePinnedKey && (
                     <button
                       type="button"
                       onClick={() => setPinnedComboKey(null)}
-                      className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer"
+                      className="inline-flex items-center gap-1 h-7 px-2.5 rounded-full bg-[#F4F3EF] text-xs font-medium text-[#474C57] hover:bg-[#ECEAE4] hover:text-[#16181D] cursor-pointer transition-colors"
                     >
                       <PinOff className="h-3 w-3" />
                       <span>Unpin</span>
@@ -1614,170 +1789,178 @@ export function QuickCalcOverlay({
                 </div>
               </div>
 
-              {/* Single-path clean readout vs Multi-option Shared Range Axis */}
-              {computed.outcomes.length <= 1 ? (
-                <div className="space-y-1">
-                  <div
-                    className={cn(
-                      'text-2xl font-semibold font-mono tabular-nums tracking-tight',
-                      (computed.outcomes[0]?.running ?? 0) < 0
-                        ? 'text-destructive'
-                        : 'text-foreground',
-                    )}
-                  >
-                    {formatCurrency(computed.outcomes[0]?.running ?? 0, baseCurrency)}
-                  </div>
-                  {(computed.outcomes[0]?.grossInflow ?? 0) > 0 && (
-                    <p className="text-xs font-mono tabular-nums text-muted-foreground">
-                      {computed.outcomes[0].keptPct.toFixed(0)}% of{' '}
-                      {formatCompactCurrency(computed.outcomes[0].grossInflow, baseCurrency)} kept
-                    </p>
-                  )}
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {/* Overall Range Readout across ALL trees */}
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-base font-semibold font-mono tabular-nums tracking-tight text-foreground">
-                      {Math.abs(computed.finalMax - computed.finalMin) < 0.01
-                        ? formatCompactCurrency(computed.finalMax, baseCurrency)
-                        : `${formatCompactCurrency(computed.finalMin, baseCurrency)} – ${formatCompactCurrency(computed.finalMax, baseCurrency)}`}
-                    </span>
-                    <span className="text-xs text-muted-foreground tabular-nums">
-                      {computed.totalCombinations} options
-                    </span>
-                  </div>
-
-                  {/* Shared Horizontal Range Axis */}
-                  <div className="pt-2 pb-1 px-1.5">
+              {/* Focal Result Container (M3 Pastel Wash) */}
+              <div className={cn('rounded-2xl p-4 transition-colors duration-250', resultCardTone)}>
+                {computed.outcomes.length <= 1 ? (
+                  <div className="space-y-1">
                     <div
-                      className="relative w-full"
-                      style={{ height: `${22 + maxDotLane * 11}px` }}
+                      className={cn(
+                        'font-sans text-3xl leading-[1.1] font-bold tabular-nums tracking-[-0.03em]',
+                        (singleOutcome?.running ?? 0) < 0
+                          ? 'text-rose-700'
+                          : hasAnyEnteredValue
+                            ? 'text-emerald-800'
+                            : 'text-[#16181D]',
+                      )}
                     >
-                      <div className="absolute left-0 right-0 bottom-2.5 h-px bg-border" />
-                      <div className="absolute left-0 bottom-1.5 h-2 w-px bg-border" />
-                      <div className="absolute right-0 bottom-1.5 h-2 w-px bg-border" />
-
-                      {rangeDots.map(({ outcome, lane }) => {
-                        const isPinned = effectivePinnedKey === outcome.globalKey;
-                        const isHovered = hoveredComboKey === outcome.globalKey;
-                        const matchesHoveredOpt = hoveredOptId
-                          ? outcome.picks.some(p => p.optId === hoveredOptId)
-                          : false;
-                        const matchesHoveredTree =
-                          !activeTraceKey && !hoveredOptId && hoveredTreeId === outcome.treeId;
-                        const isLit =
-                          isHovered ||
-                          isPinned ||
-                          (!activeTraceKey && (matchesHoveredOpt || matchesHoveredTree));
-                        const isDimmed =
-                          (Boolean(activeTraceKey) && !isHovered && !isPinned) ||
-                          (Boolean(!activeTraceKey && hoveredOptId) && !matchesHoveredOpt) ||
-                          (Boolean(!activeTraceKey && !hoveredOptId && hoveredTreeId) &&
-                            !matchesHoveredTree);
-
-                        const accent =
-                          outcome.running < 0
-                            ? 'var(--destructive)'
-                            : getTreeAccent(outcome.treeIndex, multiTree);
-
-                        const diverging = outcome.picks
-                          .filter(p => p.isMulti)
-                          .map(p => p.optName)
-                          .join(' · ');
-                        const tooltipLabel = multiTree
-                          ? diverging
-                            ? `${outcome.treeName} · ${diverging}`
-                            : outcome.treeName
-                          : diverging || 'Path';
-
-                        return (
-                          <button
-                            key={outcome.globalKey}
-                            type="button"
-                            onMouseEnter={() => setHoveredComboKey(outcome.globalKey)}
-                            onMouseLeave={() => {
-                              if (hoveredComboKey === outcome.globalKey) setHoveredComboKey(null);
-                            }}
-                            onClick={() =>
-                              setPinnedComboKey(prev =>
-                                prev === outcome.globalKey ? null : outcome.globalKey,
-                              )
-                            }
-                            title={`${tooltipLabel}: ${formatCurrency(outcome.running, baseCurrency)}`}
-                            aria-label={`${tooltipLabel}: ${formatCurrency(outcome.running, baseCurrency)}`}
-                            style={{
-                              left: `${outcome.rangePositionPct}%`,
-                              bottom: `${6 + lane * 11}px`,
-                              borderColor: accent,
-                              backgroundColor: isLit ? accent : 'var(--background)',
-                            }}
-                            className={cn(
-                              'absolute -translate-x-1/2 h-2.5 w-2.5 rounded-full border-[1.5px] transition-all cursor-pointer focus:outline-none',
-                              isLit ? 'scale-125 z-20' : 'z-10 hover:scale-110',
-                              isPinned && 'ring-2 ring-foreground/25',
-                              isDimmed && 'opacity-20',
-                            )}
-                          />
-                        );
-                      })}
+                      {formatCurrency(singleOutcome?.running ?? 0, baseCurrency)}
                     </div>
-
-                    <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-muted-foreground/80">
-                      <span>{formatCompactCurrency(computed.finalMin, baseCurrency)}</span>
-                      <span>{formatCompactCurrency(computed.finalMax, baseCurrency)}</span>
-                    </div>
+                    {(singleOutcome?.grossInflow ?? 0) > 0 && (
+                      <p className="text-[12.5px] font-medium tabular-nums text-[#16181D]/75">
+                        {singleOutcome!.keptPct.toFixed(0)}% of{' '}
+                        {formatCompactCurrency(singleOutcome!.grossInflow, baseCurrency)} left
+                      </p>
+                    )}
                   </div>
-
-                  {/* Quiet Tree Legend (only when >= 2 trees exist; hover to isolate tree) */}
-                  {multiTree && (
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5">
-                      {trees.map((tree, tIdx) => {
-                        const accent = getTreeAccent(tIdx, true);
-                        const name =
-                          tree.name.trim() || `Flow ${String.fromCharCode(65 + (tIdx % 26))}`;
-                        const active = hoveredTreeId === tree.id;
-                        return (
-                          <button
-                            key={tree.id}
-                            type="button"
-                            onMouseEnter={() => setHoveredTreeId(tree.id)}
-                            onMouseLeave={() => {
-                              if (hoveredTreeId === tree.id) setHoveredTreeId(null);
-                            }}
-                            className={cn(
-                              'inline-flex items-center gap-1.5 text-[11px] text-muted-foreground hover:text-foreground transition-opacity cursor-pointer',
-                              hoveredTreeId && !active && 'opacity-40',
-                            )}
-                          >
-                            <span
-                              className="h-2 w-2 rounded-full shrink-0"
-                              style={{ backgroundColor: accent }}
-                            />
-                            <span>{name}</span>
-                          </button>
-                        );
-                      })}
+                ) : (
+                  <div className="space-y-3">
+                    {/* Overall Range Readout across ALL scenarios */}
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span
+                        className={cn(
+                          'font-sans text-[23px] leading-tight font-bold tabular-nums tracking-[-0.022em]',
+                          computed.finalMax < 0 ? 'text-rose-700' : 'text-[#16181D]',
+                        )}
+                      >
+                        {Math.abs(computed.finalMax - computed.finalMin) < 0.01
+                          ? formatCompactCurrency(computed.finalMax, baseCurrency)
+                          : `${formatCompactCurrency(computed.finalMin, baseCurrency)} – ${formatCompactCurrency(computed.finalMax, baseCurrency)}`}
+                      </span>
+                      <span className="text-xs font-semibold text-[#16181D]/75 tabular-nums shrink-0">
+                        {computed.totalCombinations} paths
+                      </span>
                     </div>
-                  )}
-                </div>
-              )}
+
+                    {/* Shared Horizontal Range Axis */}
+                    <div className="pt-1.5 pb-0.5 px-1">
+                      <div
+                        className="relative w-full"
+                        style={{ height: `${22 + maxDotLane * 11}px` }}
+                      >
+                        <div className="absolute left-0 right-0 bottom-2.5 h-[1.5px] bg-[#16181D]/15 rounded-full" />
+                        <div className="absolute left-0 bottom-1.5 h-2.5 w-[1.5px] bg-[#16181D]/20 rounded-full" />
+                        <div className="absolute right-0 bottom-1.5 h-2.5 w-[1.5px] bg-[#16181D]/20 rounded-full" />
+
+                        {rangeDots.map(({ outcome, lane }) => {
+                          const isPinned = effectivePinnedKey === outcome.globalKey;
+                          const isHovered = hoveredComboKey === outcome.globalKey;
+                          const matchesHoveredOpt = hoveredOptId
+                            ? outcome.picks.some(p => p.optId === hoveredOptId)
+                            : false;
+                          const matchesHoveredTree =
+                            !activeTraceKey && !hoveredOptId && hoveredTreeId === outcome.treeId;
+                          const isLit =
+                            isHovered ||
+                            isPinned ||
+                            (!activeTraceKey && (matchesHoveredOpt || matchesHoveredTree));
+                          const isDimmed =
+                            (Boolean(activeTraceKey) && !isHovered && !isPinned) ||
+                            (Boolean(!activeTraceKey && hoveredOptId) && !matchesHoveredOpt) ||
+                            (Boolean(!activeTraceKey && !hoveredOptId && hoveredTreeId) &&
+                              !matchesHoveredTree);
+
+                          const accent =
+                            outcome.running < 0
+                              ? '#BE123C'
+                              : getScenarioAccent(outcome.treeIndex, multiScenario);
+
+                          const diverging = outcome.picks
+                            .filter(p => p.isMulti)
+                            .map(p => p.optName)
+                            .join(' · ');
+                          const tooltipLabel = multiScenario
+                            ? diverging
+                              ? `${outcome.treeName} · ${diverging}`
+                              : outcome.treeName
+                            : diverging || 'Path';
+
+                          return (
+                            <button
+                              key={outcome.globalKey}
+                              type="button"
+                              onMouseEnter={() => setHoveredComboKey(outcome.globalKey)}
+                              onMouseLeave={() => {
+                                if (hoveredComboKey === outcome.globalKey) setHoveredComboKey(null);
+                              }}
+                              onClick={() =>
+                                setPinnedComboKey(prev =>
+                                  prev === outcome.globalKey ? null : outcome.globalKey,
+                                )
+                              }
+                              title={`${tooltipLabel}: ${formatCurrency(outcome.running, baseCurrency)}`}
+                              aria-label={`${tooltipLabel}: ${formatCurrency(outcome.running, baseCurrency)}`}
+                              style={{
+                                left: `${outcome.rangePositionPct}%`,
+                                bottom: `${6 + lane * 11}px`,
+                                borderColor: accent,
+                                backgroundColor: isLit ? accent : '#FFFFFF',
+                              }}
+                              className={cn(
+                                'absolute -translate-x-1/2 h-3 w-3 rounded-full border-2 transition-all cursor-pointer focus:outline-none',
+                                isLit ? 'scale-125 z-20' : 'z-10 hover:scale-110',
+                                isPinned && 'ring-2 ring-[#16181D]/25',
+                                isDimmed && 'opacity-20',
+                              )}
+                            />
+                          );
+                        })}
+                      </div>
+
+                      <div className="flex items-center justify-between text-xs font-sans font-medium tabular-nums text-[#16181D]/75">
+                        <span>{formatCompactCurrency(computed.finalMin, baseCurrency)}</span>
+                        <span>{formatCompactCurrency(computed.finalMax, baseCurrency)}</span>
+                      </div>
+                    </div>
+
+                    {/* Scenario Legend (only when >= 2 scenarios exist; hover to isolate) */}
+                    {multiScenario && (
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5">
+                        {trees.map((tree, tIdx) => {
+                          const accent = getScenarioAccent(tIdx, true);
+                          const name = tree.name.trim() || getFallbackScenarioName(tIdx);
+                          const active = hoveredTreeId === tree.id;
+                          return (
+                            <button
+                              key={tree.id}
+                              type="button"
+                              onMouseEnter={() => setHoveredTreeId(tree.id)}
+                              onMouseLeave={() => {
+                                if (hoveredTreeId === tree.id) setHoveredTreeId(null);
+                              }}
+                              className={cn(
+                                'inline-flex items-center gap-1.5 text-xs font-medium text-[#16181D]/80 hover:text-[#16181D] transition-opacity cursor-pointer',
+                                hoveredTreeId && !active && 'opacity-40',
+                              )}
+                            >
+                              <span
+                                className="h-2 w-2 rounded-full shrink-0"
+                                style={{ backgroundColor: accent }}
+                              />
+                              <span>{name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
 
-            {/* Quiet Flat Hairline Comparison & Operations List */}
-            <div className="flex-1 min-h-0 overflow-y-auto px-5 py-2">
+            {/* Outcomes / Steps Breakdown List */}
+            <div className="flex-1 min-h-0 overflow-y-auto px-6 pb-5">
               {computed.truncated && (
-                <p className="py-2 text-xs text-muted-foreground border-b border-border/60">
-                  Showing first {computed.outcomes.length} of {computed.totalCombinations} options. Mute alternatives via ⋯ to narrow down.
+                <p className="mb-2.5 px-3 py-2 rounded-xl bg-[#F4F3EF] text-xs text-[#474C57]">
+                  Showing first {computed.outcomes.length} of {computed.totalCombinations} paths.
+                  Skip variants via ⋯ to narrow down.
                 </p>
               )}
 
               {computed.outcomes.length <= 1 ? (
-                <div className="py-3 space-y-3">
-                  {/* Still list operations cleanly even for a single path */}
-                  {(computed.outcomes[0]?.operations.length ?? 0) > 0 && (
-                    <div className="divide-y divide-border/50">
-                      {computed.outcomes[0].operations.map((op) => (
+                <div className="space-y-3">
+                  {(singleOutcome?.operations.length ?? 0) > 0 && (
+                    <div className="space-y-1">
+                      {singleOutcome!.operations.map((op) => (
                         <div
                           key={`${op.rowId}-${op.optId}`}
                           onMouseEnter={() => setHoveredOptId(op.optId)}
@@ -1785,25 +1968,23 @@ export function QuickCalcOverlay({
                             if (hoveredOptId === op.optId) setHoveredOptId(null);
                           }}
                           className={cn(
-                            'flex items-baseline justify-between gap-3 py-2 px-2 -mx-2 rounded-md transition-colors',
-                            hoveredOptId === op.optId && 'bg-muted/60',
+                            'flex items-baseline justify-between gap-3 py-2.5 px-3 rounded-xl transition-colors duration-150',
+                            hoveredOptId === op.optId ? 'bg-[#F4F3EF]' : 'hover:bg-[#F4F3EF]/75',
                           )}
                         >
-                          <span className="text-xs text-muted-foreground truncate">
+                          <span className="text-[13px] font-medium text-[#474C57] truncate">
                             {op.name}
                           </span>
-                          <div className="flex items-baseline gap-2 shrink-0 font-mono tabular-nums">
+                          <div className="flex items-baseline gap-2 shrink-0 tabular-nums">
                             {op.kind === 'percent' && (
-                              <span className="text-[11px] text-muted-foreground">
+                              <span className="text-xs font-mono text-[#656B78]">
                                 {op.expr}
                               </span>
                             )}
                             <span
                               className={cn(
-                                'text-xs font-medium',
-                                op.delta > 0
-                                  ? 'text-emerald-700 dark:text-emerald-400'
-                                  : 'text-foreground',
+                                'text-[13.5px] font-semibold font-sans',
+                                op.delta > 0 ? 'text-emerald-700' : 'text-[#16181D]',
                               )}
                             >
                               {formatSignedCompact(op.delta, baseCurrency)}
@@ -1814,17 +1995,19 @@ export function QuickCalcOverlay({
                     </div>
                   )}
 
-                  <p className="text-xs text-muted-foreground leading-relaxed">
-                    Click <span className="font-mono text-foreground">+</span> next to a step for alternatives, or{' '}
-                    <span className="font-mono text-foreground">New flow</span> to add another independent tree.
-                  </p>
+                  {!hasAnyEnteredValue && (
+                    <p className="px-1 text-[12.5px] text-[#656B78] leading-relaxed">
+                      Hover any step on the canvas once you add values to see the running total
+                      along its connectors.
+                    </p>
+                  )}
                 </div>
               ) : (
-                <div className="divide-y divide-border/50">
+                <div className="space-y-1.5">
                   {displayedOutcomes.map((outcome) => {
                     const divergingPicks = outcome.picks.filter(p => p.isMulti);
                     const divergingLabel = divergingPicks.map(p => p.optName).join(' · ');
-                    const pathTitle = multiTree
+                    const pathTitle = multiScenario
                       ? divergingLabel
                         ? `${outcome.treeName} · ${divergingLabel}`
                         : outcome.treeName
@@ -1858,8 +2041,8 @@ export function QuickCalcOverlay({
                       : 0;
 
                     const accent = isNeg
-                      ? 'var(--destructive)'
-                      : getTreeAccent(outcome.treeIndex, multiTree);
+                      ? '#BE123C'
+                      : getScenarioAccent(outcome.treeIndex, multiScenario);
 
                     return (
                       <button
@@ -1875,43 +2058,43 @@ export function QuickCalcOverlay({
                           )
                         }
                         className={cn(
-                          'w-full text-left py-2.5 px-2 -mx-2 rounded-md transition-all cursor-pointer space-y-1 focus:outline-none',
-                          isLit && 'bg-muted/60',
+                          'w-full text-left py-2.5 px-3 rounded-xl transition-all duration-150 cursor-pointer space-y-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#16181D]/20',
+                          isLit ? 'bg-[#F4F3EF]' : 'hover:bg-[#F4F3EF]/75',
                           isDimmed && 'opacity-35',
                         )}
                       >
-                        {/* Primary line: tree + path + final amount */}
+                        {/* Primary line: scenario + path + final amount */}
                         <div className="flex items-baseline justify-between gap-3">
                           <div className="flex items-center gap-1.5 min-w-0">
                             {isPinned ? (
-                              <Pin className="h-3 w-3 shrink-0 text-foreground" />
-                            ) : multiTree ? (
+                              <Pin className="h-3.5 w-3.5 shrink-0 text-[#16181D]" />
+                            ) : multiScenario ? (
                               <span
-                                className="h-1.5 w-1.5 rounded-full shrink-0"
+                                className="h-2 w-2 rounded-full shrink-0"
                                 style={{ backgroundColor: accent }}
                               />
                             ) : null}
-                            <span className="text-xs font-medium text-foreground truncate">
+                            <span className="text-[13px] font-semibold text-[#16181D] truncate">
                               {pathTitle}
                             </span>
                           </div>
 
-                          <div className="flex items-baseline gap-2 shrink-0 font-mono tabular-nums">
+                          <div className="flex items-baseline gap-2 shrink-0 font-sans tabular-nums">
                             {showDelta && (
-                              <span className="text-[11px] text-muted-foreground">
+                              <span className="text-xs font-medium text-[#656B78]">
                                 {formatSignedCompact(deltaVsPinned, baseCurrency)}
                               </span>
                             )}
                             <span
                               className={cn(
-                                'text-sm font-medium',
-                                isNeg ? 'text-destructive' : 'text-foreground',
+                                'text-sm font-bold',
+                                isNeg ? 'text-rose-700' : 'text-[#16181D]',
                               )}
                             >
                               {formatCompactCurrency(outcome.running, baseCurrency)}
                             </span>
                             {outcome.grossInflow > 0 && (
-                              <span className="text-[11px] text-muted-foreground w-8 text-right">
+                              <span className="text-xs font-medium text-[#656B78] w-8 text-right">
                                 {outcome.keptPct.toFixed(0)}%
                               </span>
                             )}
@@ -1920,19 +2103,19 @@ export function QuickCalcOverlay({
 
                         {/* Secondary quiet operations chain */}
                         {opsLine && (
-                          <div className="text-[11px] font-mono tabular-nums text-muted-foreground/75 truncate">
+                          <div className="text-xs font-mono tabular-nums text-[#656B78] truncate">
                             {opsLine}
                           </div>
                         )}
 
-                        {/* Razor-thin shared range track showing relative position */}
-                        <div className="relative h-[2px] w-full rounded-full bg-border/70 overflow-hidden pt-0.5">
+                        {/* Thin shared range track showing relative position */}
+                        <div className="relative h-[3px] w-full rounded-full bg-[#16181D]/10 overflow-hidden">
                           <div
-                            className="absolute inset-y-0 left-0 rounded-full transition-[width] duration-150"
+                            className="absolute inset-y-0 left-0 rounded-full transition-[width] duration-180"
                             style={{
                               width: `${Math.max(4, outcome.rangePositionPct)}%`,
                               backgroundColor: accent,
-                              opacity: isLit ? 1 : 0.48,
+                              opacity: isLit ? 1 : 0.5,
                             }}
                           />
                         </div>
@@ -1943,15 +2126,15 @@ export function QuickCalcOverlay({
               )}
 
               {computed.outcomes.length > INITIAL_VISIBLE_OUTCOMES && (
-                <div className="pt-3 pb-2 text-center">
+                <div className="pt-3 pb-1 text-center">
                   <button
                     type="button"
                     onClick={() => setShowAllOutcomes(prev => !prev)}
-                    className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-2 cursor-pointer"
+                    className="inline-flex items-center h-8 px-3.5 rounded-full bg-[#F4F3EF] text-xs font-semibold text-[#16181D] hover:bg-[#ECEAE4] transition-colors cursor-pointer"
                   >
                     {showAllOutcomes
                       ? `Show first ${INITIAL_VISIBLE_OUTCOMES}`
-                      : `Show all ${computed.outcomes.length} options`}
+                      : `Show all ${computed.outcomes.length} paths`}
                   </button>
                 </div>
               )}

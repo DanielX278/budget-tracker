@@ -11,6 +11,7 @@ export interface EstimateRecurringContext {
   project?: Pick<Project, 'id' | 'endDate'>;
   recurringTransactions: RecurringTransaction[];
   transactions: Transaction[];
+  now?: Date;
 }
 
 export interface AbsorbedOverdraftEntry {
@@ -94,6 +95,7 @@ export function getEstimateBudgetCalculations(
           allProjectItems,
           recurringContext.transactions,
           baseCurrency,
+          recurringContext.now,
         ),
       )
     : [];

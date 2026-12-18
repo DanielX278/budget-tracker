@@ -1,6 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
 import {
-  Archive,
   ArchiveRestore,
   ArrowDownRight,
   ArrowLeft,
@@ -406,7 +405,6 @@ export function ProjectWorkspace({
     [project, projectItems, transactions, recurringTransactions, baseCurrency],
   );
 
-  const canArchive = stats.unpaid === 0;
   const allThisProjectItems = useMemo(
     () => projectItems.filter((i) => i.projectId === project.id),
     [projectItems, project.id],
@@ -1147,26 +1145,42 @@ export function ProjectWorkspace({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {(!project.archived && canArchive) || project.archived ? (
+          {visibleBudgets.length === 0 && (
+            <>
+              {!hasEmergencyBudget && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => onAddEmergencyBuffer(project)}
+                  className="h-8 bg-transparent text-foreground hover:bg-rose-100/90 hover:text-rose-800"
+                >
+                  <ShieldAlert className="h-3.5 w-3.5" />
+                  Add emergency buffer
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={onOpenAddBudgetDialog}
+                className="h-8"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add budget
+              </Button>
+            </>
+          )}
+
+          {project.archived && (
             <Button
               size="sm"
               variant="secondary"
               onClick={() => onToggleArchiveProject(project)}
               className="h-8"
             >
-              {project.archived ? (
-                <>
-                  <ArchiveRestore className="h-3.5 w-3.5" />
-                  Restore
-                </>
-              ) : (
-                <>
-                  <Archive className="h-3.5 w-3.5" />
-                  Archive
-                </>
-              )}
+              <ArchiveRestore className="h-3.5 w-3.5" />
+              Restore
             </Button>
-          ) : null}
+          )}
 
           <Popover open={infoOpen} onOpenChange={setInfoOpen}>
             <PopoverTrigger asChild>
@@ -1425,39 +1439,35 @@ export function ProjectWorkspace({
       </section>
 
       {/* Split-Across-the-Seam Budgets */}
-      <section aria-label="Budgets" className="mt-7 space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-1">
-          <h2 className="text-lg font-semibold tracking-tight text-foreground">
-            Budgets
-          </h2>
-          <div className="flex flex-wrap items-center gap-2">
-            {!hasEmergencyBudget && (
+      {visibleBudgets.length > 0 && (
+        <section aria-label="Budgets" className="mt-7 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+            <h2 className="text-lg font-semibold tracking-tight text-foreground">
+              Budgets
+            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              {!hasEmergencyBudget && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => onAddEmergencyBuffer(project)}
+                  className="bg-transparent text-foreground hover:bg-rose-100/90 hover:text-rose-800"
+                >
+                  <ShieldAlert className="h-3.5 w-3.5" />
+                  Add emergency buffer
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="secondary"
-                onClick={() => onAddEmergencyBuffer(project)}
-                className="bg-rose-50/90 text-rose-800 hover:bg-rose-100/90"
+                onClick={onOpenAddBudgetDialog}
               >
-                <ShieldAlert className="h-3.5 w-3.5 text-rose-700" />
-                Add buffer
+                <Plus className="h-3.5 w-3.5" />
+                Add budget
               </Button>
-            )}
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={onOpenAddBudgetDialog}
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Add budget
-            </Button>
+            </div>
           </div>
-        </div>
 
-        {visibleBudgets.length === 0 ? (
-          <p className="text-xs text-muted-foreground text-center py-5">
-            No budgets yet.
-          </p>
-        ) : (
           <div className="space-y-3">
             {visibleBudgets.map((budget) => {
               const calc = getEstimateBudgetCalculations(
@@ -1513,8 +1523,8 @@ export function ProjectWorkspace({
               );
             })}
           </div>
-        )}
-      </section>
+        </section>
+      )}
 
       {/* 3-Stage Flow Mode: Ideas Zone (Zero Cash Impact) */}
       {forecastMode === 'stages' && (

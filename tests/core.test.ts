@@ -3605,6 +3605,7 @@ test('project-recurring computes open-ended, bounded, project-inherited bounds, 
     project,
     recurringTransactions: [openEndedRule, boundedRule],
     transactions: txs,
+    now: refNow,
   });
   assert.equal(estCalc.subItems.length, 0); // recurring payments grouped, not duplicated
   assert.equal(estCalc.nestedRecurringSummaries.length, 1);
