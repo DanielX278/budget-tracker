@@ -53,6 +53,19 @@ export function getOrCreateVaultId(): string {
   return created;
 }
 
+/**
+ * Adopts an existing `vaultId` discovered in a reconnected folder's `vault/meta.json`
+ * so a new browser or Mac stays paired with an already-linked phone automatically.
+ */
+export function adoptVaultId(vaultId: string): string {
+  const cleaned = vaultId.trim();
+  if (!cleaned) return getOrCreateVaultId();
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem(VAULT_ID_KEY, cleaned);
+  }
+  return cleaned;
+}
+
 export function getDesktopLabel(): string {
   if (typeof localStorage === 'undefined') return detectDefaultDesktopLabel();
   const saved = localStorage.getItem(DESKTOP_LABEL_KEY)?.trim();

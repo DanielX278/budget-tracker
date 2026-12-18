@@ -27,6 +27,7 @@ import {
   type FsDirectoryHandle,
   type VaultConnectionStatus,
 } from './vaultFolderSync';
+import { adoptVaultId } from './pairingQr';
 import {
   getGoogleDriveClientId,
   setGoogleDriveClientId,
@@ -515,6 +516,9 @@ export function useSyncCoordinator(params: SyncCoordinatorParams): SyncCoordinat
       // Check whether this folder already contains an existing `vault/budget.sqlite`
       const existing = await readVaultSnapshot(handle);
       if (existing) {
+        if (existing.meta?.vaultId?.trim()) {
+          adoptVaultId(existing.meta.vaultId);
+        }
         setVaultStatus('connected');
         setPendingDiskVault({
           folderName: handle.name,
@@ -548,6 +552,9 @@ export function useSyncCoordinator(params: SyncCoordinatorParams): SyncCoordinat
     setVaultStatus('connected');
 
     const existing = await readVaultSnapshot(handle);
+    if (existing?.meta?.vaultId?.trim()) {
+      adoptVaultId(existing.meta.vaultId);
+    }
     const localSaved = getLastVaultSavedAt();
     if (existing && existing.meta?.updatedAt && (!localSaved || existing.meta.updatedAt > localSaved)) {
       setPendingDiskVault({

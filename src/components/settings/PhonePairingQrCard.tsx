@@ -23,7 +23,12 @@ export function PhonePairingQrCard({ sync }: PhonePairingQrCardProps) {
   const gdriveConnected = sync.gdriveStatus === 'connected';
   const isReady = folderConnected || gdriveConnected;
 
-  const [vaultId] = useState<string>(() => getOrCreateVaultId());
+  const vaultId = useMemo(
+    () => getOrCreateVaultId(),
+    // Re-read after connecting a folder or Drive in case an existing vaultId was adopted
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [folderConnected, gdriveConnected],
+  );
   const [label, setLabel] = useState<string>(() => getDesktopLabel());
   const [editingLabel, setEditingLabel] = useState(false);
   const [labelDraft, setLabelDraft] = useState(label);
