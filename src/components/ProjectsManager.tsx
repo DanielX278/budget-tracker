@@ -32,6 +32,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { MathInput } from '@/components/ui/MathInput';
@@ -1380,21 +1381,19 @@ export function ProjectsManager({ initialProjectId, onInitialProjectConsumed }: 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5">
                   <Label htmlFor="project-start-date">Start Date (Optional)</Label>
-                  <Input
-                    id="project-start-date"
-                    type="date"
+                  <DatePicker
+                    id="project-start-date" clearable rangeStart={projectStartDate} rangeEnd={projectEndDate} defaultMonth={projectEndDate}
                     value={projectStartDate}
-                    onChange={(e) => setProjectStartDate(e.target.value)}
+                    onChange={v => setProjectStartDate(v)}
                   />
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="project-end-date">End Date (Optional)</Label>
-                  <Input
-                    id="project-end-date"
-                    type="date"
+                  <DatePicker
+                    id="project-end-date" clearable rangeStart={projectStartDate} rangeEnd={projectEndDate} defaultMonth={projectStartDate}
                     value={projectEndDate}
-                    min={projectStartDate || undefined}
-                    onChange={(e) => setProjectEndDate(e.target.value)}
+                    minDate={projectStartDate || undefined}
+                    onChange={v => setProjectEndDate(v)}
                   />
                 </div>
               </div>
@@ -1504,11 +1503,10 @@ export function ProjectsManager({ initialProjectId, onInitialProjectConsumed }: 
               </div>
               <div className="min-w-0 space-y-1.5">
                 <Label htmlFor="budget-date">Expected Date (Optional)</Label>
-                <Input
-                  id="budget-date"
-                  type="date"
+                <DatePicker
+                  id="budget-date" clearable
                   value={budgetForm.date}
-                  onChange={(e) => setBudgetForm((f) => ({ ...f, date: e.target.value }))}
+                  onChange={v => setBudgetForm((f) => ({ ...f, date: v }))}
                 />
               </div>
             </div>
@@ -1661,11 +1659,10 @@ export function ProjectsManager({ initialProjectId, onInitialProjectConsumed }: 
                   </div>
                   <div className="min-w-0 space-y-1.5">
                     <Label htmlFor="item-date">Date (Optional)</Label>
-                    <Input
-                      id="item-date"
-                      type="date"
+                    <DatePicker
+                      id="item-date" clearable
                       value={itemForm.date}
-                      onChange={(e) => setItemForm((f) => ({ ...f, date: e.target.value }))}
+                      onChange={v => setItemForm((f) => ({ ...f, date: v }))}
                     />
                   </div>
                 </div>
@@ -1696,12 +1693,10 @@ export function ProjectsManager({ initialProjectId, onInitialProjectConsumed }: 
                       <Label htmlFor="item-paid-date" className="whitespace-nowrap text-muted-foreground text-sm">
                         Paid Date
                       </Label>
-                      <Input
+                      <DatePicker
                         id="item-paid-date"
-                        type="date"
                         value={itemForm.paidDate}
-                        onChange={(e) => setItemForm((f) => ({ ...f, paidDate: e.target.value }))}
-                        className="h-8"
+                        onChange={v => setItemForm((f) => ({ ...f, paidDate: v }))} size="sm"
                       />
                     </div>
                   )}
@@ -1804,21 +1799,19 @@ export function ProjectsManager({ initialProjectId, onInitialProjectConsumed }: 
                 <div className="grid grid-cols-2 gap-4">
                   <div className="min-w-0 space-y-1.5">
                     <Label htmlFor="rec-start-date">Start Date</Label>
-                    <Input
-                      id="rec-start-date"
-                      type="date"
+                    <DatePicker
+                      id="rec-start-date" rangeStart={recurringForm.startDate} rangeEnd={recurringForm.endDate}
                       value={recurringForm.startDate}
-                      onChange={(e) => setRecurringForm((f) => ({ ...f, startDate: e.target.value }))}
+                      onChange={v => setRecurringForm((f) => ({ ...f, startDate: v }))}
                     />
                   </div>
                   <div className="min-w-0 space-y-1.5">
                     <Label htmlFor="rec-end-date">End Date (Optional)</Label>
-                    <Input
-                      id="rec-end-date"
-                      type="date"
+                    <DatePicker
+                      id="rec-end-date" clearable rangeStart={recurringForm.startDate} rangeEnd={recurringForm.endDate} defaultMonth={recurringForm.startDate}
                       value={recurringForm.endDate}
-                      min={recurringForm.startDate || undefined}
-                      onChange={(e) => setRecurringForm((f) => ({ ...f, endDate: e.target.value }))}
+                      minDate={recurringForm.startDate || undefined}
+                      onChange={v => setRecurringForm((f) => ({ ...f, endDate: v }))}
                     />
                   </div>
                 </div>

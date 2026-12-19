@@ -12,6 +12,7 @@ import { SegmentedControl } from '@/components/ui/segmented-control';
 import { getTodayIsoDate, useRecentlySettled } from '@/lib/expense-status';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
@@ -1437,20 +1438,30 @@ export function TransactionsManager({
 
               {pastFilterPreset === 'custom' && (
                 <div className="flex items-center gap-1.5 text-xs">
-                  <Input
-                    type="date"
+                  <DatePicker
+                    size="sm"
                     aria-label="Filter start date"
+                    placeholder="Start"
                     value={customFrom}
-                    onChange={(e) => setCustomFrom(e.target.value)}
-                    className="h-8 text-xs w-32 rounded-full bg-white px-3 py-1 tabular-nums"
+                    rangeStart={customFrom}
+                    rangeEnd={customTo}
+                    maxDate={customTo || undefined}
+                    defaultMonth={customTo}
+                    onChange={setCustomFrom}
+                    className="w-36 rounded-full bg-white"
                   />
                   <span className="text-muted-foreground">to</span>
-                  <Input
-                    type="date"
+                  <DatePicker
+                    size="sm"
                     aria-label="Filter end date"
+                    placeholder="End"
                     value={customTo}
-                    onChange={(e) => setCustomTo(e.target.value)}
-                    className="h-8 text-xs w-32 rounded-full bg-white px-3 py-1 tabular-nums"
+                    rangeStart={customFrom}
+                    rangeEnd={customTo}
+                    minDate={customFrom || undefined}
+                    defaultMonth={customFrom}
+                    onChange={setCustomTo}
+                    className="w-36 rounded-full bg-white"
                   />
                   {(customFrom || customTo) && (
                     <Button
@@ -2214,11 +2225,11 @@ export function TransactionsManager({
                 <div className="grid grid-cols-2 gap-4">
                   <div className="min-w-0 space-y-1.5">
                     <Label htmlFor="rt-start">Start Date</Label>
-                    <Input id="rt-start" type="date" value={rtForm.startDate} onChange={e => setRtForm(f => ({ ...f, startDate: e.target.value }))} />
+                    <DatePicker id="rt-start" rangeStart={rtForm.startDate} rangeEnd={rtForm.endDate} value={rtForm.startDate} onChange={v => setRtForm(f => ({ ...f, startDate: v }))} />
                   </div>
                   <div className="min-w-0 space-y-1.5">
                     <Label htmlFor="rt-end">End Date</Label>
-                    <Input id="rt-end" type="date" value={rtForm.endDate} onChange={e => setRtForm(f => ({ ...f, endDate: e.target.value }))} />
+                    <DatePicker id="rt-end" clearable minDate={rtForm.startDate || undefined} rangeStart={rtForm.startDate} rangeEnd={rtForm.endDate} defaultMonth={rtForm.startDate} value={rtForm.endDate} onChange={v => setRtForm(f => ({ ...f, endDate: v }))} />
                   </div>
                 </div>
                 <div className="space-y-1.5">
@@ -2436,7 +2447,7 @@ export function TransactionsManager({
           <div className="space-y-4">
             <div>
               <Label htmlFor="pi-date">Date Paid</Label>
-              <Input id="pi-date" type="date" value={projectItemDate} onChange={e => setProjectItemDate(e.target.value)} />
+              <DatePicker id="pi-date" value={projectItemDate} onChange={v => setProjectItemDate(v)} />
               <p className="text-xs text-muted-foreground mt-2">
                 Note: Updating the date to be older than your last balance reconciliation will automatically exclude this item from your current balance, preventing double counting.
               </p>

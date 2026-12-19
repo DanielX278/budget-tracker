@@ -9,6 +9,8 @@ import {
   useProjectedColorMode,
 } from '@/lib/projected-color';
 import type { Currency, Project, ProjectItem, RecurringTransaction, Transaction } from '@/lib/types';
+import { DatePopover } from '@/components/ui/date-picker';
+import { addMonthsIso, formatShortNaturalDate, getTodayIso } from '@/lib/date-picker-utils';
 
 const MONTHS_OPTIONS = [1, 3, 6, 12] as const;
 
@@ -602,6 +604,7 @@ export function DashboardForecastPipeline({
   const breakdownHorizonLabel = selectedDate
     ? `until ${formatDisplayDate(selectedDate)}`
     : `${selectedMonths} ${selectedMonths === 1 ? 'month' : 'months'}`;
+  const todayIso = getTodayIso();
   const shortHorizonLabel = selectedDate ? formatDisplayDate(selectedDate) : `${selectedMonths}mo`;
   const projectedSurface = projectedStyle.pipelineSurface;
 
@@ -740,16 +743,25 @@ export function DashboardForecastPipeline({
               : 'bg-background hover:bg-muted text-foreground/80',
           )}
         >
-          <input
-            type="date"
-            aria-label="Projection target date"
-            value={selectedDate || ''}
-            onChange={(e) => onDateChange(e.target.value)}
-            className={cn(
-              'h-7 min-w-0 flex-1 bg-transparent border-0 text-xs tabular-nums outline-none cursor-pointer pl-2.5 pr-1',
-              hasCustomDate ? cn('font-semibold', activePillTextClass) : 'font-medium',
-            )}
-          />
+          <DatePopover
+            value={selectedDate}
+            minDate={todayIso}
+            defaultMonth={addMonthsIso(todayIso, selectedMonths)}
+            onChange={onDateChange}
+            align="end"
+          >
+            <button
+              type="button"
+              aria-label={hasCustomDate ? `Target date: ${formatDisplayDate(selectedDate!)}` : 'Pick target date'}
+              className={cn(
+                'inline-flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-full bg-transparent text-xs tabular-nums outline-none cursor-pointer pl-2.5 pr-1 whitespace-nowrap',
+                hasCustomDate ? cn('font-semibold', activePillTextClass) : 'font-medium',
+              )}
+            >
+              <Calendar className="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
+              <span className="truncate">{hasCustomDate ? formatShortNaturalDate(selectedDate) : 'Pick a date'}</span>
+            </button>
+          </DatePopover>
           {hasCustomDate && (
             <button
               type="button"
@@ -928,23 +940,6 @@ export function DashboardForecastPipeline({
     );
   };
 
-  const compactDateInputRef = useRef<HTMLInputElement>(null);
-
-  const openCompactDatePicker = () => {
-    const input = compactDateInputRef.current;
-    if (!input) return;
-    if (typeof input.showPicker === 'function') {
-      try {
-        input.showPicker();
-        return;
-      } catch {
-        // Fallback for browsers that disallow programmatic showPicker
-      }
-    }
-    input.focus();
-    input.click();
-  };
-
   const formatShortDatePreview = (dateStr: string) => {
     const match = dateStr.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
     if (match) return `${match[3]}/${match[2]}/${match[1].slice(2)}`;
@@ -996,29 +991,26 @@ export function DashboardForecastPipeline({
               : 'text-foreground/65 hover:text-foreground hover:bg-muted',
           )}
         >
-          <input
-            ref={compactDateInputRef}
-            type="date"
-            aria-label="Projection target date"
-            tabIndex={-1}
-            value={selectedDate || ''}
-            onChange={(e) => onDateChange(e.target.value)}
-            className="pointer-events-none absolute inset-0 h-full w-full opacity-0"
-          />
-
-          <button
-            type="button"
-            onClick={openCompactDatePicker}
-            aria-label={hasCustomDate ? `Target date: ${formatDisplayDate(selectedDate!)}` : 'Pick target date'}
-            title={hasCustomDate ? `Target date: ${formatDisplayDate(selectedDate!)}` : 'Pick target date'}
-            className={cn(
-              'inline-flex h-5 min-w-0 flex-1 items-center gap-1 rounded-full text-xs leading-none tabular-nums cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring whitespace-nowrap',
-              hasCustomDate ? 'pl-1.5 pr-0.5 font-semibold' : 'pl-0.5 pr-1.5 justify-between font-medium',
-            )}
+          <DatePopover
+            value={selectedDate}
+            minDate={todayIso}
+            defaultMonth={addMonthsIso(todayIso, selectedMonths)}
+            onChange={onDateChange}
+            align="end"
           >
-            <span>{hasCustomDate ? formatShortDatePreview(selectedDate!) : 'dd/mm/yy'}</span>
-            {!hasCustomDate && <Calendar className="h-3 w-3 shrink-0 opacity-75" />}
-          </button>
+            <button
+              type="button"
+              aria-label={hasCustomDate ? `Target date: ${formatDisplayDate(selectedDate!)}` : 'Pick target date'}
+              title={hasCustomDate ? `Target date: ${formatDisplayDate(selectedDate!)}` : 'Pick target date'}
+              className={cn(
+                'inline-flex h-5 min-w-0 flex-1 items-center gap-1 rounded-full text-xs leading-none tabular-nums cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring whitespace-nowrap',
+                hasCustomDate ? 'pl-1.5 pr-0.5 font-semibold' : 'pl-0.5 pr-1.5 justify-between font-medium',
+              )}
+            >
+              <span>{hasCustomDate ? formatShortDatePreview(selectedDate!) : 'Date'}</span>
+              {!hasCustomDate && <Calendar className="h-3 w-3 shrink-0 opacity-75" />}
+            </button>
+          </DatePopover>
 
           {hasCustomDate && (
             <button

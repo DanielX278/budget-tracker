@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowUpRight, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import { useData } from '@/contexts/DataContext';
 import { useAtmosphere } from '@/contexts/AtmosphereContext';
 import { useCashPreviewState } from '@/contexts/CashPreviewContext';
@@ -13,6 +13,8 @@ import {
   useProjectedColorMode,
 } from '@/lib/projected-color';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { DateCalendar, DatePickerContent } from '@/components/ui/date-picker';
+import { addMonthsIso, getTodayIso } from '@/lib/date-picker-utils';
 
 export interface CashSummaryProps {
   variant?: 'pill' | 'rail' | 'dock';
@@ -72,30 +74,6 @@ function FluxBrandGlyph({ colors }: { colors: readonly string[] }) {
 }
 
 const MONTHS_PRESETS = [1, 3, 6, 12] as const;
-const WEEKDAY_SHORT = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
-const MONTH_NAMES = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
-];
-
-function toIsoDate(year: number, monthIndex: number, day: number): string {
-  const m = String(monthIndex + 1).padStart(2, '0');
-  const d = String(day).padStart(2, '0');
-  return `${year}-${m}-${d}`;
-}
-
-function getTodayIso(): string {
-  const now = new Date();
-  return toIsoDate(now.getFullYear(), now.getMonth(), now.getDate());
-}
-
-function parseIsoParts(iso?: string | null): { year: number; month: number; day: number } | null {
-  if (!iso) return null;
-  const m = iso.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (!m) return null;
-  return { year: Number(m[1]), month: Number(m[2]), day: Number(m[3]) };
-}
-
 function HorizonCalendarPopover({
   horizonLabel,
   isHighlightedAmber,
@@ -117,58 +95,10 @@ function HorizonCalendarPopover({
 }) {
   const [open, setOpen] = useState(false);
   const todayIso = useMemo(() => getTodayIso(), []);
-
-  const initialParts = useMemo(() => {
-    const fromVal = parseIsoParts(projectionDate);
-    if (fromVal) return { year: fromVal.year, monthIndex: fromVal.month - 1 };
-    const d = new Date();
-    d.setMonth(d.getMonth() + projectionMonths);
-    return { year: d.getFullYear(), monthIndex: d.getMonth() };
-  }, [projectionDate, projectionMonths]);
-
-  const [viewYear, setViewYear] = useState(initialParts.year);
-  const [viewMonth, setViewMonth] = useState(initialParts.monthIndex);
-
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (nextOpen) {
-      setViewYear(initialParts.year);
-      setViewMonth(initialParts.monthIndex);
-    }
-    setOpen(nextOpen);
-  };
-
-  const calendarCells = useMemo(() => {
-    const firstDay = new Date(viewYear, viewMonth, 1);
-    const leadingBlanks = (firstDay.getDay() + 6) % 7;
-    const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
-    const cells: Array<{ iso: string; day: number } | null> = [];
-    for (let i = 0; i < leadingBlanks; i++) cells.push(null);
-    for (let d = 1; d <= daysInMonth; d++) {
-      cells.push({ iso: toIsoDate(viewYear, viewMonth, d), day: d });
-    }
-    return cells;
-  }, [viewYear, viewMonth]);
-
-  const goPrevMonth = () => {
-    if (viewMonth === 0) {
-      setViewMonth(11);
-      setViewYear((y) => y - 1);
-    } else {
-      setViewMonth((m) => m - 1);
-    }
-  };
-
-  const goNextMonth = () => {
-    if (viewMonth === 11) {
-      setViewMonth(0);
-      setViewYear((y) => y + 1);
-    } else {
-      setViewMonth((m) => m + 1);
-    }
-  };
+  const defaultMonth = useMemo(() => addMonthsIso(todayIso, projectionMonths), [todayIso, projectionMonths]);
 
   return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -187,123 +117,53 @@ function HorizonCalendarPopover({
           {horizonLabel}
         </button>
       </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        sideOffset={10}
-        className="w-64 rounded-3xl border-0 bg-white p-3.5 shadow-[0_14px_38px_-12px_rgba(22,24,29,0.16)] ring-1 ring-black/[0.06]"
-      >
-        {/* Fixed-width 1 / 3 / 6 / 12 preset pill */}
-        <div
-          role="group"
-          aria-label="Projection months"
-          className="grid grid-cols-4 gap-0.5 rounded-full bg-[#F4F3EF] p-0.5 mb-3"
-        >
-          {MONTHS_PRESETS.map((m) => {
-            const isSelected = !projectionDate && projectionMonths === m;
-            return (
-              <button
-                key={m}
-                type="button"
-                onClick={() => {
-                  onSelectDate(null);
-                  onSelectMonths(m);
-                  setOpen(false);
-                }}
-                className={cn(
-                  'h-7 rounded-full text-xs font-semibold tabular-nums transition-colors duration-150 cursor-pointer',
-                  isSelected
-                    ? 'bg-white text-foreground shadow-[0_1px_2px_rgba(22,24,29,0.10)]'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                {m}m
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Calendar month navigation */}
-        <div className="flex items-center justify-between mb-2">
-          <button
-            type="button"
-            onClick={goPrevMonth}
-            aria-label="Previous month"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </button>
-          <span className="text-xs font-semibold text-foreground select-none">
-            {MONTH_NAMES[viewMonth]} {viewYear}
-          </span>
-          <button
-            type="button"
-            onClick={goNextMonth}
-            aria-label="Next month"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </button>
-        </div>
-
-        {/* Weekday headers */}
-        <div className="grid grid-cols-7 gap-0.5 mb-1">
-          {WEEKDAY_SHORT.map((wd) => (
+      <DatePickerContent align="start" sideOffset={10}>
+        <DateCalendar
+          value={projectionDate}
+          minDate={todayIso}
+          defaultMonth={defaultMonth}
+          quickPicks={[]}
+          clearLabel={`Back to ${projectionMonths} ${projectionMonths === 1 ? 'month' : 'months'}`}
+          onSelect={(iso) => {
+            onSelectDate(iso);
+            setOpen(false);
+          }}
+          onClear={() => {
+            onSelectDate(null);
+            setOpen(false);
+          }}
+          header={
             <div
-              key={wd}
-              className="text-center text-[11px] font-medium text-muted-foreground py-0.5 select-none"
+              role="group"
+              aria-label="Projection months"
+              className="grid grid-cols-4 gap-0.5 rounded-full bg-[#F4F3EF] p-0.5 mb-3"
             >
-              {wd}
+              {MONTHS_PRESETS.map((m) => {
+                const isSelected = !projectionDate && projectionMonths === m;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => {
+                      onSelectDate(null);
+                      onSelectMonths(m);
+                      setOpen(false);
+                    }}
+                    className={cn(
+                      'h-7 rounded-full text-xs font-semibold tabular-nums transition-colors duration-150 cursor-pointer',
+                      isSelected
+                        ? 'bg-white text-foreground shadow-[0_1px_2px_rgba(22,24,29,0.10)]'
+                        : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {m}m
+                  </button>
+                );
+              })}
             </div>
-          ))}
-        </div>
-
-        {/* Day grid */}
-        <div className="grid grid-cols-7 gap-0.5">
-          {calendarCells.map((cell, idx) => {
-            if (!cell) return <div key={`blank-${idx}`} className="h-7" />;
-            const isSelected = cell.iso === projectionDate;
-            const isToday = cell.iso === todayIso;
-            const isDisabled = cell.iso < todayIso;
-            return (
-              <button
-                key={cell.iso}
-                type="button"
-                disabled={isDisabled}
-                onClick={() => {
-                  onSelectDate(cell.iso);
-                  setOpen(false);
-                }}
-                className={cn(
-                  'h-7 w-full rounded-full text-xs tabular-nums transition-colors flex items-center justify-center select-none',
-                  isDisabled ? 'text-muted-foreground/30 cursor-not-allowed' : 'cursor-pointer',
-                  isSelected
-                    ? 'bg-primary text-primary-foreground font-semibold'
-                    : !isDisabled && 'hover:bg-accent text-foreground',
-                  isToday && !isSelected && 'font-semibold underline decoration-primary/70 underline-offset-2',
-                )}
-              >
-                {cell.day}
-              </button>
-            );
-          })}
-        </div>
-
-        {projectionDate && (
-          <div className="flex items-center justify-end mt-2.5 pt-2 border-t border-border/50">
-            <button
-              type="button"
-              onClick={() => {
-                onSelectDate(null);
-                setOpen(false);
-              }}
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-            >
-              <X className="h-3 w-3" />
-              Back to {projectionMonths} {projectionMonths === 1 ? 'month' : 'months'}
-            </button>
-          </div>
-        )}
-      </PopoverContent>
+          }
+        />
+      </DatePickerContent>
     </Popover>
   );
 }

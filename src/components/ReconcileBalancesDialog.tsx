@@ -99,7 +99,7 @@ export function ReconcileBalancesDialog({ open, onOpenChange }: ReconcileBalance
                 {activeAccounts.map(account => (
                   <div key={account.id} className="grid grid-cols-[1fr_132px] items-center gap-4">
                     <Label htmlFor={`reconcile-${account.id}`} className="flex items-center gap-1.5 min-w-0" title={account.name}>
-                      <span className="truncate">{account.name} ({account.currency})</span>
+                      <span className="truncate leading-normal">{account.name} ({account.currency})</span>
                     </Label>
                     <MathInput
                       id={`reconcile-${account.id}`}
@@ -125,7 +125,7 @@ export function ReconcileBalancesDialog({ open, onOpenChange }: ReconcileBalance
                 {inactiveAccounts.map(account => (
                   <div key={account.id} className="grid grid-cols-[1fr_132px] items-center gap-4">
                     <Label htmlFor={`reconcile-${account.id}`} className="flex items-center gap-1.5 min-w-0" title={account.name}>
-                      <span className="truncate">{account.name} ({account.currency})</span>
+                      <span className="truncate leading-normal">{account.name} ({account.currency})</span>
                     </Label>
                     <MathInput
                       id={`reconcile-${account.id}`}

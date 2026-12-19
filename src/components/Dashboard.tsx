@@ -30,6 +30,7 @@ import {
 } from '@/lib/expense-status';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
 import {
@@ -1462,21 +1463,19 @@ export function Dashboard({ onOpenProject, onAddSpendingEstimate }: DashboardPro
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="dashboard-project-start">Start Date (optional)</Label>
-                  <Input
-                    id="dashboard-project-start"
-                    type="date"
+                  <DatePicker
+                    id="dashboard-project-start" clearable rangeStart={projectStartDate} rangeEnd={projectEndDate} defaultMonth={projectEndDate}
                     value={projectStartDate}
-                    onChange={e => setProjectStartDate(e.target.value)}
+                    onChange={v => setProjectStartDate(v)}
                   />
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="dashboard-project-end">End Date (optional)</Label>
-                  <Input
-                    id="dashboard-project-end"
-                    type="date"
+                  <DatePicker
+                    id="dashboard-project-end" clearable rangeStart={projectStartDate} rangeEnd={projectEndDate} defaultMonth={projectStartDate}
                     value={projectEndDate}
-                    min={projectStartDate || undefined}
-                    onChange={e => setProjectEndDate(e.target.value)}
+                    minDate={projectStartDate || undefined}
+                    onChange={v => setProjectEndDate(v)}
                   />
                 </div>
               </div>

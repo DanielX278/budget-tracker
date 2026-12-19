@@ -357,6 +357,8 @@ export function ProjectHub({
     );
   };
 
+  const isFirstRun = activeProjects.length === 0 && wishlistProjects.length === 0;
+
   return (
     <div className="space-y-10">
       {/* Header + Active Projects */}
@@ -370,11 +372,13 @@ export function ProjectHub({
             <h1 className="text-3xl sm:text-[34px] font-semibold tracking-[-0.03em] leading-[1.1] text-foreground">
               Projects
             </h1>
-            <p className="text-sm text-muted-foreground">
-              Paid affects Today. Planned affects Future.
-            </p>
+            {!isFirstRun && (
+              <p className="text-sm text-muted-foreground">
+                Paid affects Today. Planned affects Future.
+              </p>
+            )}
           </div>
-          <div className="inline-grid grid-cols-2 gap-2.5">
+          <div className={`inline-grid gap-2.5 ${isFirstRun ? 'grid-cols-1' : 'grid-cols-2'}`}>
             <Button
               variant="secondary"
               size="default"
@@ -391,25 +395,24 @@ export function ProjectHub({
                 />
               )}
             </Button>
-            <Button size="default" className="w-full" onClick={onAddProject}>
-              <Plus className="h-4 w-4" />
-              New Project
-            </Button>
+            {!isFirstRun && (
+              <Button size="default" className="w-full" onClick={onAddProject}>
+                <Plus className="h-4 w-4" />
+                New Project
+              </Button>
+            )}
           </div>
         </div>
 
         {activeProjects.length === 0 ? (
           <div className="rounded-3xl bg-card px-6 py-12 text-center flex flex-col items-center gap-3">
             <EmptyProjectsArt className="h-24 w-auto" />
-            <div className="space-y-1">
-              <p className="text-sm font-semibold text-foreground">No active projects</p>
-              <p className="text-xs text-muted-foreground max-w-sm">
-                Group planned trips, upgrades, or multi-step spending and see what is already paid versus left for the future.
-              </p>
-            </div>
+            <p className="text-sm text-foreground/75 max-w-sm">
+              Saving up for a trip, a new laptop, or a home makeover? Keep all its costs in one place and see what you've already paid and what's still to come.
+            </p>
             <Button size="sm" className="mt-1" onClick={onAddProject}>
               <Plus className="h-4 w-4" />
-              New Project
+              {isFirstRun ? 'Create your first project' : 'New Project'}
             </Button>
           </div>
         ) : (
@@ -440,7 +443,7 @@ export function ProjectHub({
 
         {wishlistProjects.length === 0 ? (
           <div className="rounded-3xl bg-violet-50/55 px-6 py-8 text-center text-sm text-foreground/75">
-            No wishlists yet. New wishlists stay off your forecast until you flip them on.
+            No wishlists yet. Wishlists work like projects, but they don't count toward your future money unless you turn that on.
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

@@ -8,6 +8,8 @@ import { cn, formatDisplayDate } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { DateCalendar, DatePickerContent } from '@/components/ui/date-picker';
+import { addDaysIso, getTodayIso } from '@/lib/date-picker-utils';
 
 export function ReviewUrgencyDot({
   urgency,
@@ -144,12 +146,6 @@ interface InlineDateControlProps {
   className?: string;
 }
 
-function addDaysISO(baseISO: string, days: number): string {
-  const d = new Date(`${baseISO}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().split('T')[0];
-}
-
 export function InlineDateControl({
   date,
   needsAttention = false,
@@ -157,16 +153,10 @@ export function InlineDateControl({
   label,
   className,
 }: InlineDateControlProps) {
-  const [open, setOpenState] = useState(false);
-  const [draft, setDraft] = useState(date);
+  const [open, setOpen] = useState(false);
 
-  const setOpen = (next: boolean) => {
-    if (next) setDraft(date);
-    setOpenState(next);
-  };
-
-  const todayISO = new Date().toISOString().split('T')[0];
-  const nextWeekISO = addDaysISO(todayISO, 7);
+  const todayISO = getTodayIso();
+  const nextWeekISO = addDaysIso(todayISO, 7);
 
   const commit = (val: string) => {
     if (!val || val === date) {
@@ -201,47 +191,17 @@ export function InlineDateControl({
           )}
         </button>
       </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        className="w-60 p-3 space-y-2.5"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <span className="text-xs font-medium text-muted-foreground block">
-          Change or reschedule date
-        </span>
-        <div className="flex items-center gap-1.5">
-          <Input
-            type="date"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            className="h-8 text-xs tabular-nums flex-1"
-          />
-          <Button
-            type="button"
-            size="sm"
-            className="h-8 px-2.5 text-xs shrink-0"
-            onClick={() => commit(draft)}
-          >
-            Set
-          </Button>
-        </div>
-        <div className="flex items-center gap-1.5 pt-0.5">
-          <button
-            type="button"
-            onClick={() => commit(todayISO)}
-            className="rounded-full bg-muted hover:bg-accent px-2.5 py-1 text-xs font-medium text-foreground transition-colors cursor-pointer"
-          >
-            Today
-          </button>
-          <button
-            type="button"
-            onClick={() => commit(nextWeekISO)}
-            className="rounded-full bg-muted hover:bg-accent px-2.5 py-1 text-xs font-medium text-foreground transition-colors cursor-pointer"
-          >
-            +1 week
-          </button>
-        </div>
-      </PopoverContent>
+      <DatePickerContent align="start">
+        <DateCalendar
+          title="Change or reschedule date"
+          value={date}
+          onSelect={commit}
+          quickPicks={[
+            { label: 'Today', value: todayISO },
+            { label: '+1 week', value: nextWeekISO },
+          ]}
+        />
+      </DatePickerContent>
     </Popover>
   );
 }

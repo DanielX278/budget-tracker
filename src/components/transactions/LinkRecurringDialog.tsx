@@ -22,6 +22,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
@@ -481,11 +482,11 @@ function LinkRecurringDialogInner({
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="lr-new-start">Start Date</Label>
-                <Input id="lr-new-start" type="date" value={newStartDate} onChange={e => setNewStartDate(e.target.value)} />
+                <DatePicker id="lr-new-start" rangeStart={newStartDate} rangeEnd={newEndDate} value={newStartDate} onChange={v => setNewStartDate(v)} />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="lr-new-end">End Date (optional)</Label>
-                <Input id="lr-new-end" type="date" value={newEndDate} onChange={e => setNewEndDate(e.target.value)} />
+                <DatePicker id="lr-new-end" clearable minDate={newStartDate || undefined} rangeStart={newStartDate} rangeEnd={newEndDate} defaultMonth={newStartDate} value={newEndDate} onChange={v => setNewEndDate(v)} />
               </div>
             </div>
 

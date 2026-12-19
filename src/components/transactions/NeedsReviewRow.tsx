@@ -33,23 +33,14 @@ import type {
 } from '@/lib/future-matcher';
 import type { ProjectItemMatch, ProjectSuggestion } from '@/lib/project-matcher';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { DateCalendar, DatePickerContent } from '@/components/ui/date-picker';
+import { addDaysIso, addMonthsIso, getTodayIso } from '@/lib/date-picker-utils';
 import { CategoryCell } from '@/components/transactions/CategoryCell';
 import { TypeAccountCell } from '@/components/transactions/TypeAccountCell';
 import { ProjectPickerList } from '@/components/transactions/ProjectPickerList';
 
-function addDaysISO(baseISO: string, days: number): string {
-  const d = new Date(`${baseISO}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().split('T')[0];
-}
-
-function addMonthsISO(baseISO: string, months: number): string {
-  const d = new Date(`${baseISO}T00:00:00Z`);
-  d.setUTCMonth(d.getUTCMonth() + months);
-  return d.toISOString().split('T')[0];
-}
+const addDaysISO = addDaysIso;
+const addMonthsISO = addMonthsIso;
 
 function matchCurrencyQuery(query: string, profileCurrencies: Currency[]): Currency | null {
   const q = query.trim().toLowerCase();
@@ -202,10 +193,9 @@ export function NeedsReviewRow({
 
   const isAmountCheckRow = primary === 'siri_amount' || primary === 'missing_amount';
   const isSiriRow = tx.source === 'siri' || primary === 'siri_amount';
-  const todayISO = new Date().toISOString().split('T')[0];
+  const todayISO = getTodayIso();
   const [editingDueAmount, setEditingDueAmount] = useState(false);
   const [deferOpen, setDeferOpen] = useState(false);
-  const [deferDateDraft, setDeferDateDraft] = useState(() => addDaysISO(todayISO, 7));
   const [amountDraft, setAmountDraft] = useState(() => (tx.amount > 0 ? tx.amount.toFixed(2) : ''));
   const [currencyDraft, setCurrencyDraft] = useState<Currency>(tx.currency);
   const [currencyOpen, setCurrencyOpen] = useState(false);
@@ -424,7 +414,6 @@ export function NeedsReviewRow({
           <Popover
             open={deferOpen}
             onOpenChange={(next) => {
-              if (next) setDeferDateDraft(addDaysISO(todayISO, 7));
               setDeferOpen(next);
             }}
           >
@@ -438,60 +427,19 @@ export function NeedsReviewRow({
                 Defer
               </button>
             </PopoverTrigger>
-            <PopoverContent
-              align={popoverAlign}
-              className="w-64 p-3 space-y-2.5"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <span className="text-xs font-medium text-muted-foreground block">
-                Defer to a new date
-              </span>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  commitDefer(deferDateDraft);
-                }}
-                className="flex items-center gap-1.5"
-              >
-                <Input
-                  type="date"
-                  value={deferDateDraft}
-                  onChange={(e) => setDeferDateDraft(e.target.value)}
-                  className="h-8 text-xs tabular-nums flex-1"
-                />
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={!deferDateDraft}
-                  className="h-8 px-2.5 text-xs shrink-0"
-                >
-                  Defer
-                </Button>
-              </form>
-              <div className="flex items-center gap-1.5 pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => commitDefer(addDaysISO(todayISO, 1))}
-                  className="rounded-full bg-muted hover:bg-accent px-2.5 py-1 text-xs font-medium text-foreground transition-colors cursor-pointer"
-                >
-                  Tomorrow
-                </button>
-                <button
-                  type="button"
-                  onClick={() => commitDefer(addDaysISO(todayISO, 7))}
-                  className="rounded-full bg-muted hover:bg-accent px-2.5 py-1 text-xs font-medium text-foreground transition-colors cursor-pointer"
-                >
-                  +1 week
-                </button>
-                <button
-                  type="button"
-                  onClick={() => commitDefer(addMonthsISO(todayISO, 1))}
-                  className="rounded-full bg-muted hover:bg-accent px-2.5 py-1 text-xs font-medium text-foreground transition-colors cursor-pointer"
-                >
-                  +1 month
-                </button>
-              </div>
-            </PopoverContent>
+            <DatePickerContent align={popoverAlign}>
+              <DateCalendar
+                title="Defer to a new date"
+                minDate={todayISO}
+                defaultMonth={addDaysISO(todayISO, 7)}
+                onSelect={commitDefer}
+                quickPicks={[
+                  { label: 'Tomorrow', value: addDaysISO(todayISO, 1) },
+                  { label: '+1 week', value: addDaysISO(todayISO, 7) },
+                  { label: '+1 month', value: addMonthsISO(todayISO, 1) },
+                ]}
+              />
+            </DatePickerContent>
           </Popover>
         );
       }

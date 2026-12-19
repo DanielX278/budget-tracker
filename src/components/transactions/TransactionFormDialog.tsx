@@ -4,6 +4,7 @@ import type { Currency, RecurrenceFrequency, Transaction, TransactionType } from
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Label } from '@/components/ui/label';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -501,11 +502,10 @@ function TransactionFormDialogInner({
               ) : (
                 <div className="min-w-0 space-y-1.5">
                   <Label htmlFor="tx-form-date">Date</Label>
-                  <Input
+                  <DatePicker
                     id="tx-form-date"
-                    type="date"
                     value={form.date}
-                    onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
+                    onChange={v => setForm((f) => ({ ...f, date: v }))}
                   />
                 </div>
               )}
@@ -516,11 +516,10 @@ function TransactionFormDialogInner({
           {isDualAccount && !isRecurringPlan && (
             <div className="space-y-1.5">
               <Label htmlFor="tx-form-date">Date</Label>
-              <Input
+              <DatePicker
                 id="tx-form-date"
-                type="date"
                 value={form.date}
-                onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
+                onChange={v => setForm((f) => ({ ...f, date: v }))}
               />
             </div>
           )}
@@ -531,21 +530,19 @@ function TransactionFormDialogInner({
             <div className="grid grid-cols-2 gap-4">
               <div className="min-w-0 space-y-1.5">
                 <Label htmlFor="tx-form-start-date">Start Date</Label>
-                <Input
-                  id="tx-form-start-date"
-                  type="date"
+                <DatePicker
+                  id="tx-form-start-date" rangeStart={form.date} rangeEnd={form.endDate}
                   value={form.date}
-                  onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
+                  onChange={v => setForm((f) => ({ ...f, date: v }))}
                 />
               </div>
               <div className="min-w-0 space-y-1.5">
                 <Label htmlFor="tx-form-end-date">End Date</Label>
-                <Input
-                  id="tx-form-end-date"
-                  type="date"
+                <DatePicker
+                  id="tx-form-end-date" clearable rangeStart={form.date} rangeEnd={form.endDate} defaultMonth={form.date}
                   value={form.endDate}
-                  min={form.date || undefined}
-                  onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value }))}
+                  minDate={form.date || undefined}
+                  onChange={v => setForm((f) => ({ ...f, endDate: v }))}
                 />
               </div>
             </div>
