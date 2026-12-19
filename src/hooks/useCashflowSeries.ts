@@ -11,6 +11,7 @@ import {
   countProjectDaysInRange,
   getActiveProjectDayIntervals,
   getEstimateDailyRate,
+  getSkippedProjectDayIntervalsForEstimate,
   getUnfulfilledRecurringOccurrences,
   parseLocalDate,
 } from '@/lib/recurring-matcher';
@@ -473,9 +474,17 @@ export function useCashflowSeries(filters: AnalyticsFilters): UseCashflowSeriesR
       activeEstimates.length > 0 &&
       buckets.length > finalTodayIdx + 1
     ) {
-      const projectDayIntervals = activeEstimates.some(e => e.ignoreDuringProjectDays)
+      const allProjectDayIntervals = activeEstimates.some(e => e.ignoreDuringProjectDays)
         ? getActiveProjectDayIntervals(projects)
         : [];
+      const skippedIntervalsByEst = new Map<string, Array<[number, number]>>();
+      for (const est of activeEstimates) {
+        if (est.ignoreDuringProjectDays) {
+          skippedIntervalsByEst.set(est.id, allProjectDayIntervals);
+        } else {
+          skippedIntervalsByEst.set(est.id, getSkippedProjectDayIntervalsForEstimate(projects, est.id));
+        }
+      }
 
       for (let i = finalTodayIdx + 1; i < buckets.length; i++) {
         const key = buckets[i];
@@ -488,10 +497,6 @@ export function useCashflowSeries(filters: AnalyticsFilters): UseCashflowSeriesR
           granularity === 'daily'
             ? bDate
             : new Date(bDate.getFullYear(), bDate.getMonth(), bDate.getDate() + bucketTotalDays - 1);
-        const bucketProjectDays = projectDayIntervals.length > 0
-          ? countProjectDaysInRange(bDate, bucketEndDate, projectDayIntervals)
-          : 0;
-        const bucketNonProjectDays = Math.max(0, bucketTotalDays - bucketProjectDays);
 
         for (const est of activeEstimates) {
           const isRevenueEst = est.type === 'revenue';
@@ -499,9 +504,11 @@ export function useCashflowSeries(filters: AnalyticsFilters): UseCashflowSeriesR
           if (!isRevenueEst && !filters.include.expense) continue;
 
           const dailyRate = getEstimateDailyRate(est.amount, est.frequency);
-          const effectiveDays = est.ignoreDuringProjectDays
-            ? bucketNonProjectDays
-            : bucketTotalDays;
+          const intervals = skippedIntervalsByEst.get(est.id) ?? [];
+          const skippedDays = intervals.length > 0
+            ? countProjectDaysInRange(bDate, bucketEndDate, intervals)
+            : 0;
+          const effectiveDays = Math.max(0, bucketTotalDays - skippedDays);
           const bucketAmtOrig =
             granularity === 'monthly' && est.frequency === 'monthly'
               ? est.amount * (effectiveDays / dim)

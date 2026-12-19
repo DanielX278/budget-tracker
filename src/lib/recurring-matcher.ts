@@ -200,6 +200,56 @@ export function getProjectionProjectDays(
   return countProjectDaysInRange(tomorrow, futureDate, intervals);
 }
 
+/**
+ * Computes merged epoch-day intervals for active dated projects that explicitly
+ * skip the given recurring estimate ID.
+ */
+export function getSkippedProjectDayIntervalsForEstimate(
+  projects: Project[],
+  estimateId: string,
+): Array<[number, number]> {
+  const matching = projects.filter(
+    (p) => !p.archived && !p.ignored && Boolean(p.skippedEstimateIds?.includes(estimateId)),
+  );
+  if (matching.length === 0) return [];
+  return getActiveProjectDayIntervals(matching);
+}
+
+/**
+ * Counts how many days in the future projection window should be skipped for a
+ * given recurring estimate based on projects that list it in `skippedEstimateIds`
+ * (or all active dated projects when legacy `ignoreDuringProjectDays` is true).
+ */
+export function getSkippedProjectionDaysForEstimate(
+  estimate: Pick<RecurringTransaction, 'id' | 'ignoreDuringProjectDays'>,
+  projects: Project[],
+  targetDateValue?: string | null,
+  monthsAhead: number = 6,
+  referenceNow?: Date,
+): number {
+  const now = referenceNow
+    ? new Date(referenceNow.getFullYear(), referenceNow.getMonth(), referenceNow.getDate())
+    : (() => {
+        const d = new Date();
+        d.setHours(0, 0, 0, 0);
+        return d;
+      })();
+
+  const futureDate = targetDateValue
+    ? parseLocalDate(targetDateValue)
+    : new Date(now.getFullYear(), now.getMonth() + monthsAhead, now.getDate());
+
+  if (Number.isNaN(futureDate.getTime()) || futureDate <= now) return 0;
+
+  const intervals = estimate.ignoreDuringProjectDays
+    ? getActiveProjectDayIntervals(projects)
+    : getSkippedProjectDayIntervalsForEstimate(projects, estimate.id);
+  if (intervals.length === 0) return 0;
+
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  return countProjectDaysInRange(tomorrow, futureDate, intervals);
+}
+
 export function normalizeDescription(text: string): string {
   return text.trim().toLowerCase().replace(/\s+/g, ' ');
 }

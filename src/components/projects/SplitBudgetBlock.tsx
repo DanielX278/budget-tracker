@@ -23,6 +23,7 @@ import {
 import {
   getExpenseAmountClasses,
   getExpenseRowStatusClasses,
+  isExpenseOverdue,
 } from '@/lib/expense-status';
 import type { EstimateBudgetCalculation } from '@/lib/estimate-utils';
 import {
@@ -456,7 +457,14 @@ export function SplitBudgetBlock({
             />
           </div>
           {(sub.date || (sub.paid && sub.paidDate)) && (
-            <span className="text-[11px] leading-[16px] text-muted-foreground block tabular-nums">
+            <span
+              className={cn(
+                'text-[11px] leading-[16px] block tabular-nums',
+                isExpenseOverdue(sub.paid, sub.date, sub.ignored)
+                  ? 'text-rose-800 font-medium'
+                  : 'text-muted-foreground',
+              )}
+            >
               {sub.paid && sub.paidDate
                 ? formatDisplayDate(sub.paidDate)
                 : sub.date

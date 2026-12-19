@@ -16,7 +16,10 @@ data class PairingQrPayload(
     companion object {
         fun parse(raw: String): PairingQrPayload? {
             val trimmed = raw.trim()
-            if (!trimmed.lowercase(Locale.ROOT).startsWith("budgettracker://pair")) return null
+            val lower = trimmed.lowercase(Locale.ROOT)
+            val isCustomScheme = lower.startsWith("budgettracker://pair")
+            val isHttpCapture = (lower.startsWith("https://") || lower.startsWith("http://")) && lower.contains("capture.html")
+            if (!isCustomScheme && !isHttpCapture) return null
             return try {
                 val uri = Uri.parse(trimmed)
                 val id = uri.getQueryParameter("id")?.trim().orEmpty()

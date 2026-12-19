@@ -68,7 +68,12 @@ function formatYMD(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
-export function ProjectsManager() {
+export interface ProjectsManagerProps {
+  initialProjectId?: string | null;
+  onInitialProjectConsumed?: () => void;
+}
+
+export function ProjectsManager({ initialProjectId, onInitialProjectConsumed }: ProjectsManagerProps = {}) {
   const {
     projects, addProject, updateProject, deleteProject,
     projectItems, addProjectItem, updateProjectItem, deleteProjectItem,
@@ -83,7 +88,15 @@ export function ProjectsManager() {
   const { settledIds, triggerIfSettling } = useRecentlySettled();
 
   // Active workspace navigation (null = Project Hub)
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(initialProjectId ?? null);
+
+  useEffect(() => {
+    if (!initialProjectId) return;
+    if (projects.some((p) => p.id === initialProjectId)) {
+      setSelectedProjectId(initialProjectId);
+    }
+    onInitialProjectConsumed?.();
+  }, [initialProjectId, projects, onInitialProjectConsumed]);
 
   useEffect(() => {
     return () => {
@@ -1200,6 +1213,12 @@ export function ProjectsManager() {
           onBack={handleBackToHub}
           onUpdateProjectDates={(startDate, endDate) =>
             updateProject({ ...selectedProject, startDate, endDate })
+          }
+          onUpdateProjectSkippedEstimates={(skippedEstimateIds) =>
+            updateProject({
+              ...selectedProject,
+              skippedEstimateIds: skippedEstimateIds.length > 0 ? skippedEstimateIds : undefined,
+            })
           }
           onToggleProjectForecast={handleToggleProjectForecast}
           onToggleLockPlan={handleToggleLockPlan}

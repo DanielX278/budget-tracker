@@ -121,9 +121,10 @@ const ELEMENT_TOGGLES: Array<{
 interface RecentTransactionsSettingsProps {
   config: RecentTxViewConfig;
   onChange: (next: RecentTxViewConfig) => void;
+  className?: string;
 }
 
-export function RecentTransactionsSettings({ config, onChange }: RecentTransactionsSettingsProps) {
+export function RecentTransactionsSettings({ config, onChange, className }: RecentTransactionsSettingsProps) {
   const [open, setOpen] = useState(false);
   const activePreset = getActivePreset(config);
 
@@ -142,7 +143,10 @@ export function RecentTransactionsSettings({ config, onChange }: RecentTransacti
           type="button"
           aria-label="Recent Transactions view settings"
           title="Customize Recent Transactions view"
-          className="inline-flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-white data-[state=open]:bg-white data-[state=open]:text-foreground transition-colors duration-150 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={cn(
+            'inline-flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-white data-[state=open]:bg-white data-[state=open]:text-foreground transition-[opacity,background-color,color] duration-150 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            className,
+          )}
         >
           <SlidersHorizontal className="h-3.5 w-3.5" />
         </button>

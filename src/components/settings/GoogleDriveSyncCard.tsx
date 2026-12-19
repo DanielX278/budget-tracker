@@ -12,6 +12,8 @@ import { cn } from '@/lib/utils';
 
 interface GoogleDriveSyncCardProps {
   sync: SyncCoordinatorState;
+  recommendedForBrowser?: boolean;
+  isSafari?: boolean;
 }
 
 function formatSyncTime(iso: string | null): string {
@@ -21,7 +23,11 @@ function formatSyncTime(iso: string | null): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-export function GoogleDriveSyncCard({ sync }: GoogleDriveSyncCardProps) {
+export function GoogleDriveSyncCard({
+  sync,
+  recommendedForBrowser = false,
+  isSafari = false,
+}: GoogleDriveSyncCardProps) {
   const {
     gdriveStatus,
     gdriveClientId,
@@ -72,6 +78,11 @@ export function GoogleDriveSyncCard({ sync }: GoogleDriveSyncCardProps) {
             <h4 className="text-[17px] font-semibold text-foreground">
               Google Drive
             </h4>
+            {recommendedForBrowser && gdriveStatus !== 'connected' && (
+              <span className="inline-flex items-center rounded-full bg-white px-2.5 py-0.5 text-xs font-semibold text-sky-800">
+                {isSafari ? 'Recommended for Safari' : 'Recommended for this browser'}
+              </span>
+            )}
             <span
               className={cn(
                 'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums',
@@ -83,7 +94,9 @@ export function GoogleDriveSyncCard({ sync }: GoogleDriveSyncCardProps) {
             </span>
           </div>
           <p className="text-[14.5px] leading-relaxed text-foreground/75">
-            Best for Android phones or Windows PCs. Everything stays privately in your own Google Drive—nothing is stored on our servers.
+            {recommendedForBrowser
+              ? 'Works directly in this browser with 1-click sign-in. Everything stays privately in your own Google Drive folder—nothing is stored on our servers.'
+              : 'Best for Safari, Android phones, or Windows PCs. Everything stays privately in your own Google Drive—nothing is stored on our servers.'}
           </p>
         </div>
 

@@ -79,38 +79,69 @@ export function ReconcileBalancesDialog({ open, onOpenChange }: ReconcileBalance
     onOpenChange(false);
   }, [accounts, form, projection.currentCash, addTransaction, updateAccount, reconcileAllPaid, baseCurrency, triggerBloom, onOpenChange]);
 
+  const activeAccounts = accounts.filter(a => !a.excludeFromProjection);
+  const inactiveAccounts = accounts.filter(a => a.excludeFromProjection);
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Reconcile Balances</DialogTitle>
+          <DialogTitle>Update your balances</DialogTitle>
         </DialogHeader>
         <p className="text-sm text-muted-foreground mb-2">
-          Enter the actual current balances for your accounts. A discrepancy transaction will be recorded for visible cash flow accounts, and past paid transactions will be archived from current cash calculations to reset your baseline. Excluded accounts are updated without affecting cash flow reconciliation.
+          Type how much money is in each account right now. We&apos;ll fix any difference automatically and start fresh from today.
         </p>
-        <div className="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
-          {accounts.map(account => (
-            <div key={account.id} className="grid grid-cols-[1fr_132px] items-center gap-4">
-              <Label htmlFor={`reconcile-${account.id}`} className="flex items-center gap-1.5 min-w-0" title={account.name}>
-                <span className="truncate">{account.name} ({account.currency})</span>
-                {account.excludeFromProjection && (
-                  <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground shrink-0">
-                    Excluded
-                  </span>
-                )}
-              </Label>
-              <MathInput
-                id={`reconcile-${account.id}`}
-                value={form[account.id] ?? ''}
-                onValueChange={val => setForm(f => ({ ...f, [account.id]: val }))}
-                placeholder="0.00 or e.g. 10+5"
-              />
+        <div className="space-y-4 max-h-[60vh] overflow-y-auto px-1.5 py-1.5 -mx-1.5 -my-1.5">
+          {activeAccounts.length > 0 && (
+            <div className="space-y-2.5">
+              <h3 className="text-xs font-semibold text-foreground/75">Active</h3>
+              <div className="space-y-3">
+                {activeAccounts.map(account => (
+                  <div key={account.id} className="grid grid-cols-[1fr_132px] items-center gap-4">
+                    <Label htmlFor={`reconcile-${account.id}`} className="flex items-center gap-1.5 min-w-0" title={account.name}>
+                      <span className="truncate">{account.name} ({account.currency})</span>
+                    </Label>
+                    <MathInput
+                      id={`reconcile-${account.id}`}
+                      value={form[account.id] ?? ''}
+                      onValueChange={val => setForm(f => ({ ...f, [account.id]: val }))}
+                      placeholder="0.00 or e.g. 10+5"
+                    />
+                  </div>
+                ))}
+              </div>
             </div>
-          ))}
+          )}
+
+          {inactiveAccounts.length > 0 && (
+            <div className={activeAccounts.length > 0 ? 'space-y-2.5 pt-3 border-t border-border/50' : 'space-y-2.5'}>
+              <h3 className="text-xs font-semibold text-foreground/75">
+                Inactive{' '}
+                <span className="font-normal text-muted-foreground">
+                  (these accounts don&apos;t count toward current cash)
+                </span>
+              </h3>
+              <div className="space-y-3">
+                {inactiveAccounts.map(account => (
+                  <div key={account.id} className="grid grid-cols-[1fr_132px] items-center gap-4">
+                    <Label htmlFor={`reconcile-${account.id}`} className="flex items-center gap-1.5 min-w-0" title={account.name}>
+                      <span className="truncate">{account.name} ({account.currency})</span>
+                    </Label>
+                    <MathInput
+                      id={`reconcile-${account.id}`}
+                      value={form[account.id] ?? ''}
+                      onValueChange={val => setForm(f => ({ ...f, [account.id]: val }))}
+                      placeholder="0.00 or e.g. 10+5"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button onClick={handleSubmit}>Reconcile &amp; Save</Button>
+          <Button onClick={handleSubmit}>Save balances</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

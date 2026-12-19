@@ -885,7 +885,7 @@ export function QuickCalcOverlay({
                 Quick Calc
               </DialogTitle>
               <DialogDescription className="text-[13px] text-[#656B78]">
-                Scratchpad · clears on reload
+                Whatever you do here will not be affecting your current or projected cash, and will be deleted on reload unless you save it
               </DialogDescription>
             </div>
 
@@ -1315,7 +1315,7 @@ export function QuickCalcOverlay({
               )}
 
               {/* Side-by-side Independent Scenarios */}
-              <div className="relative z-10 flex items-start justify-center gap-16 min-w-max mx-auto pr-28">
+              <div className="relative z-10 flex items-start justify-center gap-16 min-w-max mx-auto px-28">
                 {trees.map((tree, tIdx) => {
                   const scenarioAccent = getScenarioAccent(tIdx, multiScenario);
                   const isOtherTreeTraced =

@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Check,
+  ChevronDown,
   Info,
   Lock,
   LockOpen,
@@ -24,8 +25,10 @@ import {
 import {
   getExpenseAmountClasses,
   getExpenseRowStatusClasses,
+  isExpenseOverdue,
 } from '@/lib/expense-status';
 import { getEstimateBudgetCalculations } from '@/lib/estimate-utils';
+import { getEstimateDailyRate } from '@/lib/recurring-matcher';
 import {
   getProjectRecurringSummary,
   getRecurringGroupedProjectItemIds,
@@ -304,6 +307,7 @@ interface ProjectWorkspaceProps {
   onJumpToBudget: (id: string) => void;
   onBack: () => void;
   onUpdateProjectDates: (startDate: string | undefined, endDate: string | undefined) => void;
+  onUpdateProjectSkippedEstimates: (skippedEstimateIds: string[]) => void;
   onToggleProjectForecast: (project: Project) => void;
   onToggleLockPlan: (project: Project) => void;
   onAddEmergencyBuffer: (project: Project) => void;
@@ -349,6 +353,7 @@ export function ProjectWorkspace({
   onJumpToBudget,
   onBack,
   onUpdateProjectDates,
+  onUpdateProjectSkippedEstimates,
   onToggleProjectForecast,
   onToggleLockPlan,
   onAddEmergencyBuffer,
@@ -378,6 +383,22 @@ export function ProjectWorkspace({
   const { setPreview, clearPreview, triggerPulse } = useCashPreviewActions();
   const [highlightedCashMetric, setHighlightedCashMetric] = useState<'current' | 'projected' | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [skipEstimatesOpen, setSkipEstimatesOpen] = useState(false);
+
+  const availableEstimates = useMemo(
+    () => recurringTransactions.filter((rt) => rt.isEstimate && !rt.ignored),
+    [recurringTransactions],
+  );
+  const skippedEstimateIds = project.skippedEstimateIds ?? [];
+  const hasProjectDates = Boolean(project.startDate || project.endDate);
+
+  const toggleSkippedEstimate = (estimateId: string) => {
+    const exists = skippedEstimateIds.includes(estimateId);
+    const next = exists
+      ? skippedEstimateIds.filter((id) => id !== estimateId)
+      : [...skippedEstimateIds, estimateId];
+    onUpdateProjectSkippedEstimates(next);
+  };
 
   // Session-scoped quick-add currency: starts at the project's default currency,
   // remembers the last currency chosen/used while staying in this project,
@@ -441,20 +462,20 @@ export function ProjectWorkspace({
   );
   const activeEmergencyCalc = activeEmergencyBudget
     ? getEstimateBudgetCalculations(
-        activeEmergencyBudget,
-        projectItems,
-        baseCurrency,
-        recurringContext,
-      )
+      activeEmergencyBudget,
+      projectItems,
+      baseCurrency,
+      recurringContext,
+    )
     : undefined;
   const hasEmergencyBudget = Boolean(activeEmergencyBudget);
 
   const baselineInBase = isLocked
     ? convertCurrency(
-        project.budgetBaseline!,
-        project.budgetBaselineCurrency || baseCurrency,
-        baseCurrency,
-      )
+      project.budgetBaseline!,
+      project.budgetBaselineCurrency || baseCurrency,
+      baseCurrency,
+    )
     : undefined;
   const baselineDelta = baselineInBase != null ? stats.effectiveTotal - baselineInBase : 0;
   const hasMeaningfulDelta = baselineInBase != null && Math.abs(baselineDelta) >= 0.01;
@@ -681,7 +702,14 @@ export function ProjectWorkspace({
             className="text-[14.5px] font-medium leading-[20px]"
           />
           {(item.date || (item.paid && item.paidDate)) && (
-            <span className="text-[11px] leading-[16px] text-muted-foreground block tabular-nums mt-0.5">
+            <span
+              className={cn(
+                'text-[11px] leading-[16px] block tabular-nums mt-0.5',
+                isExpenseOverdue(item.paid, item.date, item.ignored)
+                  ? 'text-rose-800 font-medium'
+                  : 'text-muted-foreground',
+              )}
+            >
               {item.paid && item.paidDate
                 ? formatDisplayDate(item.paidDate)
                 : item.date
@@ -696,7 +724,7 @@ export function ProjectWorkspace({
             className={cn(
               'shrink-0 hidden sm:block',
               !item.category &&
-                'opacity-0 group-hover/row:opacity-100 focus-within:opacity-100 transition-opacity',
+              'opacity-0 group-hover/row:opacity-100 focus-within:opacity-100 transition-opacity',
             )}
             onClick={(e) => e.stopPropagation()}
           >
@@ -839,7 +867,7 @@ export function ProjectWorkspace({
               className={cn(
                 'shrink-0 hidden sm:block',
                 !rt.category &&
-                  'opacity-0 group-hover/row:opacity-100 focus-within:opacity-100 transition-opacity',
+                'opacity-0 group-hover/row:opacity-100 focus-within:opacity-100 transition-opacity',
               )}
               onClick={(e) => e.stopPropagation()}
             >
@@ -1036,7 +1064,7 @@ export function ProjectWorkspace({
             className={cn(
               'shrink-0 hidden sm:block',
               !rt.category &&
-                'opacity-0 group-hover/row:opacity-100 focus-within:opacity-100 transition-opacity',
+              'opacity-0 group-hover/row:opacity-100 focus-within:opacity-100 transition-opacity',
             )}
             onClick={(e) => e.stopPropagation()}
           >
@@ -1261,15 +1289,92 @@ export function ProjectWorkspace({
 
               {/* Project Dates */}
               {!isWishlist && (
-                <div className="px-1 space-y-1.5">
-                  <span className="text-xs font-medium text-muted-foreground block">
-                    Dates
-                  </span>
-                  <ProjectDateRange
-                    startDate={project.startDate}
-                    endDate={project.endDate}
-                    onChange={onUpdateProjectDates}
-                  />
+                <div className="px-1 space-y-2.5">
+                  <div className="space-y-1.5">
+                    <span className="text-xs font-medium text-muted-foreground block">
+                      Dates
+                    </span>
+                    <ProjectDateRange
+                      startDate={project.startDate}
+                      endDate={project.endDate}
+                      onChange={onUpdateProjectDates}
+                    />
+                  </div>
+
+                  {hasProjectDates && (
+                    <div className="rounded-2xl bg-[#F4F3EF]">
+                      <button
+                        type="button"
+                        onClick={() => setSkipEstimatesOpen((prev) => !prev)}
+                        aria-expanded={skipEstimatesOpen}
+                        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left rounded-2xl hover:bg-[#ECEAE4]/70 transition-colors cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <span className="text-xs font-medium text-foreground truncate">
+                            Skip estimates
+                          </span>
+                          {skippedEstimateIds.length > 0 && (
+                            <span className="inline-flex items-center rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold tabular-nums text-foreground/80">
+                              {skippedEstimateIds.length}
+                            </span>
+                          )}
+                        </span>
+                        <ChevronDown
+                          className={cn(
+                            'h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-150',
+                            skipEstimatesOpen && 'rotate-180',
+                          )}
+                        />
+                      </button>
+
+                      {skipEstimatesOpen && (
+                        <div className="px-3 pb-2.5 pt-0.5 space-y-1">
+                          {availableEstimates.length === 0 ? (
+                            <p className="text-[11px] text-muted-foreground py-1">
+                              No daily estimates yet.
+                            </p>
+                          ) : (
+                            availableEstimates.map((est) => {
+                              const checked = skippedEstimateIds.includes(est.id);
+                              const daily = getEstimateDailyRate(est.amount, est.frequency);
+                              return (
+                                <button
+                                  key={est.id}
+                                  type="button"
+                                  onClick={() => toggleSkippedEstimate(est.id)}
+                                  className={cn(
+                                    'flex w-full items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-left transition-colors cursor-pointer',
+                                    checked
+                                      ? 'bg-white text-foreground'
+                                      : 'text-foreground/80 hover:bg-white/65 hover:text-foreground',
+                                  )}
+                                >
+                                  <span className="flex items-center gap-2 min-w-0">
+                                    <span
+                                      className={cn(
+                                        'flex h-4 w-4 shrink-0 items-center justify-center rounded-md border transition-colors',
+                                        checked
+                                          ? 'border-foreground bg-foreground text-white'
+                                          : 'border-black/15 bg-white',
+                                      )}
+                                    >
+                                      {checked && <Check className="h-2.5 w-2.5" />}
+                                    </span>
+                                    <span className="text-xs font-medium truncate">
+                                      {est.description}
+                                    </span>
+                                  </span>
+                                  <span className="text-[11px] text-muted-foreground tabular-nums shrink-0">
+                                    {formatCurrency(daily, est.currency)}/d
+                                  </span>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1344,97 +1449,97 @@ export function ProjectWorkspace({
       {/* Two-Column Standalone Items Split: Left = Paid (Today), Right = Planned (Future) */}
       <section aria-label="Project paid and planned items" className="mt-1">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-        {/* LEFT LANE — Paid Items */}
-        <div className="rounded-3xl bg-sky-50/45 p-4 sm:p-5 space-y-3">
-          <div className="flex items-center justify-between gap-2 px-1">
-            <div className="flex items-center gap-2">
-              <h2 className="text-[15px] font-semibold text-sky-950">Paid</h2>
-              <span className="rounded-full bg-white/80 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-sky-900">
-                {paidFeedEntries.length}
-              </span>
+          {/* LEFT LANE — Paid Items */}
+          <div className="rounded-3xl bg-sky-50/45 p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <div className="flex items-center gap-2">
+                <h2 className="text-[15px] font-semibold text-sky-950">Paid</h2>
+                <span className="rounded-full bg-white/80 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-sky-900">
+                  {paidFeedEntries.length}
+                </span>
+              </div>
             </div>
+
+            <InlineQuickAdd
+              accent="sky"
+              currency={sessionCurrency}
+              onCurrencyChange={setSessionCurrency}
+              placeholder="Add paid item…"
+              onQuickAdd={(description, amount, currency, type) => {
+                setSessionCurrency(currency);
+                onQuickAddStandalone({ paid: true, ignored: false, description, amount, currency, type });
+              }}
+              onOpenFullDialog={(prefill) => onOpenAddItemDialog({ paid: true, prefill })}
+            />
+
+            {paidFeedEntries.length === 0 ? (
+              <p className="text-xs text-foreground/60 text-center py-5">
+                Paid items appear here and update your{' '}
+                <span
+                  onMouseEnter={() => setHighlightedCashMetric('current')}
+                  onMouseLeave={() => setHighlightedCashMetric(null)}
+                  className="rounded-md px-1 -mx-0.5 py-0.5 font-medium text-sky-900/85 underline decoration-sky-700/35 decoration-dotted underline-offset-3 hover:bg-sky-100 hover:text-sky-950 hover:decoration-sky-700 transition-colors cursor-default"
+                >
+                  Current Cash
+                </span>{' '}
+                available.
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {paidFeedEntries.map((entry) =>
+                  entry.kind === 'item'
+                    ? renderStandaloneRow(entry.item, 'paid')
+                    : renderPaidRecurringRow(entry.summary),
+                )}
+              </div>
+            )}
           </div>
 
-          <InlineQuickAdd
-            accent="sky"
-            currency={sessionCurrency}
-            onCurrencyChange={setSessionCurrency}
-            placeholder="Add paid item…"
-            onQuickAdd={(description, amount, currency, type) => {
-              setSessionCurrency(currency);
-              onQuickAddStandalone({ paid: true, ignored: false, description, amount, currency, type });
-            }}
-            onOpenFullDialog={(prefill) => onOpenAddItemDialog({ paid: true, prefill })}
-          />
-
-          {paidFeedEntries.length === 0 ? (
-            <p className="text-xs text-foreground/60 text-center py-5">
-              Paid items appear here and update your{' '}
-              <span
-                onMouseEnter={() => setHighlightedCashMetric('current')}
-                onMouseLeave={() => setHighlightedCashMetric(null)}
-                className="rounded-md px-1 -mx-0.5 py-0.5 font-medium text-sky-900/85 underline decoration-sky-700/35 decoration-dotted underline-offset-3 hover:bg-sky-100 hover:text-sky-950 hover:decoration-sky-700 transition-colors cursor-default"
-              >
-                Current Cash
-              </span>{' '}
-              available.
-            </p>
-          ) : (
-            <div className="space-y-1.5">
-              {paidFeedEntries.map((entry) =>
-                entry.kind === 'item'
-                  ? renderStandaloneRow(entry.item, 'paid')
-                  : renderPaidRecurringRow(entry.summary),
-              )}
+          {/* RIGHT LANE — Planned Items */}
+          <div className="rounded-3xl bg-card p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <div className="flex items-center gap-2">
+                <h2 className="text-[15px] font-semibold text-foreground">Planned</h2>
+                <span className="rounded-full bg-white/80 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-foreground/75">
+                  {plannedFeedEntries.length}
+                </span>
+              </div>
             </div>
-          )}
-        </div>
 
-        {/* RIGHT LANE — Planned Items */}
-        <div className="rounded-3xl bg-card p-4 sm:p-5 space-y-3">
-          <div className="flex items-center justify-between gap-2 px-1">
-            <div className="flex items-center gap-2">
-              <h2 className="text-[15px] font-semibold text-foreground">Planned</h2>
-              <span className="rounded-full bg-white/80 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-foreground/75">
-                {plannedFeedEntries.length}
-              </span>
-            </div>
+            <InlineQuickAdd
+              accent="stone"
+              currency={sessionCurrency}
+              onCurrencyChange={setSessionCurrency}
+              placeholder="Add planned item…"
+              onQuickAdd={(description, amount, currency, type) => {
+                setSessionCurrency(currency);
+                onQuickAddStandalone({ paid: false, ignored: false, description, amount, currency, type });
+              }}
+              onOpenFullDialog={(prefill) => onOpenAddItemDialog({ paid: false, prefill })}
+            />
+
+            {plannedFeedEntries.length === 0 ? (
+              <p className="text-xs text-muted-foreground text-center py-5">
+                Planned items sit here and affect the{' '}
+                <span
+                  onMouseEnter={() => setHighlightedCashMetric('projected')}
+                  onMouseLeave={() => setHighlightedCashMetric(null)}
+                  className="rounded-md px-1 -mx-0.5 py-0.5 font-medium text-foreground/80 underline decoration-foreground/30 decoration-dotted underline-offset-3 hover:bg-white hover:text-foreground hover:decoration-foreground/60 transition-colors cursor-default"
+                >
+                  Projected Cash
+                </span>{' '}
+                you&apos;ll own.
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {plannedFeedEntries.map((entry) =>
+                  entry.kind === 'item'
+                    ? renderStandaloneRow(entry.item, 'planned')
+                    : renderPlannedRecurringRow(entry.summary),
+                )}
+              </div>
+            )}
           </div>
-
-          <InlineQuickAdd
-            accent="stone"
-            currency={sessionCurrency}
-            onCurrencyChange={setSessionCurrency}
-            placeholder="Add planned item…"
-            onQuickAdd={(description, amount, currency, type) => {
-              setSessionCurrency(currency);
-              onQuickAddStandalone({ paid: false, ignored: false, description, amount, currency, type });
-            }}
-            onOpenFullDialog={(prefill) => onOpenAddItemDialog({ paid: false, prefill })}
-          />
-
-          {plannedFeedEntries.length === 0 ? (
-            <p className="text-xs text-muted-foreground text-center py-5">
-              Planned items sit here and affect the{' '}
-              <span
-                onMouseEnter={() => setHighlightedCashMetric('projected')}
-                onMouseLeave={() => setHighlightedCashMetric(null)}
-                className="rounded-md px-1 -mx-0.5 py-0.5 font-medium text-foreground/80 underline decoration-foreground/30 decoration-dotted underline-offset-3 hover:bg-white hover:text-foreground hover:decoration-foreground/60 transition-colors cursor-default"
-              >
-                Projected Cash
-              </span>{' '}
-              you&apos;ll own.
-            </p>
-          ) : (
-            <div className="space-y-1.5">
-              {plannedFeedEntries.map((entry) =>
-                entry.kind === 'item'
-                  ? renderStandaloneRow(entry.item, 'planned')
-                  : renderPlannedRecurringRow(entry.summary),
-              )}
-            </div>
-          )}
-        </div>
         </div>
       </section>
 

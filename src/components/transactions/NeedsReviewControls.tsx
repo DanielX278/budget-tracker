@@ -519,7 +519,7 @@ function NeedsReviewPreviewDialog({
                 <ul
                   aria-hidden="true"
                   className={cn(
-                    'rounded-2xl bg-[#FFFBEB] px-4',
+                    'rounded-2xl bg-[#FEF6D8] px-4',
                     !ruleActive && 'opacity-60',
                   )}
                 >

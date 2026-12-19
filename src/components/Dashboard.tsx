@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState, useCallback, useMemo, type CSSProperties, type ReactNode } from 'react';
-import { Plus, Calculator, ChevronDown, EyeOff, Repeat, RefreshCw } from 'lucide-react';
+import { Plus, Calculator, CalendarPlus, ChevronDown, EyeOff, Repeat, RefreshCw } from 'lucide-react';
 import { useProjection } from '@/hooks/useProjection';
 import { useData } from '@/contexts/DataContext';
 import { useAtmosphere } from '@/contexts/AtmosphereContext';
@@ -24,6 +24,8 @@ import { EmptyLedgerArt, EmptyProjectsArt } from '@/components/ui/SpotIllustrati
 import {
   getExpenseAmountClasses,
   getExpenseRowStatusClasses,
+  getTodayIsoDate,
+  isExpenseOverdue,
   useRecentlySettled,
 } from '@/lib/expense-status';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
@@ -44,6 +46,7 @@ import { LinkRecurringDialog } from '@/components/transactions/LinkRecurringDial
 import { MergeFutureDialog } from '@/components/transactions/MergeFutureDialog';
 import { MergeCurrencyConflictDialog } from '@/components/transactions/MergeCurrencyConflictDialog';
 import { ReconcileBalancesDialog } from '@/components/ReconcileBalancesDialog';
+import { AccountsSetupDialog } from '@/components/AccountsSetupDialog';
 import { QuickCalcOverlay } from '@/components/projects/QuickCalcOverlay';
 import {
   getInMemoryQuickCalcState,
@@ -70,10 +73,15 @@ import {
 } from '@/components/dashboard/RecentTransactionsSettings';
 
 // Exact Needs Review amber surface and a mostly-yellow end tint with a subtle hint of the emerald-700 confirm button
-const REVIEW_SURFACE_AMBER = '#FFFBEB';
+const REVIEW_SURFACE_AMBER = '#FEF6D8';
 const REVIEW_IMPULSE_END_TINT = '#E3EEDD';
 
-export function Dashboard() {
+export interface DashboardProps {
+  onOpenProject?: (projectId: string) => void;
+  onAddSpendingEstimate?: () => void;
+}
+
+export function Dashboard({ onOpenProject, onAddSpendingEstimate }: DashboardProps = {}) {
   const { settledIds, triggerIfSettling } = useRecentlySettled();
   const { triggerImpulse, triggerBloom } = useAtmosphere();
   const {
@@ -95,6 +103,7 @@ export function Dashboard() {
 
   // Reconcile, Project & Quick Calc dialog state
   const [reconcileDialogOpen, setReconcileDialogOpen] = useState(false);
+  const [setupDialogOpen, setSetupDialogOpen] = useState(false);
   const [projectDialogOpen, setProjectDialogOpen] = useState(false);
   const [projectName, setProjectName] = useState('');
   const [projectStartDate, setProjectStartDate] = useState('');
@@ -231,12 +240,18 @@ export function Dashboard() {
     return Array.from(set);
   }, [categories, transactions, recurringTransactions]);
 
+  // Derived check for default open/closed drawer state (evaluated on mount by drawers)
+  const hasUnverifiedTransactions = useMemo(() => {
+    const todayStr = getTodayIsoDate();
+    return transactions.some(t => isTransactionNeedingReview(t, todayStr, reviewRules));
+  }, [transactions, reviewRules]);
+
   // Column vertical anchor: centers columns normally, then pins both columns' top offsets
   // once Cash Flow Breakdown is open so inner dropdowns expand strictly downward without shifting the cursor or left column
   const gridRef = useRef<HTMLDivElement>(null);
   const leftColRef = useRef<HTMLDivElement>(null);
   const rightColRef = useRef<HTMLDivElement>(null);
-  const isBreakdownOpenRef = useRef(false);
+  const isBreakdownOpenRef = useRef(!hasUnverifiedTransactions);
   const [columnAnchor, setColumnAnchor] = useState<{ left: number; right: number } | null>(null);
 
   const lockColumnAnchor = useCallback(() => {
@@ -291,7 +306,7 @@ export function Dashboard() {
     });
   }, [columnAnchor, lockColumnAnchor]);
 
-  // Expanded preview state for Active Projects sheet
+  // Expanded preview state for Projects sheet
   const [openProjects, setOpenProjects] = useState<Set<string>>(new Set());
   const toggleProjectPreview = useCallback((projectId: string) => {
     setOpenProjects(prev => {
@@ -301,14 +316,15 @@ export function Dashboard() {
     });
   }, []);
 
-  const activeProjectsSummary = useMemo(() => {
+  const projectsToPaySummary = useMemo(() => {
     void ratesVersion;
     return projects
       .filter(p => !p.archived && !p.name.toLowerCase().includes('wishlist'))
       .map(project => ({
         project,
         summary: getProjectUnpaidSummary(project.id, projectItems, baseCurrency),
-      }));
+      }))
+      .filter(({ summary }) => summary.unpaidEntries.length > 0);
   }, [projects, projectItems, baseCurrency, ratesVersion]);
 
   const handleMonthsChange = useCallback((months: number) => {
@@ -442,7 +458,7 @@ export function Dashboard() {
     const tx = transactions.find(t => t.id === id);
     if (tx) {
       const wasUnpaid = !tx.paid;
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = getTodayIsoDate();
       const remaining = transactions.filter(
         t => t.id !== id && isTransactionNeedingReview(t, todayStr, reviewRules),
       ).length;
@@ -575,8 +591,8 @@ export function Dashboard() {
   }, [deleteTransaction]);
 
   const handleDeferTransaction = useCallback((tx: Transaction, nextDate: string) => {
-    const todayStr = new Date().toISOString().split('T')[0];
-    const stillOverdue = nextDate < todayStr;
+    const todayStr = getTodayIsoDate();
+    const stillOverdue = nextDate <= todayStr;
     updateTransaction({ ...tx, date: nextDate, paid: false, needsReview: stillOverdue });
     toast.success(`Deferred "${tx.description}" to ${formatDisplayDate(nextDate)}`);
   }, [updateTransaction]);
@@ -642,8 +658,8 @@ export function Dashboard() {
     const tx = transactions.find(t => t.id === id);
     if (tx) {
       const nextPaid = !tx.paid;
-      const todayStr = new Date().toISOString().split('T')[0];
-      const nextNeedsReview = nextPaid ? false : tx.date < todayStr ? true : tx.needsReview;
+      const todayStr = getTodayIsoDate();
+      const nextNeedsReview = nextPaid ? false : tx.date <= todayStr ? true : tx.needsReview;
       updateTransaction({ ...tx, paid: nextPaid, needsReview: nextNeedsReview });
       toast.success(nextPaid ? 'Transaction confirmed' : 'Transaction moved to Needs Review');
       if (nextPaid) triggerImpulse(0.55);
@@ -661,12 +677,14 @@ export function Dashboard() {
   }, [projectItems, updateProjectItem, triggerImpulse]);
 
   // Derived data
-  const today = new Date().toISOString().split('T')[0];
+  const today = getTodayIsoDate();
   const unverifiedTransactions = sortTransactionsDesc(
     transactions.filter(t => isTransactionNeedingReview(t, today, reviewRules)),
   );
   const isBalanceReconciliation = (t: Transaction) =>
     (t.description === 'Mise à jour' || t.description === 'Balance Reconciliation') && t.category === 'Adjustment';
+  const recentTxLimit = Math.max(3, 5 - unverifiedTransactions.length);
+  const moveAccountsToRightCol = unverifiedTransactions.length >= 5;
   const recentTransactions = sortTransactionsDesc(
     transactions.filter(
       t =>
@@ -676,12 +694,12 @@ export function Dashboard() {
         !t.needsReview &&
         t.date <= today,
     ),
-  ).slice(0, 6);
+  ).slice(0, recentTxLimit);
 
   const confirmReadyUnverified = useCallback((ids: string[]) => {
     if (ids.length === 0) return;
     const idSet = new Set(ids);
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = getTodayIsoDate();
     const remaining = transactions.filter(
       t => !idSet.has(t.id) && isTransactionNeedingReview(t, todayStr, reviewRules),
     ).length;
@@ -703,13 +721,6 @@ export function Dashboard() {
     Boolean(t.ignored || (t.projectId && ignoredProjectIds.has(t.projectId)) || (t.estimateBudgetId && ignoredEstimateIds.has(t.estimateBudgetId)));
   const isPiHidden = (i: ProjectItem) =>
     Boolean(i.ignored || ignoredProjectIds.has(i.projectId) || (i.parentEstimateId && ignoredEstimateIds.has(i.parentEstimateId)));
-
-  const allActiveUnpaidProjectItems = sortProjectItemsAsc(
-    projectItems.filter(i => !i.paid && !i.isEstimate && !isPiHidden(i)),
-  );
-  const unpaidItemsCount = allActiveUnpaidProjectItems.length;
-  const unpaidItemsTotal = allActiveUnpaidProjectItems
-    .reduce((sum, i) => sum + convertCurrency(i.amount, i.currency, baseCurrency), 0);
 
   // Data for breakdown dropdowns
   const futureDateStr = selectedDate || (() => {
@@ -789,6 +800,94 @@ export function Dashboard() {
     projection.unpaidInvestments +
     projection.recurringInvestments;
 
+  const lastReconciliationDate = useMemo(
+    () =>
+      transactions
+        .filter(t => (t.description === 'Mise à jour' || t.description === 'Balance Reconciliation') && t.category === 'Adjustment')
+        .sort((a, b) => b.date.localeCompare(a.date))[0]?.date || null,
+    [transactions],
+  );
+
+  const unaccountedPaidTxCount = useMemo(
+    () =>
+      transactions.filter(t => {
+        if (!t.paid || t.ignored || t.reconciled) return false;
+        if (lastReconciliationDate && t.date && t.date < lastReconciliationDate) return false;
+        return !t.accountId || !accountById.has(t.accountId);
+      }).length,
+    [transactions, lastReconciliationDate, accountById],
+  );
+
+  const reconcileStepThreshold =
+    accounts.length === 0
+      ? null
+      : unaccountedPaidTxCount > 100
+        ? 100
+        : unaccountedPaidTxCount > 50
+          ? 50
+          : unaccountedPaidTxCount > 20
+            ? 20
+            : null;
+
+  const accountsSection = (
+    <section aria-label="Accounts" className="rounded-3xl bg-card px-6 pt-6 pb-3.5 sm:px-7 sm:pt-7 sm:pb-4.5 space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0 space-y-0.5">
+          <h2 className="text-xl font-semibold tracking-[-0.02em] text-foreground">Accounts</h2>
+          {reconcileStepThreshold !== null && (
+            <p className="text-xs font-medium text-orange-700 leading-snug tabular-nums">
+              Reconciliation suggested
+              <br />
+              (more than {reconcileStepThreshold} transactions were untracked)
+            </p>
+          )}
+        </div>
+        {accounts.length === 0 ? (
+          <Button size="sm" onClick={() => setSetupDialogOpen(true)}>
+            <Plus className="h-3.5 w-3.5" /> Set up
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            variant={reconcileStepThreshold !== null ? 'default' : 'secondary'}
+            onClick={() => setReconcileDialogOpen(true)}
+            className={
+              reconcileStepThreshold !== null
+                ? 'border-0 bg-orange-700 hover:bg-orange-800 text-white shadow-none'
+                : 'bg-white/90 hover:bg-white'
+            }
+          >
+            <RefreshCw className="h-3.5 w-3.5" /> Reconcile
+          </Button>
+        )}
+      </div>
+
+      {visibleAccounts.length === 0 ? (
+        <p className="text-sm text-muted-foreground pb-2.5">No visible accounts yet.</p>
+      ) : (
+        <div className="grid auto-rows-fr divide-y divide-border/45">
+          {visibleAccounts.map(account => (
+            <div key={account.id} className="py-2.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="text-[14.5px] font-medium text-foreground truncate">{account.name}</span>
+              </div>
+              <div className="text-right tabular-nums shrink-0">
+                <p className="text-[14.5px] font-semibold text-foreground">
+                  {formatCurrency(account.balance, account.currency)}
+                </p>
+                {account.currency !== baseCurrency && (
+                  <p className="text-xs text-muted-foreground">
+                    ≈ {formatCurrency(convertCurrency(account.balance, account.currency, baseCurrency), baseCurrency)}
+                  </p>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+
   return (
     <div className="flex-1 flex flex-col gap-6">
       <h1 className="sr-only">Financial Overview</h1>
@@ -812,6 +911,8 @@ export function Dashboard() {
               currentCash={projection.currentCash}
               totalInvestments={projection.totalInvestments}
               baseCurrency={baseCurrency}
+              accountsContent={accountsSection}
+              defaultAccountsOpen={!hasUnverifiedTransactions}
             />
           )}
           <div ref={reviewColumnRef} className="flex flex-col">
@@ -877,7 +978,7 @@ export function Dashboard() {
             <section
               ref={recentTxSectionRef}
               aria-label="Recent transactions"
-              className="relative overflow-hidden rounded-3xl bg-card p-6 sm:p-7"
+              className="group/recent-tx relative overflow-hidden rounded-3xl bg-card p-6 sm:p-7"
             >
               {reviewImpulse && (
                 <div
@@ -900,7 +1001,16 @@ export function Dashboard() {
                     <RecentTransactionsSettings
                       config={recentTxView}
                       onChange={handleRecentTxViewChange}
+                      className="opacity-0 pointer-events-none group-hover/recent-tx:opacity-100 group-hover/recent-tx:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto data-[state=open]:opacity-100 data-[state=open]:pointer-events-auto"
                     />
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      className="bg-white/90 hover:bg-white shrink-0"
+                      onClick={openPlanTx}
+                    >
+                      <CalendarPlus className="h-3.5 w-3.5" /> Plan
+                    </Button>
                     <Button size="sm" onClick={openAddTx}>
                       <Plus className="h-3.5 w-3.5" /> Add
                     </Button>
@@ -1077,48 +1187,7 @@ export function Dashboard() {
             </section>
           </div>
 
-          {/* Active Accounts Sheet */}
-          <section aria-label="Active accounts" className="rounded-3xl bg-card p-6 sm:p-7 space-y-4">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-xl font-semibold tracking-[-0.02em] text-foreground">Active Accounts</h2>
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => setReconcileDialogOpen(true)}
-                disabled={accounts.length === 0}
-                className="bg-white/90 hover:bg-white"
-              >
-                <RefreshCw className="h-3.5 w-3.5" /> Reconcile
-              </Button>
-            </div>
-
-            {visibleAccounts.length === 0 ? (
-              <p className="text-sm text-muted-foreground py-2">No visible accounts yet.</p>
-            ) : (
-              <div className="divide-y divide-border/45">
-                {visibleAccounts.map(account => (
-                  <div key={account.id} className="py-2.5 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="text-[14.5px] font-medium text-foreground truncate">{account.name}</span>
-                      <span className="font-mono text-[11px] font-medium text-muted-foreground rounded-full bg-white/80 px-2 py-0.5 shrink-0">
-                        {account.currency}
-                      </span>
-                    </div>
-                    <div className="text-right tabular-nums shrink-0">
-                      <p className="text-[14.5px] font-semibold text-foreground">
-                        {formatCurrency(account.balance, account.currency)}
-                      </p>
-                      {account.currency !== baseCurrency && (
-                        <p className="text-xs text-muted-foreground">
-                          ≈ {formatCurrency(convertCurrency(account.balance, account.currency, baseCurrency), baseCurrency)}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
+          {!dashboardSeparateCurrentCash && !moveAccountsToRightCol && accountsSection}
         </div>
 
         {/* Right Column: Sculpted Forecast Pipeline (Current Cash, Projected Cash, Cash Flow Breakdown) & Active Projects */}
@@ -1156,21 +1225,17 @@ export function Dashboard() {
             computeOccurrences={computeOccurrences}
             getOccurrenceDates={getOccurrenceDates}
             onPlanTransaction={openPlanTx}
+            onAddSpendingEstimate={onAddSpendingEstimate}
             onBreakdownOpenChange={handleBreakdownOpenChange}
             onBreakdownOpenSettled={handleBreakdownOpenSettled}
             onBreakdownCloseSettled={handleBreakdownCloseSettled}
+            defaultBreakdownOpen={!hasUnverifiedTransactions}
           />
 
-          {/* Active Projects Sheet (folds unpaid count & total cleanly into header) */}
-          <section aria-label="Active projects" className="rounded-3xl bg-card p-6 sm:p-7 space-y-4">
+          {/* Projects Sheet — planned items to pay only */}
+          <section aria-label="Projects" className="rounded-3xl bg-card p-6 sm:p-7 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-xl font-semibold tracking-[-0.02em] text-foreground">Active Projects</h2>
-                <p className="text-sm text-muted-foreground tabular-nums">
-                  {activeProjectsSummary.length} active
-                  {unpaidItemsCount > 0 && ` · ${unpaidItemsCount} unpaid (${formatCurrency(unpaidItemsTotal, baseCurrency)})`}
-                </p>
-              </div>
+              <h2 className="text-xl font-semibold tracking-[-0.02em] text-foreground">Projects</h2>
               <div className="flex items-center gap-2">
                 <Button
                   size="sm"
@@ -1194,86 +1259,81 @@ export function Dashboard() {
               </div>
             </div>
 
-            {activeProjectsSummary.length === 0 ? (
+            {projectsToPaySummary.length === 0 ? (
               <div className="py-5 flex flex-col items-center text-center gap-3">
                 <EmptyProjectsArt className="w-24 h-auto" />
-                <p className="text-sm text-muted-foreground">No active projects right now.</p>
+                <p className="text-sm text-muted-foreground">No planned items to pay.</p>
               </div>
             ) : (
               <div className="divide-y divide-border/45">
-                {activeProjectsSummary.map(({ project, summary }) => {
-                  const { totalActiveCount, unpaidEntries, netUnpaidInBase } = summary;
+                {projectsToPaySummary.map(({ project, summary }) => {
+                  const { unpaidEntries, netUnpaidInBase } = summary;
                   const unpaidCount = unpaidEntries.length;
-                  const isOpen = unpaidCount > 0 && openProjects.has(project.id);
-                  const previewNames = unpaidEntries.slice(0, 3).map(e => e.item.description).join(', ');
-                  const extraCount = Math.max(0, unpaidCount - 3);
+                  const isOpen = openProjects.has(project.id);
                   const netToneClass =
                     netUnpaidInBase > 0.005
                       ? 'text-emerald-700'
                       : netUnpaidInBase < -0.005
-                        ? 'text-rose-700'
+                        ? 'text-foreground'
                         : 'text-muted-foreground';
                   const netPrefix =
                     netUnpaidInBase > 0.005 ? '+' : netUnpaidInBase < -0.005 ? '−' : '';
 
-                  if (unpaidCount === 0) {
-                    return (
-                      <div
-                        key={project.id}
-                        className={cn(
-                          'py-3 flex justify-between items-center gap-3',
-                          project.ignored && 'opacity-50',
-                        )}
-                      >
-                        <span className="text-[14.5px] font-medium inline-flex items-center gap-1.5 min-w-0 text-foreground">
-                          {project.ignored && <EyeOff className="h-3.5 w-3.5 text-muted-foreground shrink-0" />}
-                          <span className="truncate">{project.name}</span>
-                        </span>
-                        <span className="text-xs font-medium text-emerald-700 tabular-nums shrink-0">
-                          All settled ({totalActiveCount})
-                        </span>
-                      </div>
-                    );
-                  }
-
                   return (
                     <div key={project.id} className={cn('py-1', project.ignored && 'opacity-50')}>
-                      <button
-                        type="button"
-                        aria-expanded={isOpen}
-                        className="w-full rounded-xl px-2.5 py-2.5 -mx-2.5 text-left hover:bg-white/85 transition-colors cursor-pointer space-y-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      <div
                         onClick={() => toggleProjectPreview(project.id)}
+                        className="w-[calc(100%+1rem)] -mx-2 rounded-xl px-2 py-2.5 flex items-center justify-between gap-3 hover:bg-white/85 transition-colors cursor-pointer"
                       >
-                        <div className="flex justify-between items-center gap-2">
-                          <span className="text-[14.5px] font-medium inline-flex items-center gap-1.5 min-w-0 text-foreground">
-                            {project.ignored && <EyeOff className="h-3.5 w-3.5 text-muted-foreground shrink-0" />}
-                            <span className="truncate">{project.name}</span>
-                          </span>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <span className="text-xs font-medium text-muted-foreground tabular-nums">
-                              {unpaidCount}/{totalActiveCount} unpaid
-                            </span>
-                            <span className={cn('text-[14px] font-semibold tabular-nums', netToneClass)}>
-                              {netPrefix}{formatCurrency(Math.abs(netUnpaidInBase), baseCurrency)}
-                            </span>
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <button
+                            type="button"
+                            aria-expanded={isOpen}
+                            aria-label={`${isOpen ? 'Collapse' : 'Expand'} ${project.name}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleProjectPreview(project.id);
+                            }}
+                            className="w-[18px] p-0 flex items-center justify-center shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+                          >
                             <ChevronDown
                               className={cn(
                                 'h-4 w-4 text-muted-foreground transition-transform duration-150 shrink-0',
                                 isOpen && 'rotate-180 text-foreground',
                               )}
                             />
-                          </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenProject?.(project.id);
+                            }}
+                            title={`Open ${project.name}`}
+                            className="group/title p-0 inline-flex items-center gap-1.5 min-w-0 text-[15px] font-semibold text-foreground text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+                          >
+                            {project.ignored && <EyeOff className="h-3.5 w-3.5 text-muted-foreground shrink-0" />}
+                            <span className="truncate underline decoration-current/0 underline-offset-4 transition-[text-decoration-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover/title:decoration-current/70 group-focus-visible/title:decoration-current/70">
+                              {project.name}
+                            </span>
+                          </button>
                         </div>
-                        {!isOpen && (
-                          <p className="text-xs text-muted-foreground truncate">
-                            {previewNames}
-                            {extraCount > 0 && ` +${extraCount} more`}
-                          </p>
-                        )}
-                      </button>
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          {!isOpen && (
+                            <span className="text-xs text-muted-foreground tabular-nums">
+                              {unpaidCount} {unpaidCount === 1 ? 'item' : 'items'} to pay
+                            </span>
+                          )}
+                          {!(isOpen && unpaidCount === 1) && (
+                            <span className={cn('text-[14.5px] font-semibold tabular-nums', netToneClass)}>
+                              {netPrefix}{formatCurrency(Math.abs(netUnpaidInBase), baseCurrency)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
 
                       {isOpen && (
-                        <div className="pl-2 pr-1 pt-1 pb-2.5 space-y-1">
+                        <div className="pt-0.5 pb-2 divide-y divide-border/45">
                           {unpaidEntries.map(entry => {
                             const { item, amount, parentEstimateName } = entry;
                             const itemColor =
@@ -1281,23 +1341,26 @@ export function Dashboard() {
                                 ? 'text-emerald-700'
                                 : item.type === 'investment'
                                   ? 'text-amber-800'
-                                  : 'text-rose-700';
+                                  : 'text-foreground';
                             const itemPrefix = item.type === 'revenue' ? '+' : '−';
+                            const hasSubtitle = Boolean(item.date || parentEstimateName);
+                            const isOverdue = isExpenseOverdue(item.paid, item.date, item.ignored);
 
                             return (
                               <div
                                 key={item.id}
                                 className={cn(
-                                  'flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 hover:bg-white/80 transition-colors',
+                                  'py-2.5 px-2 -mx-2 rounded-xl hover:bg-white/85 transition-colors flex items-center justify-between gap-3',
                                   getExpenseRowStatusClasses({
                                     paid: item.paid,
                                     date: item.date,
                                     ignored: item.ignored,
                                     justSettled: settledIds.has(item.id),
+                                    skipLeftAccent: true,
                                   }),
                                 )}
                               >
-                                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                <div className="flex items-center gap-3 min-w-0 flex-1">
                                   <PaidStatusToggle
                                     paid={item.paid}
                                     date={item.date}
@@ -1309,28 +1372,39 @@ export function Dashboard() {
                                     }}
                                   />
                                   <div className="min-w-0 flex-1">
-                                    <div className="flex items-baseline gap-1 min-w-0 text-xs">
-                                      {parentEstimateName && (
-                                        <span className="text-muted-foreground truncate max-w-[40%] shrink-0">
-                                          {parentEstimateName} ·
-                                        </span>
-                                      )}
-                                      <ExpenseDescription
-                                        description={item.description}
-                                        originalDescription={item.originalDescription}
-                                        paid={item.paid}
-                                        ignored={item.ignored}
-                                      />
-                                    </div>
-                                    {item.date && (
-                                      <span className="text-[11px] text-muted-foreground tabular-nums">
-                                        Expected {formatDisplayDate(item.date)}
-                                      </span>
+                                    <ExpenseDescription
+                                      description={item.description}
+                                      originalDescription={item.originalDescription}
+                                      paid={item.paid}
+                                      ignored={item.ignored}
+                                      className="text-[15px] font-medium leading-snug"
+                                    />
+                                    {hasSubtitle && (
+                                      <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground min-w-0">
+                                        {item.date && (
+                                          <span className="tabular-nums shrink-0">
+                                            Planned for{' '}
+                                            <span className={cn(isOverdue && 'text-rose-800 font-medium')}>
+                                              {formatDisplayDate(item.date)}
+                                            </span>
+                                          </span>
+                                        )}
+                                        {item.date && parentEstimateName && (
+                                          <span aria-hidden="true" className="shrink-0">·</span>
+                                        )}
+                                        {parentEstimateName && (
+                                          <span className="truncate max-w-[180px]">
+                                            {parentEstimateName}
+                                          </span>
+                                        )}
+                                      </div>
                                     )}
                                   </div>
                                 </div>
-                                <span className={cn('text-xs font-semibold tabular-nums whitespace-nowrap', itemColor)}>
-                                  {itemPrefix}{formatCurrency(amount, item.currency)}
+                                <span className="text-[14.5px] whitespace-nowrap tabular-nums shrink-0">
+                                  <span className={getExpenseAmountClasses({ paid: item.paid, ignored: item.ignored, colorClass: itemColor })}>
+                                    {itemPrefix}{formatCurrency(amount, item.currency)}
+                                  </span>
                                 </span>
                               </div>
                             );
@@ -1343,6 +1417,8 @@ export function Dashboard() {
               </div>
             )}
           </section>
+
+          {!dashboardSeparateCurrentCash && moveAccountsToRightCol && accountsSection}
         </div>
       </div>
 
@@ -1505,6 +1581,7 @@ export function Dashboard() {
         open={reconcileDialogOpen}
         onOpenChange={setReconcileDialogOpen}
       />
+      <AccountsSetupDialog open={setupDialogOpen} onOpenChange={setSetupDialogOpen} />
       {/* Quick Calc Ephemeral Overlay */}
       <QuickCalcOverlay
         open={quickCalcOpen}

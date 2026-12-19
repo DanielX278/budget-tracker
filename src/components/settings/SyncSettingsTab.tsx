@@ -68,6 +68,12 @@ export function SyncSettingsTab({
 
   const categoryNames = categories.length > 0 ? categories.map((c) => c.name) : CATEGORIES;
 
+  const isVaultUnsupported = sync?.vaultStatus === 'unsupported';
+  const isSafari =
+    typeof navigator !== 'undefined' &&
+    /safari/i.test(navigator.userAgent) &&
+    !/chrome|chromium|crios|edg|opr|fxios|firefox/i.test(navigator.userAgent);
+
   const handleTodoistSyncNow = () => {
     void fetchTodoistInbox(
       addTransaction,
@@ -102,7 +108,16 @@ export function SyncSettingsTab({
             </p>
           </div>
 
-          {/* Option A: Synced Folder (iCloud Drive on Mac + iPhone) */}
+          {/* When browser doesn't support local folder picking (e.g. Safari), lead with Google Drive */}
+          {isVaultUnsupported && (
+            <GoogleDriveSyncCard
+              sync={sync}
+              recommendedForBrowser
+              isSafari={isSafari}
+            />
+          )}
+
+          {/* Synced Folder (iCloud Drive on Mac + iPhone) */}
           <div className="rounded-3xl bg-[#F4F3EF] p-5 sm:p-6 space-y-3">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="space-y-1 max-w-xl">
@@ -133,7 +148,9 @@ export function SyncSettingsTab({
                   </span>
                 </div>
                 <p className="text-[14.5px] leading-relaxed text-foreground/75">
-                  Best for Mac and iPhone. Pick your <strong className="font-semibold text-foreground">Budget Tracker</strong> folder in iCloud Drive—no sign-in needed.
+                  {isVaultUnsupported
+                    ? 'Safari does not allow web apps to pick local iCloud Drive folders. Use Google Drive above, or open Budget Tracker in Chrome or Edge to sync a local folder.'
+                    : <>Best for Mac and iPhone. Pick your <strong className="font-semibold text-foreground">Budget Tracker</strong> folder in iCloud Drive—no sign-in needed.</>}
                 </p>
               </div>
 
@@ -188,7 +205,7 @@ export function SyncSettingsTab({
           </div>
 
           {/* Option B: Google Drive (1-tap Sign-In) */}
-          <GoogleDriveSyncCard sync={sync} />
+          {!isVaultUnsupported && <GoogleDriveSyncCard sync={sync} />}
         </section>
       )}
 

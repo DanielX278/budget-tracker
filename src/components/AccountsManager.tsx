@@ -241,9 +241,6 @@ export function AccountsManager() {
                     <span className="font-semibold text-[15px] text-foreground truncate">
                       {account.name}
                     </span>
-                    <span className="inline-flex items-center rounded-full bg-[#F4F3EF] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-foreground/85 shrink-0">
-                      {account.currency}
-                    </span>
                     {account.excludeFromProjection && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-[#ECEAE4] px-2.5 py-0.5 text-[11px] font-medium text-foreground/75 shrink-0">
                         <EyeOff className="h-3 w-3" /> Excluded

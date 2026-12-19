@@ -85,6 +85,7 @@ export interface Project {
   budgetBaselineCurrency?: Currency; // Currency in which budgetBaseline was captured
   budgetLockedAt?: string; // Optional ISO date string (YYYY-MM-DD) when the plan was locked
   defaultCurrency?: Currency; // Default currency for new items/budgets in this project
+  skippedEstimateIds?: string[]; // Recurring estimate IDs skipped during this project's dated span
 }
 
 export interface ProjectItem {
@@ -131,6 +132,8 @@ export interface Transaction {
   createdAt?: string; // ISO timestamp for same-day ordering (not displayed)
   recurringId?: string; // Link to RecurringTransaction rule
   originalDescription?: string; // Raw scraped/original description before rename
+  matchAliases?: string[]; // Alternate names that match this planned transaction
+  variableAmount?: boolean; // When true, match alternate names regardless of amount difference
 }
 
 export interface RecurringTransaction {

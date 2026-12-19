@@ -74,6 +74,22 @@ function DesktopAppContent() {
   const { triggerImpulse } = useAtmosphere();
   const projection = useProjection();
   const [currentView, setCurrentView] = useState<View>('dashboard');
+  const [pendingProjectId, setPendingProjectId] = useState<string | null>(null);
+  const [pendingOpenAddEstimate, setPendingOpenAddEstimate] = useState(false);
+  const handleOpenProject = useCallback((projectId: string) => {
+    setPendingProjectId(projectId);
+    setCurrentView('projects');
+  }, []);
+  const handleConsumePendingProject = useCallback(() => {
+    setPendingProjectId(null);
+  }, []);
+  const handleOpenAddEstimate = useCallback(() => {
+    setPendingOpenAddEstimate(true);
+    setCurrentView('transactions');
+  }, []);
+  const handleConsumePendingAddEstimate = useCallback(() => {
+    setPendingOpenAddEstimate(false);
+  }, []);
   const [previousView, setPreviousView] = useState<Exclude<View, 'guide'>>('dashboard');
   const [guideInitialPage, setGuideInitialPage] = useState<InfoPageId>('hub');
   const [onboardingPausedForGuide, setOnboardingPausedForGuide] = useState(false);
@@ -617,15 +633,30 @@ function DesktopAppContent() {
 
         {/* Main View Canvas: immediate top-of-viewport data legibility */}
         <main className="flex-1 flex flex-col w-full max-w-[1200px] mx-auto px-4 sm:px-7 lg:px-10 pt-6 sm:pt-8 pb-28 lg:pb-8">
-          {currentView === 'dashboard' && <Dashboard />}
+          {currentView === 'dashboard' && (
+            <Dashboard
+              onOpenProject={handleOpenProject}
+              onAddSpendingEstimate={handleOpenAddEstimate}
+            />
+          )}
           {currentView === 'analytics' && (
             <Suspense fallback={<div className="py-12 text-center text-sm text-muted-foreground">Loading analytics…</div>}>
               <Analytics />
             </Suspense>
           )}
           {currentView === 'accounts' && <AccountsManager />}
-          {currentView === 'projects' && <ProjectsManager />}
-          {currentView === 'transactions' && <TransactionsManager />}
+          {currentView === 'projects' && (
+            <ProjectsManager
+              initialProjectId={pendingProjectId}
+              onInitialProjectConsumed={handleConsumePendingProject}
+            />
+          )}
+          {currentView === 'transactions' && (
+            <TransactionsManager
+              initialOpenAddEstimate={pendingOpenAddEstimate}
+              onInitialOpenAddEstimateConsumed={handleConsumePendingAddEstimate}
+            />
+          )}
           {currentView === 'guide' && (
             <Suspense fallback={<div className="py-12 text-center text-sm text-muted-foreground">Loading guide…</div>}>
               <InfoArea

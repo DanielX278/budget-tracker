@@ -1,7 +1,8 @@
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CheckCheck } from 'lucide-react';
 import { useData } from '@/contexts/DataContext';
 import { formatCurrencyLabel } from '@/lib/currency-service';
+import { getTodayIsoDate } from '@/lib/expense-status';
 import { cn } from '@/lib/utils';
 import {
   analyzeTransactionReview,
@@ -43,6 +44,8 @@ export interface NeedsReviewQueueProps {
   surface?: 'amber' | 'stone';
   /** Render the built-in Needs Review title/count header (true on Dashboard, false inside Transactions header) */
   showHeader?: boolean;
+  /** Optional cap on visible rows before vertical scrolling kicks in */
+  maxVisibleItems?: number;
   futureMatchByTxId: Map<string, FutureMatchCandidate>;
   recurringMatchByTxId: Map<string, RecurringOccurrenceMatchCandidate>;
   projectItemMatchByTxId: Map<string, ProjectItemMatch>;
@@ -102,6 +105,7 @@ export function NeedsReviewQueue({
   reviewRules,
   surface = 'amber',
   showHeader = true,
+  maxVisibleItems,
   futureMatchByTxId,
   recurringMatchByTxId,
   projectItemMatchByTxId,
@@ -131,7 +135,7 @@ export function NeedsReviewQueue({
     reviewPrimaryButtonStyle,
     reviewPrimaryButtonIcon,
   } = useData();
-  const today = new Date().toISOString().split('T')[0];
+  const today = getTodayIsoDate();
   const hasAccounts = accounts.length > 0;
 
   const analyzedRows = useMemo<AnalyzedReviewEntry[]>(() => {
@@ -196,6 +200,43 @@ export function NeedsReviewQueue({
     [analyzedRows],
   );
 
+  const shouldCapHeight = typeof maxVisibleItems === 'number' && maxVisibleItems > 0 && analyzedRows.length > maxVisibleItems;
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const scrollContentRef = useRef<HTMLDivElement>(null);
+  const [scrollMaxHeight, setScrollMaxHeight] = useState<number | null>(null);
+
+  useLayoutEffect(() => {
+    if (!shouldCapHeight || !maxVisibleItems) {
+      setScrollMaxHeight(null);
+      return;
+    }
+
+    const measure = () => {
+      const container = scrollContainerRef.current;
+      if (!container) return;
+      const rows = container.querySelectorAll('ul > li');
+      if (rows.length <= maxVisibleItems) {
+        setScrollMaxHeight(null);
+        return;
+      }
+      const cutoff = rows[maxVisibleItems - 1];
+      const containerRect = container.getBoundingClientRect();
+      const cutoffRect = cutoff.getBoundingClientRect();
+      const nextHeight = Math.ceil(cutoffRect.bottom - containerRect.top + container.scrollTop);
+      if (nextHeight > 0) {
+        setScrollMaxHeight((prev) => (prev === nextHeight ? prev : nextHeight));
+      }
+    };
+
+    measure();
+
+    const content = scrollContentRef.current;
+    if (!content || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [shouldCapHeight, maxVisibleItems, analyzedRows, reviewLayout]);
+
   if (analyzedRows.length === 0) return null;
 
   const readyIds = analyzedRows.filter((r) => !r.analysis.blocksBulkConfirm).map((r) => r.tx.id);
@@ -241,7 +282,7 @@ export function NeedsReviewQueue({
     />
   );
 
-  const listContent = isGrouped ? (
+  const rawListContent = isGrouped ? (
     <div className="space-y-4">
       {groupedSections.map(({ group, meta, items }) => (
         <div key={group} className="space-y-1">
@@ -250,7 +291,7 @@ export function NeedsReviewQueue({
             <h3 className="text-xs font-semibold text-foreground/80">
               {meta.title}
             </h3>
-            <span className="text-xs font-medium text-foreground/55 tabular-nums">
+            <span className="text-xs font-medium text-foreground/65 tabular-nums">
               {items.length}
             </span>
           </div>
@@ -264,6 +305,20 @@ export function NeedsReviewQueue({
     <ul className={cn('divide-y', dividerClass)}>
       {analyzedRows.map(renderRow)}
     </ul>
+  );
+
+  const listContent = shouldCapHeight ? (
+    <div
+      ref={scrollContainerRef}
+      className="overflow-y-auto overscroll-contain -mx-2 px-2"
+      style={scrollMaxHeight ? { maxHeight: `${scrollMaxHeight}px` } : undefined}
+    >
+      <div ref={scrollContentRef}>
+        {rawListContent}
+      </div>
+    </div>
+  ) : (
+    rawListContent
   );
 
   if (!showHeader) {
@@ -295,7 +350,7 @@ export function NeedsReviewQueue({
       aria-label="Transactions needing review"
       className={cn(
         'rounded-3xl p-5 sm:p-6 space-y-4',
-        surface === 'amber' ? 'bg-[#FFFBEB]' : 'bg-card',
+        surface === 'amber' ? 'bg-[#FEF6D8]' : 'bg-card',
       )}
     >
       <div className="flex items-center justify-between gap-3">

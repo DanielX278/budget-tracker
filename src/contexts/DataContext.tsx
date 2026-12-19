@@ -177,6 +177,7 @@ function rowToProject(row: ReturnType<typeof getAllProjects>[0]): Project {
     budgetBaselineCurrency: (row.budgetBaselineCurrency as Currency) ?? undefined,
     budgetLockedAt: row.budgetLockedAt ?? undefined,
     defaultCurrency: (row.defaultCurrency as Currency) ?? undefined,
+    skippedEstimateIds: parseMatchAliases(row.skippedEstimateIds),
   };
 }
 function rowToProjectItem(row: ReturnType<typeof getAllProjectItems>[0]): ProjectItem {
@@ -259,6 +260,8 @@ function rowToTransaction(row: ReturnType<typeof getAllTransactions>[0]): Transa
     createdAt: row.createdAt ?? undefined,
     recurringId: row.recurringId ?? undefined,
     originalDescription: row.originalDescription ?? undefined,
+    matchAliases: parseMatchAliases(row.matchAliases),
+    variableAmount: !!row.variableAmount,
   };
 }
 function rowToRecurringTransaction(row: ReturnType<typeof getAllRecurringTransactions>[0]): RecurringTransaction {
@@ -971,6 +974,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       budgetBaselineCurrency: project.budgetBaselineCurrency ?? null,
       budgetLockedAt: project.budgetLockedAt ?? null,
       defaultCurrency: project.defaultCurrency ?? null,
+      skippedEstimateIds: serializeMatchAliases(project.skippedEstimateIds),
     });
     persistAndBroadcast();
     projectsRef.current = [...projectsRef.current, nextProj];
@@ -1004,6 +1008,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       budgetBaselineCurrency: normalized.budgetBaselineCurrency ?? null,
       budgetLockedAt: normalized.budgetLockedAt ?? null,
       defaultCurrency: normalized.defaultCurrency ?? null,
+      skippedEstimateIds: serializeMatchAliases(normalized.skippedEstimateIds),
     });
     persistAndBroadcast();
     projectsRef.current = projectsRef.current.map(p => p.id === normalized.id ? normalized : p);
@@ -1355,6 +1360,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
       createdAt,
       recurringId: transaction.recurringId ?? null,
       originalDescription: transaction.originalDescription ?? null,
+      matchAliases: serializeMatchAliases(transaction.matchAliases),
+      variableAmount: transaction.variableAmount ? 1 : 0,
     });
 
     if (transaction.projectId) {
@@ -1427,6 +1434,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
       createdAt: normalizedTx.createdAt ?? null,
       recurringId: normalizedTx.recurringId ?? null,
       originalDescription: normalizedTx.originalDescription ?? null,
+      matchAliases: serializeMatchAliases(normalizedTx.matchAliases),
+      variableAmount: normalizedTx.variableAmount ? 1 : 0,
     });
 
     const linkedItem = projectItemsRef.current.find(pi => pi.linkedTransactionId === normalizedTx.id);

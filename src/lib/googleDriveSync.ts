@@ -39,8 +39,12 @@ const SESSION_KEY = 'budgetTracker_gdriveSession';
 const LAST_SYNC_KEY = 'budgetTracker_gdriveLastSyncAt';
 const PROCESSED_RETENTION_MS = PROCESSED_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
+const DEFAULT_GOOGLE_CLIENT_ID =
+  '562899492527-gv0redimhmp9nd4kutacg9op4b1tg21b.apps.googleusercontent.com';
+
 const ENV_GOOGLE_CLIENT_ID: string =
-  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GOOGLE_CLIENT_ID) || '';
+  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_GOOGLE_CLIENT_ID) ||
+  DEFAULT_GOOGLE_CLIENT_ID;
 
 export type GoogleDriveStatus =
   | 'unconfigured'

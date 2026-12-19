@@ -3,7 +3,7 @@ import QRCode from 'qrcode';
 import { Check, Pencil, QrCode } from 'lucide-react';
 import type { SyncCoordinatorState } from '@/lib/syncCoordinator';
 import {
-  buildPairingQrUrl,
+  buildUniversalPairingQrUrl,
   getDesktopLabel,
   getOrCreateVaultId,
   isMacDesktop,
@@ -48,7 +48,7 @@ export function PhonePairingQrCard({ sync }: PhonePairingQrCardProps) {
 
   const qrPayload = useMemo(() => {
     if (!effectiveMode) return null;
-    return buildPairingQrUrl({
+    return buildUniversalPairingQrUrl({
       vaultId,
       mode: effectiveMode,
       desktopLabel: label,
@@ -129,7 +129,7 @@ export function PhonePairingQrCard({ sync }: PhonePairingQrCardProps) {
             Scan once with your phone
           </h4>
           <p className="text-[14.5px] leading-relaxed text-foreground/75">
-            Open the Budget Tracker app on your iPhone or Android and tap <strong>Scan QR code</strong>. Your phone will stay paired to this computer automatically.
+            Scan with your phone&apos;s camera. If the native app is installed it opens automatically; otherwise Quick Capture opens right in your browser.
           </p>
         </div>
 

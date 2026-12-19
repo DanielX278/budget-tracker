@@ -68,7 +68,10 @@ public struct PairingQrPayload: Equatable {
 
     public static func parse(_ raw: String) -> PairingQrPayload? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.lowercased().hasPrefix("budgettracker://pair"),
+        let lower = trimmed.lowercased()
+        let isCustomScheme = lower.hasPrefix("budgettracker://pair")
+        let isHttpCapture = (lower.hasPrefix("https://") || lower.hasPrefix("http://")) && lower.contains("capture.html")
+        guard (isCustomScheme || isHttpCapture),
               let url = URL(string: trimmed),
               let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             return nil

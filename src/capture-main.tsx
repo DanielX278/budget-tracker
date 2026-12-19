@@ -1,17 +1,14 @@
 /* eslint-disable react-refresh/only-export-components */
-import { StrictMode, useState, useEffect } from 'react';
+import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ClipboardPaste, ArrowRight, Monitor } from 'lucide-react';
 import './index.css';
 import { MobileCaptureView } from '@/components/MobileCaptureView';
-import { MobilePairArt } from '@/components/ui/SpotIllustrations';
+import { detectMobilePlatform, isStandalonePwa } from '@/components/mobile/mobilePlatform';
 import {
-  parsePairingFragment,
-  saveMobilePairing,
-  getMobilePairing,
-  syncCompanionInstallMetadata,
-  type PairingConfig,
-} from '@/lib/pairingStorage';
+  buildPairingQrUrl,
+  parsePairingQrUrl,
+  type PairingQrPayload,
+} from '@/lib/pairingQr';
 import { extractImportPayloadFromUrl } from '@/lib/receiptImport';
 
 // Bright mode only: ensure dark class is never left active on Mobile Quick Capture
@@ -19,14 +16,16 @@ if (typeof document !== 'undefined') {
   document.documentElement.classList.remove('dark');
 }
 
-function getInitialPairing(): PairingConfig | null {
+function getInitialPairingFromUrl(): PairingQrPayload | null {
   if (typeof window === 'undefined') return null;
-  const fromHash = parsePairingFragment(window.location.hash);
-  if (fromHash) {
-    saveMobilePairing(fromHash);
-    return fromHash;
+  const parsed = parsePairingQrUrl(window.location.href);
+  if (!parsed) return null;
+  const url = new URL(window.location.href);
+  for (const key of ['pair', 'v', 'id', 'mode', 'name', 'folder']) {
+    url.searchParams.delete(key);
   }
-  return getMobilePairing();
+  window.history.replaceState(null, '', url.toString());
+  return parsed;
 }
 
 function getInitialSharedText(): string | null {
@@ -36,152 +35,103 @@ function getInitialSharedText(): string | null {
     search: window.location.search,
   });
   if (payload) {
-    const pairing = parsePairingFragment(window.location.hash);
-    const keepHash = pairing
-      ? `#pair=${encodeURIComponent(pairing.pairId)}&k=${encodeURIComponent(pairing.secret)}`
-      : '';
-    window.history.replaceState(null, '', `${window.location.pathname}${keepHash}`);
+    window.history.replaceState(null, '', window.location.pathname);
     return payload.rawText;
   }
   // Clean up `?shared=1` redirect flag from SW POST share_target
   if (window.location.search.includes('shared=')) {
-    const pairing = parsePairingFragment(window.location.hash);
-    const keepHash = pairing
-      ? `#pair=${encodeURIComponent(pairing.pairId)}&k=${encodeURIComponent(pairing.secret)}`
-      : '';
-    window.history.replaceState(null, '', `${window.location.pathname}${keepHash}`);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('shared');
+    window.history.replaceState(null, '', url.toString());
   }
   return null;
 }
 
+function shouldAttemptNativeHandoff(pairing: PairingQrPayload | null): boolean {
+  if (!pairing || typeof window === 'undefined') return false;
+  if (isStandalonePwa()) return false;
+  const platform = detectMobilePlatform();
+  return platform === 'ios' || platform === 'android';
+}
+
 function CaptureApp() {
-  const [pairing, setPairing] = useState<PairingConfig | null>(getInitialPairing);
+  const [incomingPairing, setIncomingPairing] = useState<PairingQrPayload | null>(
+    getInitialPairingFromUrl,
+  );
   const [sharedText, setSharedText] = useState<string | null>(getInitialSharedText);
-  const [linkInput, setLinkInput] = useState('');
-  const [error, setError] = useState('');
+  const [tryingNativeApp, setTryingNativeApp] = useState<boolean>(() =>
+    shouldAttemptNativeHandoff(incomingPairing),
+  );
 
+  // Smart native-app handoff: if the native iOS/Android companion is installed,
+  // open `budgettracker://pair?...`; otherwise fall back smoothly to the PWA after 1.1s.
   useEffect(() => {
-    if (pairing) {
-      syncCompanionInstallMetadata(pairing);
-    }
-  }, [pairing]);
+    if (!tryingNativeApp || !incomingPairing) return;
 
-  useEffect(() => {
-    const onHashChange = () => {
-      const parsed = parsePairingFragment(window.location.hash);
-      if (parsed) {
-        saveMobilePairing(parsed);
-        setPairing(parsed);
+    let settled = false;
+    const nativeDeepLink = buildPairingQrUrl({
+      vaultId: incomingPairing.vaultId,
+      mode: incomingPairing.mode,
+      desktopLabel: incomingPairing.desktopLabel,
+      folderName: incomingPairing.folderName,
+    });
+
+    const cancelFallback = () => {
+      if (document.visibilityState === 'hidden') {
+        settled = true;
+        window.clearTimeout(timer);
       }
     };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
-  }, []);
 
-  if (pairing) {
+    const timer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        setTryingNativeApp(false);
+      }
+    }, 1100);
+
+    document.addEventListener('visibilitychange', cancelFallback);
+    window.addEventListener('pagehide', cancelFallback);
+
+    // Attempt native app launch via custom scheme
+    window.location.href = nativeDeepLink;
+
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', cancelFallback);
+      window.removeEventListener('pagehide', cancelFallback);
+    };
+  }, [tryingNativeApp, incomingPairing]);
+
+  if (tryingNativeApp && incomingPairing) {
     return (
-      <MobileCaptureView
-        pairing={pairing}
-        initialSharedText={sharedText}
-        onConsumeSharedText={() => setSharedText(null)}
-        onExitCompanionMode={() => {
-          window.location.href = './';
-        }}
-      />
+      <div className="min-h-dvh bg-[#FCFCFA] text-[#16181D] flex flex-col items-center justify-center px-6 text-center space-y-4">
+        <div className="rounded-[28px] bg-[#E8F4FD] px-6 py-5 max-w-xs w-full space-y-2">
+          <h1 className="text-[19px] font-bold tracking-tight text-[#0C4A6E]">
+            Opening Quick Capture…
+          </h1>
+          <p className="text-[13.5px] leading-relaxed text-[#474C57]">
+            Checking for the installed app on your phone. If it isn&apos;t installed, the web app will open automatically.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setTryingNativeApp(false)}
+          className="min-h-10 rounded-full bg-[#F4F3EF] px-4 py-2 text-[13px] font-semibold text-[#16181D]"
+        >
+          Continue in browser
+        </button>
+      </div>
     );
   }
 
-  const handleConnect = (raw: string) => {
-    const parsed = parsePairingFragment(raw.trim());
-    if (!parsed) {
-      setError('Invalid pairing link. Scan the QR code from Desktop → Settings → Sync.');
-      return;
-    }
-    saveMobilePairing(parsed);
-    setError('');
-    setPairing(parsed);
-  };
-
-  const handlePaste = async () => {
-    try {
-      const text = await navigator.clipboard.readText();
-      if (text) {
-        setLinkInput(text);
-        handleConnect(text);
-      }
-    } catch {
-      setError('Long-press the box above and tap Paste to insert your pairing link.');
-    }
-  };
-
   return (
-    <div className="min-h-dvh bg-background text-foreground flex flex-col justify-between px-5 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] touch-manipulation">
-      <div className="flex-1 flex items-center justify-center">
-        <div className="max-w-sm w-full space-y-6">
-          <div className="space-y-3 text-center flex flex-col items-center">
-            <MobilePairArt className="h-24 w-auto" />
-            <div className="space-y-1">
-              <h1 className="text-2xl font-bold tracking-tight text-foreground">Quick Capture</h1>
-              <p className="text-sm text-muted-foreground leading-relaxed max-w-[290px] mx-auto">
-                Scan the pairing QR code from your desktop Budget Tracker, or paste your pairing link below.
-              </p>
-            </div>
-          </div>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleConnect(linkInput);
-            }}
-            className="rounded-3xl bg-card p-5 space-y-3.5"
-          >
-            <input
-              type="text"
-              value={linkInput}
-              onChange={(e) => {
-                setLinkInput(e.target.value);
-                if (error) setError('');
-              }}
-              placeholder="Paste pairing link (#pair=…)"
-              autoComplete="off"
-              className="w-full min-h-11 rounded-2xl bg-white px-4 py-2.5 text-base outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring/30 transition-all"
-            />
-            {error && <p className="text-xs text-destructive leading-snug">{error}</p>}
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => void handlePaste()}
-                className="min-h-11 inline-flex items-center justify-center gap-1.5 rounded-full bg-white hover:bg-white/80 px-4 py-2.5 text-xs font-semibold text-foreground transition-colors active:scale-[0.98]"
-              >
-                <ClipboardPaste className="h-4 w-4" />
-                <span>Paste Link</span>
-              </button>
-              <button
-                type="submit"
-                disabled={!linkInput.trim()}
-                className="min-h-11 inline-flex items-center justify-center gap-1.5 rounded-full bg-foreground text-background hover:bg-foreground/90 px-4 py-2.5 text-xs font-semibold transition-all active:scale-[0.98] disabled:opacity-40"
-              >
-                <span>Connect</span>
-                <ArrowRight className="h-4 w-4" />
-              </button>
-            </div>
-          </form>
-        </div>
-      </div>
-
-      <div className="pt-6 text-center">
-        <button
-          type="button"
-          onClick={() => {
-            window.location.href = './';
-          }}
-          className="min-h-11 px-4 inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
-        >
-          <Monitor className="h-4 w-4" />
-          <span>Open Full Budget App</span>
-        </button>
-      </div>
-    </div>
+    <MobileCaptureView
+      initialSharedText={sharedText}
+      onConsumeSharedText={() => setSharedText(null)}
+      incomingPairing={incomingPairing}
+      onConsumeIncomingPairing={() => setIncomingPairing(null)}
+    />
   );
 }
 

@@ -687,7 +687,7 @@ export function OnboardingDialog({
                     </div>
                     <span className="rounded-full bg-white/85 px-3 py-1 text-sm font-medium text-foreground/75 tabular-nums shrink-0">
                       {activeDraftCount === 0
-                        ? 'Enter a balance below'
+                        ? 'Add a balance above'
                         : `${activeDraftCount} ${activeDraftCount === 1 ? 'account' : 'accounts'}`}
                     </span>
                   </div>
@@ -697,8 +697,8 @@ export function OnboardingDialog({
 
             {/* Step 3: Upcoming & Repeating Plans */}
             {step === 3 && (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
-                <div className="lg:col-span-5 space-y-2.5">
+              <div className="w-full lg:w-[min(1140px,calc(100vw-4rem))] lg:relative lg:left-1/2 lg:-translate-x-1/2 grid grid-cols-1 lg:grid-cols-[minmax(320px,380px)_minmax(0,1fr)] gap-8 lg:gap-10 items-center">
+                <div className="space-y-2.5">
                   <h1 className="text-3xl sm:text-4xl font-bold tracking-[-0.03em] leading-[1.1] text-balance text-foreground">
                     Plan what&apos;s coming up.
                   </h1>
@@ -709,7 +709,7 @@ export function OnboardingDialog({
                   </p>
                 </div>
 
-                <div className="lg:col-span-7">
+                <div className="min-w-0">
                   <UpcomingPlanPreview
                     baseCurrency={baseCurrency}
                     startingCash={effectiveStartingCash}
@@ -721,8 +721,8 @@ export function OnboardingDialog({
 
             {/* Step 4: Projects Preview */}
             {step === 4 && (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
-                <div className="lg:col-span-5 space-y-2.5">
+              <div className="w-full lg:w-[min(1140px,calc(100vw-4rem))] lg:relative lg:left-1/2 lg:-translate-x-1/2 grid grid-cols-1 lg:grid-cols-[minmax(320px,380px)_minmax(0,1fr)] gap-8 lg:gap-10 items-center">
+                <div className="space-y-2.5">
                   <h1 className="text-3xl sm:text-4xl font-bold tracking-[-0.03em] leading-[1.1] text-balance text-foreground">
                     Plan how much a project will cost you.
                   </h1>
@@ -733,7 +733,7 @@ export function OnboardingDialog({
                   </p>
                 </div>
 
-                <div className="lg:col-span-7">
+                <div className="min-w-0">
                   <ProjectsPreview
                     baseCurrency={baseCurrency}
                     startingCash={effectiveStartingCash}
@@ -743,17 +743,15 @@ export function OnboardingDialog({
               </div>
             )}
 
-            {/* Step 5: Phone Automations & Quick Capture QR */}
+            {/* Step 5: Phone Companion Sync & QR Pairing */}
             {step === 5 && (
-              <div className="w-full lg:w-[min(1260px,calc(100vw-4rem))] lg:relative lg:left-1/2 lg:-translate-x-1/2 grid grid-cols-1 lg:grid-cols-[minmax(380px,430px)_minmax(0,1fr)] gap-8 lg:gap-10 items-center">
+              <div className="w-full lg:w-[min(1140px,calc(100vw-4rem))] lg:relative lg:left-1/2 lg:-translate-x-1/2 grid grid-cols-1 lg:grid-cols-[minmax(320px,380px)_minmax(0,1fr)] gap-8 lg:gap-10 items-center">
                 <div className="space-y-2.5">
-                  <h1 className="text-3xl sm:text-4xl font-bold tracking-[-0.03em] leading-[1.1] text-foreground">
-                    <span className="lg:whitespace-nowrap">Plan from your desktop,</span>
-                    <br />
-                    <span>track from your phone.</span>
+                  <h1 className="text-3xl sm:text-4xl font-bold tracking-[-0.03em] leading-[1.1] text-balance text-foreground">
+                    Plan on desktop, track from your phone.
                   </h1>
-                  <p className="text-base leading-relaxed text-muted-foreground max-w-[40ch]">
-                    Take 2 minutes to connect your phone, and track all your expenses from there.
+                  <p className="text-base leading-relaxed text-muted-foreground max-w-[38ch]">
+                    Pair the phone app once to log receipts, card taps, and voice notes on the go.
                   </p>
                 </div>
 
@@ -769,19 +767,21 @@ export function OnboardingDialog({
 
             {/* Step 6: Auto-Match & Review */}
             {step === 6 && (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
-                <div className="lg:col-span-5 space-y-2.5">
+              <div className="w-full lg:w-[min(1140px,calc(100vw-4rem))] lg:relative lg:left-1/2 lg:-translate-x-1/2 grid grid-cols-1 lg:grid-cols-[minmax(320px,380px)_minmax(0,1fr)] gap-8 lg:gap-10 items-center">
+                <div className="space-y-2.5">
                   <h1 className="text-3xl sm:text-4xl font-bold tracking-[-0.03em] leading-[1.1] text-balance text-foreground">
                     Tracked and matched automatically.
                   </h1>
                   <p className="text-base leading-relaxed text-muted-foreground max-w-[44ch]">
-                    Transactions are categorized and matched to your plans.
+                    Transactions are categorized and
+                    <br />
+                    matched to your plans.
                     <br />
                     Just review a few every now and then.
                   </p>
                 </div>
 
-                <div className="lg:col-span-7">
+                <div className="min-w-0">
                   <ReviewMatchPreview baseCurrency={baseCurrency} />
                 </div>
               </div>
@@ -824,6 +824,17 @@ export function OnboardingDialog({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {step === 5 && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="lg"
+                className="h-11 rounded-full px-5"
+                onClick={() => goToStep(6)}
+              >
+                No pairing
+              </Button>
+            )}
             {step < 6 ? (
               <Button
                 type="button"

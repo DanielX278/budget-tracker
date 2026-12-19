@@ -1,15 +1,14 @@
 import { useState, useMemo, useCallback } from 'react';
 import { useData } from '@/contexts/DataContext';
 import type { Currency, RecurrenceFrequency, Transaction, TransactionType } from '@/lib/types';
-import { SUPPORTED_CURRENCIES, CURRENCY_NAMES } from '@/lib/types';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Checkbox } from '@/components/ui/checkbox';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { MathInput } from '@/components/ui/MathInput';
+import { CurrencyAmountInput } from '@/components/ui/CurrencyAmountInput';
+import { MatchNamesDropdown } from '@/components/ui/MatchNamesDropdown';
 import { CategoryCell } from '@/components/transactions/CategoryCell';
 import { ProjectCell } from '@/components/transactions/ProjectCell';
 import { cn, evaluateMathExpression } from '@/lib/utils';
@@ -102,7 +101,10 @@ function TransactionFormDialogInner({
   } = useData();
 
   const [planKind, setPlanKind] = useState<'upcoming' | 'recurring'>('upcoming');
+  const [pendingAlias, setPendingAlias] = useState('');
   const isRecurringPlan = mode === 'plan' && !editingTx && planKind === 'recurring';
+  const showMatchNames =
+    mode === 'plan' || (editingTx != null && !editingTx.paid);
 
   const accountById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
 
@@ -122,6 +124,7 @@ function TransactionFormDialogInner({
     date: string;
     endDate: string;
     frequency: RecurrenceFrequency;
+    matchAliases: string[];
     variableAmount: boolean;
     paid: boolean;
     category: string;
@@ -137,7 +140,8 @@ function TransactionFormDialogInner({
     date: editingTx?.date ?? defaultDate ?? getLocalIsoDate(mode === 'plan' ? 1 : 0),
     endDate: '',
     frequency: 'monthly',
-    variableAmount: false,
+    matchAliases: editingTx?.matchAliases ?? [],
+    variableAmount: Boolean(editingTx?.variableAmount),
     paid: editingTx?.paid ?? (defaultPaid !== undefined ? defaultPaid : false),
     category: editingTx?.category ?? '',
     projectId: editingTx?.projectId,
@@ -145,6 +149,8 @@ function TransactionFormDialogInner({
     accountId: editingTx?.accountId,
     toAccountId: editingTx?.toAccountId,
   }));
+
+  const isDualAccount = form.type === 'transfer' || form.type === 'investment';
 
   const handleSubmit = useCallback(() => {
     const amount = evaluateMathExpression(form.amount);
@@ -177,6 +183,14 @@ function TransactionFormDialogInner({
       return;
     }
 
+    const combinedAliases = Array.from(
+      new Set(
+        [...form.matchAliases, ...(pendingAlias.trim() ? [pendingAlias.trim()] : [])]
+          .map((a) => a.trim())
+          .filter(Boolean),
+      ),
+    );
+
     if (isRecurringPlan) {
       if (form.endDate && form.date && form.endDate < form.date) {
         toast.error('End date must be on or after start date');
@@ -195,6 +209,7 @@ function TransactionFormDialogInner({
         estimateBudgetId: form.projectId ? form.estimateBudgetId || undefined : undefined,
         accountId: form.accountId || undefined,
         toAccountId: isTransfer || isInvestment ? form.toAccountId : undefined,
+        matchAliases: combinedAliases.length > 0 ? combinedAliases : undefined,
         variableAmount: form.variableAmount || undefined,
       });
       toast.success('Recurring transaction added');
@@ -214,6 +229,8 @@ function TransactionFormDialogInner({
       estimateBudgetId: form.projectId ? form.estimateBudgetId || undefined : undefined,
       accountId: form.accountId || undefined,
       toAccountId: isTransfer || isInvestment ? form.toAccountId : undefined,
+      matchAliases: showMatchNames && combinedAliases.length > 0 ? combinedAliases : editingTx?.matchAliases,
+      variableAmount: showMatchNames ? (form.variableAmount || undefined) : editingTx?.variableAmount,
     };
 
     if (editingTx) {
@@ -226,10 +243,133 @@ function TransactionFormDialogInner({
       toast.success(shouldConfirm ? 'Transaction saved & confirmed' : 'Transaction updated');
     } else {
       addTransaction(payload);
-      toast.success(mode === 'plan' ? 'Upcoming transaction planned' : 'Transaction added');
+      toast.success(mode === 'plan' ? 'Transaction planned' : 'Transaction added');
     }
     onClose();
-  }, [form, editingTx, confirmNeedsReviewOnSave, mode, isRecurringPlan, accountById, updateTransaction, addTransaction, addRecurringTransaction, onClose]);
+  }, [
+    form,
+    pendingAlias,
+    editingTx,
+    confirmNeedsReviewOnSave,
+    mode,
+    isRecurringPlan,
+    showMatchNames,
+    accountById,
+    updateTransaction,
+    addTransaction,
+    addRecurringTransaction,
+    onClose,
+  ]);
+
+  const accountSelect = (
+    <div className="min-w-0 space-y-1.5">
+      <Label htmlFor="tx-form-account">Account</Label>
+      <Select
+        value={form.accountId || 'none'}
+        onValueChange={(v) => setForm((f) => ({ ...f, accountId: v === 'none' ? undefined : v }))}
+      >
+        <SelectTrigger id="tx-form-account">
+          <SelectValue placeholder="Select an account" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="none">None</SelectItem>
+          {accounts.map((a) => (
+            <SelectItem key={a.id} value={a.id}>
+              {a.name} ({a.currency}){a.excludeFromProjection ? ' · Excluded' : ''}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+
+  const projectPicker = (
+    <div className="space-y-1.5">
+      <Label htmlFor="tx-form-project">Project</Label>
+      <ProjectCell
+        id="tx-form-project"
+        triggerVariant="field"
+        projectId={form.projectId}
+        estimateBudgetId={form.estimateBudgetId}
+        projects={projects}
+        projectItems={projectItems}
+        onSelect={(projectId, estimateBudgetId) =>
+          setForm((f) => ({ ...f, projectId, estimateBudgetId }))
+        }
+        onCreateProject={(name) => addProject({ name })}
+        placeholder="None"
+        suppressToast
+      />
+    </div>
+  );
+
+  const categoryPicker = (
+    <div className="min-w-0 space-y-1.5">
+      <Label>Category</Label>
+      <CategoryCell
+        triggerVariant="field"
+        category={form.category || undefined}
+        onSelect={(cat) => setForm((f) => ({ ...f, category: cat || '' }))}
+        existingCategories={existingCategories}
+        projectId={form.projectId}
+        estimateBudgetId={form.estimateBudgetId}
+        description={form.description}
+        onLinkToProject={(projectId, projectName, estimateBudgetId) => {
+          if (!categories.some((c) => c.name.toLowerCase() === projectName.toLowerCase())) {
+            addCategory({ name: projectName, color: '#000000', icon: 'Folder' });
+          }
+          setForm((f) => ({ ...f, category: projectName, projectId, estimateBudgetId }));
+        }}
+        suppressToast
+      />
+    </div>
+  );
+
+  const typeSelect = (
+    <div className="min-w-0 space-y-1.5">
+      <Label htmlFor="tx-form-type">Type</Label>
+      <Select
+        value={form.type}
+        onValueChange={(v) =>
+          setForm((f) => ({
+            ...f,
+            type: v as TransactionType,
+            toAccountId: v === 'transfer' || v === 'investment' ? f.toAccountId : undefined,
+          }))
+        }
+      >
+        <SelectTrigger id="tx-form-type">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="expense">Expense</SelectItem>
+          <SelectItem value="revenue">Revenue</SelectItem>
+          <SelectItem value="investment">Investment</SelectItem>
+          <SelectItem value="transfer">Transfer</SelectItem>
+        </SelectContent>
+      </Select>
+    </div>
+  );
+
+  const frequencySelect = (
+    <div className="min-w-0 space-y-1.5">
+      <Label htmlFor="tx-form-frequency">Frequency</Label>
+      <Select
+        value={form.frequency}
+        onValueChange={(v) => setForm((f) => ({ ...f, frequency: v as RecurrenceFrequency }))}
+      >
+        <SelectTrigger id="tx-form-frequency">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="weekly">Weekly</SelectItem>
+          <SelectItem value="fortnightly">Fortnightly</SelectItem>
+          <SelectItem value="monthly">Monthly</SelectItem>
+          <SelectItem value="yearly">Yearly</SelectItem>
+        </SelectContent>
+      </Select>
+    </div>
+  );
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
@@ -241,7 +381,7 @@ function TransactionFormDialogInner({
               : mode === 'plan'
                 ? planKind === 'recurring'
                   ? 'Plan Recurring Transaction'
-                  : 'Plan Upcoming Transaction'
+                  : 'Plan One-time Transaction'
                 : 'Add Transaction'}
           </DialogTitle>
         </DialogHeader>
@@ -254,188 +394,48 @@ function TransactionFormDialogInner({
               value={planKind}
               onValueChange={setPlanKind}
               options={[
-                { value: 'upcoming', label: 'Upcoming' },
+                { value: 'upcoming', label: 'One-time' },
                 { value: 'recurring', label: 'Recurring' },
               ]}
             />
           )}
-          <div className="space-y-1.5">
-            <Label htmlFor="tx-form-desc">
-              Description {form.type === 'transfer' ? '(optional)' : ''}
-            </Label>
-            <Input
-              id="tx-form-desc"
-              value={form.description}
-              onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
-              placeholder={form.type === 'transfer' ? 'Defaults to From → To' : undefined}
-            />
-          </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div className="min-w-0 space-y-1.5">
-              <Label htmlFor="tx-form-type">Type</Label>
-              <Select
-                value={form.type}
-                onValueChange={(v) =>
-                  setForm((f) => ({
-                    ...f,
-                    type: v as TransactionType,
-                    toAccountId: v === 'transfer' || v === 'investment' ? f.toAccountId : undefined,
-                  }))
-                }
-              >
-                <SelectTrigger id="tx-form-type">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="expense">Expense</SelectItem>
-                  <SelectItem value="revenue">Revenue</SelectItem>
-                  <SelectItem value="investment">Investment</SelectItem>
-                  <SelectItem value="transfer">Transfer</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="min-w-0 space-y-1.5">
-              <Label>Category (optional)</Label>
-              <CategoryCell
-                triggerVariant="field"
-                category={form.category || undefined}
-                onSelect={(cat) => setForm((f) => ({ ...f, category: cat || '' }))}
-                existingCategories={existingCategories}
-                projectId={form.projectId}
-                estimateBudgetId={form.estimateBudgetId}
-                description={form.description}
-                onLinkToProject={(projectId, projectName, estimateBudgetId) => {
-                  if (!categories.some((c) => c.name.toLowerCase() === projectName.toLowerCase())) {
-                    addCategory({ name: projectName, color: '#000000', icon: 'Folder' });
-                  }
-                  setForm((f) => ({ ...f, category: projectName, projectId, estimateBudgetId }));
-                }}
-                suppressToast
+          {/* Row 1 (70/30 → up to 50/50 as amount grows): Description | Amount (inline currency) */}
+          <div className="flex items-end gap-4">
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <Label htmlFor="tx-form-desc">Description</Label>
+              <Input
+                id="tx-form-desc"
+                value={form.description}
+                onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+                placeholder={form.type === 'transfer' ? 'Defaults to From → To' : undefined}
               />
             </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div className="min-w-0 space-y-1.5">
+            <div className="min-w-[calc(30%-0.3rem)] max-w-[calc(50%-0.5rem)] shrink-0 space-y-1.5">
               <Label htmlFor="tx-form-amount">Amount</Label>
-              <MathInput
+              <CurrencyAmountInput
                 id="tx-form-amount"
                 value={form.amount}
                 onValueChange={(val) => setForm((f) => ({ ...f, amount: val }))}
-                placeholder="0.00 or e.g. 10+5"
+                currency={form.currency}
+                onCurrencyChange={(c) => setForm((f) => ({ ...f, currency: c }))}
+                placeholder="0.00"
               />
             </div>
-            <div className="min-w-0 space-y-1.5">
-              <Label htmlFor="tx-form-currency">Currency</Label>
-              <Select
-                value={form.currency}
-                onValueChange={(v) => setForm((f) => ({ ...f, currency: v as Currency }))}
-              >
-                <SelectTrigger id="tx-form-currency">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {SUPPORTED_CURRENCIES.map((c) => (
-                    <SelectItem key={c} value={c}>
-                      {c} — {CURRENCY_NAMES[c]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
           </div>
 
-          {isRecurringPlan ? (
-            <>
-              <div className="space-y-1.5">
-                <Label htmlFor="tx-form-frequency">Frequency</Label>
-                <Select
-                  value={form.frequency}
-                  onValueChange={(v) => setForm((f) => ({ ...f, frequency: v as RecurrenceFrequency }))}
-                >
-                  <SelectTrigger id="tx-form-frequency">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="weekly">Weekly</SelectItem>
-                    <SelectItem value="fortnightly">Fortnightly</SelectItem>
-                    <SelectItem value="monthly">Monthly</SelectItem>
-                    <SelectItem value="yearly">Yearly</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <Label htmlFor="tx-form-start-date">Start Date</Label>
-                  <Input
-                    id="tx-form-start-date"
-                    type="date"
-                    value={form.date}
-                    onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="tx-form-end-date">End Date (optional)</Label>
-                  <Input
-                    id="tx-form-end-date"
-                    type="date"
-                    value={form.endDate}
-                    min={form.date || undefined}
-                    onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value }))}
-                  />
-                </div>
-              </div>
-            </>
-          ) : (
-            <div className="grid grid-cols-2 gap-4 items-end">
-              <div className="space-y-1.5">
-                <Label htmlFor="tx-form-date">Date</Label>
-                <Input
-                  id="tx-form-date"
-                  type="date"
-                  value={form.date}
-                  onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
-                />
-              </div>
-              <div className="flex items-center gap-2 h-9">
-                <Checkbox
-                  id="tx-form-paid"
-                  checked={form.paid}
-                  onCheckedChange={(c) => setForm((f) => ({ ...f, paid: Boolean(c) }))}
-                />
-                <Label htmlFor="tx-form-paid" className="cursor-pointer">
-                  Already paid
-                </Label>
-              </div>
-            </div>
-          )}
-
-          <div className="space-y-1.5">
-            <Label htmlFor="tx-form-project">Project / Estimate (optional)</Label>
-            <ProjectCell
-              id="tx-form-project"
-              triggerVariant="field"
-              projectId={form.projectId}
-              estimateBudgetId={form.estimateBudgetId}
-              projects={projects}
-              projectItems={projectItems}
-              onSelect={(projectId, estimateBudgetId) =>
-                setForm((f) => ({ ...f, projectId, estimateBudgetId }))
-              }
-              onCreateProject={(name) => addProject({ name })}
-              placeholder="None"
-              suppressToast
-            />
+          {/* Row 2 (50 / 50): Type | Category */}
+          <div className="grid grid-cols-2 gap-4">
+            {typeSelect}
+            {categoryPicker}
           </div>
 
-          {form.type === 'transfer' || form.type === 'investment' ? (
+          {/* Dual accounts for transfer/investment OR Account | Date/Frequency */}
+          {isDualAccount ? (
             <div className="space-y-1.5">
               <div className="grid grid-cols-2 gap-4">
                 <div className="min-w-0 space-y-1.5">
-                  <Label htmlFor="tx-form-from-account">
-                    {form.type === 'investment' ? 'From Account (optional)' : 'From Account'}
-                  </Label>
+                  <Label htmlFor="tx-form-from-account">From Account</Label>
                   <Select
                     value={form.accountId || 'none'}
                     onValueChange={(v) => setForm((f) => ({ ...f, accountId: v === 'none' ? undefined : v }))}
@@ -458,9 +458,7 @@ function TransactionFormDialogInner({
                   </Select>
                 </div>
                 <div className="min-w-0 space-y-1.5">
-                  <Label htmlFor="tx-form-to-account">
-                    {form.type === 'investment' ? 'To Account (optional)' : 'To Account'}
-                  </Label>
+                  <Label htmlFor="tx-form-to-account">To Account</Label>
                   <Select
                     value={form.toAccountId || 'none'}
                     onValueChange={(v) => setForm((f) => ({ ...f, toAccountId: v === 'none' ? undefined : v }))}
@@ -496,37 +494,76 @@ function TransactionFormDialogInner({
               )}
             </div>
           ) : (
-            <div className="space-y-1.5">
-              <Label htmlFor="tx-form-account">Account (optional)</Label>
-              <Select
-                value={form.accountId || 'none'}
-                onValueChange={(v) => setForm((f) => ({ ...f, accountId: v === 'none' ? undefined : v }))}
-              >
-                <SelectTrigger id="tx-form-account">
-                  <SelectValue placeholder="Select an account" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">None</SelectItem>
-                  {accounts.map((a) => (
-                    <SelectItem key={a.id} value={a.id}>
-                      {a.name} ({a.currency}){a.excludeFromProjection ? ' · Excluded' : ''}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            <div className="grid grid-cols-2 gap-4">
+              {accountSelect}
+              {isRecurringPlan ? (
+                frequencySelect
+              ) : (
+                <div className="min-w-0 space-y-1.5">
+                  <Label htmlFor="tx-form-date">Date</Label>
+                  <Input
+                    id="tx-form-date"
+                    type="date"
+                    value={form.date}
+                    onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
+                  />
+                </div>
+              )}
             </div>
           )}
-          {isRecurringPlan && (
-            <div className="flex items-center gap-2 pt-1">
-              <Checkbox
-                id="tx-form-var-amt"
-                checked={form.variableAmount}
-                onCheckedChange={(c) => setForm((f) => ({ ...f, variableAmount: Boolean(c) }))}
+
+          {/* Extra schedule row for dual-account or recurring */}
+          {isDualAccount && !isRecurringPlan && (
+            <div className="space-y-1.5">
+              <Label htmlFor="tx-form-date">Date</Label>
+              <Input
+                id="tx-form-date"
+                type="date"
+                value={form.date}
+                onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
               />
-              <Label htmlFor="tx-form-var-amt" className="text-xs text-muted-foreground cursor-pointer">
-                Variable amount — match incoming entries regardless of amount
-              </Label>
             </div>
+          )}
+
+          {isDualAccount && isRecurringPlan && frequencySelect}
+
+          {isRecurringPlan && (
+            <div className="grid grid-cols-2 gap-4">
+              <div className="min-w-0 space-y-1.5">
+                <Label htmlFor="tx-form-start-date">Start Date</Label>
+                <Input
+                  id="tx-form-start-date"
+                  type="date"
+                  value={form.date}
+                  onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
+                />
+              </div>
+              <div className="min-w-0 space-y-1.5">
+                <Label htmlFor="tx-form-end-date">End Date</Label>
+                <Input
+                  id="tx-form-end-date"
+                  type="date"
+                  value={form.endDate}
+                  min={form.date || undefined}
+                  onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value }))}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Full-width Project */}
+          {projectPicker}
+
+          {showMatchNames && (
+            <MatchNamesDropdown
+              idPrefix="tx-form-match"
+              aliases={form.matchAliases}
+              onAliasesChange={(aliases) => setForm((f) => ({ ...f, matchAliases: aliases }))}
+              variableAmount={form.variableAmount}
+              onVariableAmountChange={(checked) => setForm((f) => ({ ...f, variableAmount: checked }))}
+              pendingAlias={pendingAlias}
+              onPendingAliasChange={setPendingAlias}
+            />
           )}
         </div>
 

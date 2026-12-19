@@ -157,11 +157,23 @@ export function evaluateFutureMatch(
       (convertedIncomingAmount > 0 && absAmountDiff <= CATEGORY_MATCH_PRICE_ABS_TOLERANCE));
   const isClosePrice20 = candidate.amount > 0 && relAmountDiff <= NAME_MATCH_PRICE_TOLERANCE;
 
-  const nameMatch = evaluateNameSimilarity(
-    incoming.description,
-    incoming.originalDescription,
-    candidate.description,
-  );
+  const candidatePatterns = [candidate.description, ...(candidate.matchAliases ?? [])]
+    .filter((s): s is string => Boolean(s && s.trim()));
+
+  let nameMatch: 'exact' | 'substring' | 'word' | 'none' = 'none';
+  for (const pattern of candidatePatterns) {
+    const m = evaluateNameSimilarity(
+      incoming.description,
+      incoming.originalDescription,
+      pattern,
+    );
+    if (m === 'exact') {
+      nameMatch = 'exact';
+      break;
+    }
+    if (m === 'substring') nameMatch = 'substring';
+    else if (m === 'word' && nameMatch === 'none') nameMatch = 'word';
+  }
 
   const sameCategory = Boolean(
     incoming.category?.trim() &&
@@ -171,11 +183,11 @@ export function evaluateFutureMatch(
 
   // Flexible match rules:
   // 1. Exact/near-exact price (even if name & category differ)
-  // 2. Name similarity + price within ±20%
+  // 2. Name similarity + price within ±20% (or any price when variableAmount is true)
   // 3. Same category + price within ±25% (or ±10 units for small amounts)
   const matched =
     isExactPrice ||
-    (nameMatch !== 'none' && isClosePrice20) ||
+    (nameMatch !== 'none' && (candidate.variableAmount || isClosePrice20)) ||
     (sameCategory && isClosePriceCategory);
 
   if (!matched) return null;

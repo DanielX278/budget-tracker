@@ -1,16 +1,15 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { Plus, X, Mail, Calculator, List, Layers } from 'lucide-react';
+import { Plus, X, Mail, Calculator, List, Layers, CalendarPlus } from 'lucide-react';
 import { useData } from '@/contexts/DataContext';
 import { useAtmosphere } from '@/contexts/AtmosphereContext';
 import { FluxKnot } from '@/components/flux/FluxKnot';
 import { buildTriagePulseShape, buildPrismBloomShape } from '@/components/flux/fluxShapes';
 import { formatCurrency } from '@/lib/currency-service';
 import type { Transaction, RecurringTransaction, ProjectItem, Currency, TransactionType, RecurrenceFrequency } from '@/lib/types';
-import { SUPPORTED_CURRENCIES, CURRENCY_NAMES } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { SegmentedControl } from '@/components/ui/segmented-control';
-import { useRecentlySettled } from '@/lib/expense-status';
+import { getTodayIsoDate, useRecentlySettled } from '@/lib/expense-status';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -18,7 +17,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { toast } from 'sonner';
 import { evaluateMathExpression, sortTransactionsDesc, sortTransactionsAsc, formatDisplayDate } from '@/lib/utils';
 import { formatTransferAccounts, isNeutralTransfer } from '@/lib/transfer-utils';
-import { MathInput } from '@/components/ui/MathInput';
+import { CurrencyAmountInput } from '@/components/ui/CurrencyAmountInput';
+import { MatchNamesDropdown } from '@/components/ui/MatchNamesDropdown';
 import { EmptyLedgerArt } from '@/components/ui/SpotIllustrations';
 import { CategoryCell } from '@/components/transactions/CategoryCell';
 import { ProjectCell } from '@/components/transactions/ProjectCell';
@@ -32,7 +32,6 @@ import { TransactionsTable } from '@/components/transactions/TransactionsTable';
 import { RecurringListFeed, EstimatesListFeed } from '@/components/transactions/RecurringAndEstimatesFeeds';
 import { RecurringCategoryView, type RecurringPreviewCadence } from '@/components/transactions/RecurringCategoryView';
 import { ReceiptImportDialog } from '@/components/ReceiptImportDialog';
-import { Badge } from '@/components/ui/badge';
 import {
   getUnfulfilledRecurringOccurrences,
   getNextRecurringOccurrence,
@@ -95,7 +94,15 @@ function getPresetRange(preset: PastDateFilterPreset): { from?: string; to?: str
   return {};
 }
 
-export function TransactionsManager() {
+export interface TransactionsManagerProps {
+  initialOpenAddEstimate?: boolean;
+  onInitialOpenAddEstimateConsumed?: () => void;
+}
+
+export function TransactionsManager({
+  initialOpenAddEstimate = false,
+  onInitialOpenAddEstimateConsumed,
+}: TransactionsManagerProps = {}) {
   const {
     accounts, baseCurrency,
     categories, addCategory,
@@ -323,13 +330,23 @@ export function TransactionsManager() {
   }, [categories, transactions, recurringTransactions]);
 
   // --- Future Transactions ---
+  const [txDialogMode, setTxDialogMode] = useState<'add' | 'plan'>('add');
+
   const openAddTx = useCallback(() => {
     setEditingTx(null);
+    setTxDialogMode('add');
+    setTxDialogOpen(true);
+  }, []);
+
+  const openPlanTx = useCallback(() => {
+    setEditingTx(null);
+    setTxDialogMode('plan');
     setTxDialogOpen(true);
   }, []);
 
   const openEditTx = useCallback((tx: Transaction) => {
     setEditingTx(tx);
+    setTxDialogMode('add');
     setTxDialogOpen(true);
   }, []);
 
@@ -480,6 +497,13 @@ export function TransactionsManager() {
     setRtAliasInput('');
     setRtDialogOpen(true);
   }, [baseCurrency]);
+
+  useEffect(() => {
+    if (!initialOpenAddEstimate) return;
+    setActiveLens('estimates');
+    openAddEstimate();
+    onInitialOpenAddEstimateConsumed?.();
+  }, [initialOpenAddEstimate, openAddEstimate, onInitialOpenAddEstimateConsumed]);
 
   const openEditRt = useCallback((rt: RecurringTransaction) => {
     setEditingRt(rt);
@@ -654,7 +678,7 @@ export function TransactionsManager() {
   }, [recurringTransactions, updateRecurringTransaction]);
 
   // Divide transactions by date / source
-  const today = new Date().toISOString().split('T')[0];
+  const today = getTodayIsoDate();
   const sortedTransactions = sortTransactionsDesc(transactions);
   const unverifiedCount = transactions.filter(t => isTransactionNeedingReview(t, today, reviewRules)).length;
 
@@ -1158,13 +1182,13 @@ export function TransactionsManager() {
             <h1 className="text-3xl sm:text-[40px] font-bold tracking-[-0.032em] leading-[1.08] text-foreground">
               Transactions
             </h1>
-            <p className="text-[15px] text-muted-foreground tabular-nums">
-              {pastTransactions.length} in history · {futureTransactions.length} upcoming · {recurringOnly.length} recurring · {estimatesOnly.length} daily estimate{estimatesOnly.length === 1 ? '' : 's'}
-            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <Button size="sm" onClick={openAddTx}>
               <Plus className="h-4 w-4" /> Add Transaction
+            </Button>
+            <Button variant="secondary" size="sm" onClick={openPlanTx}>
+              <CalendarPlus className="h-4 w-4" /> Plan Transaction
             </Button>
             <Button variant="secondary" size="sm" onClick={() => setReceiptDialogOpen(true)}>
               <Mail className="h-4 w-4" /> Import Receipt
@@ -1279,8 +1303,8 @@ export function TransactionsManager() {
             toast.success(tx.recurringId ? `Skipped "${tx.description}"` : `Removed "${tx.description}"`);
           }}
           onDefer={(tx, nextDate) => {
-            const todayStr = new Date().toISOString().split('T')[0];
-            const stillOverdue = nextDate < todayStr;
+            const todayStr = getTodayIsoDate();
+            const stillOverdue = nextDate <= todayStr;
             updateTransaction({ ...tx, date: nextDate, paid: false, needsReview: stillOverdue });
             toast.success(`Deferred "${tx.description}" to ${formatDisplayDate(nextDate)}`);
           }}
@@ -1358,6 +1382,7 @@ export function TransactionsManager() {
           className="animate-lens-enter rounded-3xl bg-[#F4F3EF] p-5 sm:p-7 space-y-5"
         >
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-0.5">
             <div className="flex flex-wrap items-center gap-2.5">
               <h2 className="text-xl sm:text-[23px] font-semibold tracking-[-0.022em] text-foreground">
                 History
@@ -1372,7 +1397,12 @@ export function TransactionsManager() {
                 </span>
               )}
             </div>
+            <p className="text-sm text-muted-foreground">
+              Settled income and expenses.
+            </p>
+            </div>
 
+            {pastTransactions.length > 0 && (
             <div className="flex flex-wrap items-center gap-2.5">
               {visiblePastSelectableRows.length > 0 && transactionsLayout === 'feed' && (
                 <label className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer select-none mr-1">
@@ -1439,6 +1469,7 @@ export function TransactionsManager() {
                 </div>
               )}
             </div>
+            )}
           </div>
 
           {hiddenUnverifiedPastCount > 0 && (
@@ -1663,8 +1694,8 @@ export function TransactionsManager() {
                 </label>
               )}
               {futureFeedRows.length > 0 && (
-                <Button size="sm" onClick={openAddTx}>
-                  <Plus className="h-3.5 w-3.5" /> Add Planned
+                <Button size="sm" onClick={openPlanTx}>
+                  <Plus className="h-3.5 w-3.5" /> Plan Transaction
                 </Button>
               )}
             </div>
@@ -1674,8 +1705,8 @@ export function TransactionsManager() {
             <div className="py-10 flex flex-col items-center text-center gap-3">
               <EmptyLedgerArt className="w-24 h-auto" />
               <p className="text-sm text-muted-foreground">No upcoming transactions planned yet.</p>
-              <Button size="sm" variant="secondary" className="bg-white hover:bg-white/90" onClick={openAddTx}>
-                <Plus className="h-3.5 w-3.5" /> Add Planned
+              <Button size="sm" variant="secondary" className="bg-white hover:bg-white/90" onClick={openPlanTx}>
+                <Plus className="h-3.5 w-3.5" /> Plan Transaction
               </Button>
             </div>
           ) : transactionsLayout === 'table' ? (
@@ -1921,24 +1952,36 @@ export function TransactionsManager() {
                 </span>
               </div>
               <p className="text-sm text-muted-foreground">
-                These are not real transactions — they are rough daily spending or income estimates used in your future balance.
+                Rough spending or income used to predict your future balance, without affecting your real transaction history.
               </p>
             </div>
-            <Button size="sm" onClick={openAddEstimate}>
-              <Plus className="h-3.5 w-3.5" /> Add Estimate
-            </Button>
+            {estimatesOnly.length > 0 && (
+              <Button size="sm" onClick={openAddEstimate}>
+                <Plus className="h-3.5 w-3.5" /> Add Estimate
+              </Button>
+            )}
           </div>
 
-          <EstimatesListFeed
-            layout={transactionsLayout}
-            items={estimatesOnly}
-            existingCategories={existingCategories}
-            onUpdateEstimate={updateRecurringTransaction}
-            onToggleIgnored={toggleRtIgnored}
-            onEdit={openEditRt}
-            onConvertToRecurring={(est) => convertRtEstimateMode(est, false)}
-            onDelete={(est) => { setRtToDelete(est); setDeleteRtDialogOpen(true); }}
-          />
+          {estimatesOnly.length === 0 ? (
+            <div className="py-10 flex flex-col items-center text-center gap-3">
+              <EmptyLedgerArt className="w-24 h-auto" />
+              <p className="text-sm text-muted-foreground">No estimates yet.</p>
+              <Button size="sm" variant="secondary" className="bg-white hover:bg-white/90" onClick={openAddEstimate}>
+                <Plus className="h-3.5 w-3.5" /> Add Estimate
+              </Button>
+            </div>
+          ) : (
+            <EstimatesListFeed
+              layout={transactionsLayout}
+              items={estimatesOnly}
+              existingCategories={existingCategories}
+              onUpdateEstimate={updateRecurringTransaction}
+              onToggleIgnored={toggleRtIgnored}
+              onEdit={openEditRt}
+              onConvertToRecurring={(est) => convertRtEstimateMode(est, false)}
+              onDelete={(est) => { setRtToDelete(est); setDeleteRtDialogOpen(true); }}
+            />
+          )}
         </section>
       )}
 
@@ -1953,6 +1996,7 @@ export function TransactionsManager() {
           if (!open) setEditingTx(null);
         }}
         editingTx={editingTx}
+        mode={txDialogMode === 'plan' ? 'plan' : 'default'}
         confirmNeedsReviewOnSave
       />
 
@@ -1991,169 +2035,194 @@ export function TransactionsManager() {
                 Not a real transaction — just a rough daily estimate used in your future balance.
               </div>
             )}
-            <div>
-              <Label htmlFor="rt-desc">
-                {rtForm.isEstimate ? 'Name' : `Description ${rtForm.type === 'transfer' ? '(optional)' : ''}`}
-              </Label>
-              <Input
-                id="rt-desc"
-                placeholder={
-                  rtForm.isEstimate
-                    ? (rtForm.type === 'revenue' ? 'e.g. Freelance, Side Income, Tips' : 'e.g. Vita, Groceries, Weekly Life')
-                    : (rtForm.type === 'transfer' ? 'Defaults to From → To' : undefined)
-                }
-                value={rtForm.description}
-                onChange={e => setRtForm(f => ({ ...f, description: e.target.value }))}
-              />
+            {/* Row 1 (70/30 → up to 50/50 as amount grows): Description/Name | Amount (inline currency) */}
+            <div className="flex items-end gap-4">
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <Label htmlFor="rt-desc">
+                  {rtForm.isEstimate ? 'Name' : 'Description'}
+                </Label>
+                <Input
+                  id="rt-desc"
+                  placeholder={
+                    rtForm.isEstimate
+                      ? (rtForm.type === 'revenue' ? 'e.g. Freelance, Side Income' : 'e.g. Groceries, Daily Life')
+                      : (rtForm.type === 'transfer' ? 'Defaults to From → To' : undefined)
+                  }
+                  value={rtForm.description}
+                  onChange={e => setRtForm(f => ({ ...f, description: e.target.value }))}
+                />
+              </div>
+              <div className="min-w-[calc(30%-0.3rem)] max-w-[calc(50%-0.5rem)] shrink-0 space-y-1.5">
+                <Label htmlFor="rt-amount">Amount</Label>
+                <CurrencyAmountInput
+                  id="rt-amount"
+                  value={rtForm.amount}
+                  onValueChange={val => setRtForm(f => ({ ...f, amount: val }))}
+                  currency={rtForm.currency}
+                  onCurrencyChange={c => setRtForm(f => ({ ...f, currency: c }))}
+                  placeholder="0.00"
+                />
+              </div>
             </div>
             {!rtForm.isEstimate ? (
-              <div className="grid grid-cols-2 gap-4">
-                <div className="min-w-0 space-y-1.5">
-                  <Label htmlFor="rt-type">Type</Label>
-                  <Select
-                    value={rtForm.type}
-                    onValueChange={(v) => setRtForm(f => ({
-                      ...f,
-                      type: v as TransactionType,
-                      toAccountId: (v === 'transfer' || v === 'investment') ? f.toAccountId : undefined,
-                    }))}
-                  >
-                    <SelectTrigger id="rt-type"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="expense">Expense</SelectItem>
-                      <SelectItem value="revenue">Revenue</SelectItem>
-                      <SelectItem value="investment">Investment</SelectItem>
-                      <SelectItem value="transfer">Transfer</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="min-w-0 space-y-1.5">
-                  <Label>Category (optional)</Label>
-                  <CategoryCell
-                    triggerVariant="field"
-                    category={rtForm.category || undefined}
-                    onSelect={(cat) => setRtForm(f => ({ ...f, category: cat || '' }))}
-                    existingCategories={existingCategories}
-                    projectId={rtForm.projectId}
-                    estimateBudgetId={rtForm.estimateBudgetId}
-                    description={rtForm.description}
-                    onLinkToProject={(projectId, projectName, estimateBudgetId) => {
-                      if (!categories.some(c => c.name.toLowerCase() === projectName.toLowerCase())) {
-                        addCategory({ name: projectName, color: '#000000', icon: 'Folder' });
-                      }
-                      setRtForm(f => ({ ...f, category: projectName, projectId, estimateBudgetId }));
-                    }}
-                    suppressToast
-                  />
-                </div>
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-4">
-                <div className="min-w-0 space-y-1.5">
-                  <Label htmlFor="rt-estimate-type">Type</Label>
-                  <Select value={rtForm.type === 'revenue' ? 'revenue' : 'expense'} onValueChange={(v) => setRtForm(f => ({ ...f, type: v as TransactionType }))}>
-                    <SelectTrigger id="rt-estimate-type"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="expense">Expense</SelectItem>
-                      <SelectItem value="revenue">Revenue</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="min-w-0 space-y-1.5">
-                  <Label>Category (optional)</Label>
-                  <CategoryCell
-                    triggerVariant="field"
-                    category={rtForm.category || undefined}
-                    onSelect={(cat) => setRtForm(f => ({ ...f, category: cat || '' }))}
-                    existingCategories={existingCategories}
-                    description={rtForm.description}
-                    suppressToast
-                  />
-                </div>
-              </div>
-            )}
-            <div className="grid grid-cols-2 gap-4">
-              <div className="min-w-0 space-y-1.5">
-                <Label htmlFor="rt-amount">Amount</Label>
-                <MathInput id="rt-amount" value={rtForm.amount} onValueChange={val => setRtForm(f => ({ ...f, amount: val }))} placeholder="0.00 or e.g. 10+5" />
-              </div>
-              <div className="min-w-0 space-y-1.5">
-                <Label htmlFor="rt-currency">Currency</Label>
-                <Select value={rtForm.currency} onValueChange={(v) => setRtForm(f => ({ ...f, currency: v as Currency }))}>
-                  <SelectTrigger id="rt-currency"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {SUPPORTED_CURRENCIES.map(c => <SelectItem key={c} value={c}>{c} — {CURRENCY_NAMES[c]}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <div>
-              <Label htmlFor="rt-frequency">Frequency</Label>
-              <Select value={rtForm.frequency} onValueChange={(v) => setRtForm(f => ({ ...f, frequency: v as RecurrenceFrequency }))}>
-                <SelectTrigger id="rt-frequency"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {rtForm.isEstimate && <SelectItem value="daily">Daily</SelectItem>}
-                  <SelectItem value="weekly">Weekly</SelectItem>
-                  <SelectItem value="fortnightly">Fortnightly</SelectItem>
-                  <SelectItem value="monthly">Monthly</SelectItem>
-                  <SelectItem value="yearly">Yearly</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            {rtForm.isEstimate && (() => {
-              const parsed = evaluateMathExpression(rtForm.amount);
-              if (isNaN(parsed) || parsed <= 0) return null;
-              const daily = getEstimateDailyRate(parsed, rtForm.frequency);
-              const monthly = getEstimateMonthlyEquivalent(parsed, rtForm.frequency);
-              return (
-                <div className="rounded-2xl bg-[#E8F4FD] px-3.5 py-2.5 flex items-center justify-between text-xs text-[#0C4A6E] tabular-nums">
-                  <span className="text-foreground/75">Daily reference</span>
-                  <span className="font-semibold">
-                    {formatCurrency(daily, rtForm.currency)} / day
-                    <span className="font-normal text-foreground/75 ml-1.5">
-                      ({formatCurrency(monthly, rtForm.currency)} / 30d)
-                    </span>
-                  </span>
-                </div>
-              );
-            })()}
-            {rtForm.isEstimate && (
-              <label
-                htmlFor="rt-ignore-project-days"
-                className="flex items-start gap-2.5 rounded-2xl bg-[#F4F3EF] px-3.5 py-2.5 cursor-pointer select-none"
-              >
-                <Checkbox
-                  id="rt-ignore-project-days"
-                  checked={rtForm.ignoreDuringProjectDays}
-                  onCheckedChange={(checked) =>
-                    setRtForm(f => ({ ...f, ignoreDuringProjectDays: checked === true }))
-                  }
-                  className="mt-0.5"
-                />
-                <div className="space-y-0.5">
-                  <div className="text-sm font-medium leading-none">
-                    Ignore during project days
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    Skip this estimate in future projections on days covered by active projects with dates.
-                  </p>
-                </div>
-              </label>
-            )}
-            {!rtForm.isEstimate && (
               <>
                 <div className="grid grid-cols-2 gap-4">
-                  <div>
+                  <div className="min-w-0 space-y-1.5">
+                    <Label htmlFor="rt-type">Type</Label>
+                    <Select
+                      value={rtForm.type}
+                      onValueChange={(v) => setRtForm(f => ({
+                        ...f,
+                        type: v as TransactionType,
+                        toAccountId: (v === 'transfer' || v === 'investment') ? f.toAccountId : undefined,
+                      }))}
+                    >
+                      <SelectTrigger id="rt-type"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="expense">Expense</SelectItem>
+                        <SelectItem value="revenue">Revenue</SelectItem>
+                        <SelectItem value="investment">Investment</SelectItem>
+                        <SelectItem value="transfer">Transfer</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="min-w-0 space-y-1.5">
+                    <Label>Category</Label>
+                    <CategoryCell
+                      triggerVariant="field"
+                      category={rtForm.category || undefined}
+                      onSelect={(cat) => setRtForm(f => ({ ...f, category: cat || '' }))}
+                      existingCategories={existingCategories}
+                      projectId={rtForm.projectId}
+                      estimateBudgetId={rtForm.estimateBudgetId}
+                      description={rtForm.description}
+                      onLinkToProject={(projectId, projectName, estimateBudgetId) => {
+                        if (!categories.some(c => c.name.toLowerCase() === projectName.toLowerCase())) {
+                          addCategory({ name: projectName, color: '#000000', icon: 'Folder' });
+                        }
+                        setRtForm(f => ({ ...f, category: projectName, projectId, estimateBudgetId }));
+                      }}
+                      suppressToast
+                    />
+                  </div>
+                </div>
+                {rtForm.type === 'transfer' || rtForm.type === 'investment' ? (
+                  <>
+                    <div className="space-y-1.5">
+                      <div className="grid grid-cols-2 gap-4">
+                        <div className="min-w-0 space-y-1.5">
+                          <Label htmlFor="rt-from-account">From Account</Label>
+                          <Select
+                            value={rtForm.accountId || 'none'}
+                            onValueChange={(v) => setRtForm(f => ({ ...f, accountId: v === 'none' ? undefined : v }))}
+                          >
+                            <SelectTrigger id="rt-from-account">
+                              <SelectValue placeholder={rtForm.type === 'investment' ? 'Overall funds (none)' : 'Source account'} />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="none">
+                                {rtForm.type === 'investment' ? 'Overall funds (none)' : 'Select account...'}
+                              </SelectItem>
+                              {accounts.map(a => (
+                                <SelectItem key={a.id} value={a.id}>
+                                  {a.name} ({a.currency}){a.excludeFromProjection ? ' · Excluded' : ''}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="min-w-0 space-y-1.5">
+                          <Label htmlFor="rt-to-account">To Account</Label>
+                          <Select
+                            value={rtForm.toAccountId || 'none'}
+                            onValueChange={(v) => setRtForm(f => ({ ...f, toAccountId: v === 'none' ? undefined : v }))}
+                          >
+                            <SelectTrigger id="rt-to-account">
+                              <SelectValue placeholder={rtForm.type === 'investment' ? 'External / none' : 'Destination account'} />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="none">
+                                {rtForm.type === 'investment' ? 'External / none' : 'Select account...'}
+                              </SelectItem>
+                              {accounts.map(a => (
+                                <SelectItem key={a.id} value={a.id}>
+                                  {a.name} ({a.currency}){a.excludeFromProjection ? ' · Excluded' : ''}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+                      {rtForm.type === 'investment' && (
+                        <p className="text-xs text-muted-foreground">
+                          {rtForm.accountId && rtForm.toAccountId
+                            ? `Moves funds from ${accountById.get(rtForm.accountId)?.name ?? 'source'} to ${accountById.get(rtForm.toAccountId)?.name ?? 'destination'}.`
+                            : rtForm.accountId
+                              ? `Subtracts from ${accountById.get(rtForm.accountId)?.name ?? 'source'} (external investment).`
+                              : rtForm.toAccountId
+                                ? `Subtracts from overall funds and adds to ${accountById.get(rtForm.toAccountId)?.name ?? 'destination'}.`
+                                : 'Subtracts from overall funds (external investment).'}
+                        </p>
+                      )}
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="rt-frequency">Frequency</Label>
+                      <Select value={rtForm.frequency} onValueChange={(v) => setRtForm(f => ({ ...f, frequency: v as RecurrenceFrequency }))}>
+                        <SelectTrigger id="rt-frequency"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="weekly">Weekly</SelectItem>
+                          <SelectItem value="fortnightly">Fortnightly</SelectItem>
+                          <SelectItem value="monthly">Monthly</SelectItem>
+                          <SelectItem value="yearly">Yearly</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </>
+                ) : (
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="min-w-0 space-y-1.5">
+                      <Label htmlFor="rt-account">Account</Label>
+                      <Select
+                        value={rtForm.accountId || 'none'}
+                        onValueChange={(v) => setRtForm(f => ({ ...f, accountId: v === 'none' ? undefined : v }))}
+                      >
+                        <SelectTrigger id="rt-account"><SelectValue placeholder="Select an account" /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">None</SelectItem>
+                          {accounts.map(a => (
+                            <SelectItem key={a.id} value={a.id}>
+                              {a.name} ({a.currency}){a.excludeFromProjection ? ' · Excluded' : ''}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="min-w-0 space-y-1.5">
+                      <Label htmlFor="rt-frequency">Frequency</Label>
+                      <Select value={rtForm.frequency} onValueChange={(v) => setRtForm(f => ({ ...f, frequency: v as RecurrenceFrequency }))}>
+                        <SelectTrigger id="rt-frequency"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="weekly">Weekly</SelectItem>
+                          <SelectItem value="fortnightly">Fortnightly</SelectItem>
+                          <SelectItem value="monthly">Monthly</SelectItem>
+                          <SelectItem value="yearly">Yearly</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="min-w-0 space-y-1.5">
                     <Label htmlFor="rt-start">Start Date</Label>
                     <Input id="rt-start" type="date" value={rtForm.startDate} onChange={e => setRtForm(f => ({ ...f, startDate: e.target.value }))} />
                   </div>
-                  <div>
-                    <Label htmlFor="rt-end">End Date (optional)</Label>
+                  <div className="min-w-0 space-y-1.5">
+                    <Label htmlFor="rt-end">End Date</Label>
                     <Input id="rt-end" type="date" value={rtForm.endDate} onChange={e => setRtForm(f => ({ ...f, endDate: e.target.value }))} />
                   </div>
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="rt-project">Project / Estimate (optional)</Label>
+                  <Label htmlFor="rt-project">Project</Label>
                   <ProjectCell
                     id="rt-project"
                     triggerVariant="field"
@@ -2169,152 +2238,60 @@ export function TransactionsManager() {
                     suppressToast
                   />
                 </div>
-                {rtForm.type === 'transfer' || rtForm.type === 'investment' ? (
-                  <div className="space-y-1.5">
-                    <div className="grid grid-cols-2 gap-4">
-                      <div className="min-w-0 space-y-1.5">
-                        <Label htmlFor="rt-from-account">
-                          {rtForm.type === 'investment' ? 'From Account (optional)' : 'From Account'}
-                        </Label>
-                        <Select
-                          value={rtForm.accountId || 'none'}
-                          onValueChange={(v) => setRtForm(f => ({ ...f, accountId: v === 'none' ? undefined : v }))}
-                        >
-                          <SelectTrigger id="rt-from-account">
-                            <SelectValue placeholder={rtForm.type === 'investment' ? 'Overall funds (none)' : 'Source account'} />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="none">
-                              {rtForm.type === 'investment' ? 'Overall funds (none)' : 'Select account...'}
-                            </SelectItem>
-                            {accounts.map(a => (
-                              <SelectItem key={a.id} value={a.id}>
-                                {a.name} ({a.currency}){a.excludeFromProjection ? ' · Excluded' : ''}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div className="min-w-0 space-y-1.5">
-                        <Label htmlFor="rt-to-account">
-                          {rtForm.type === 'investment' ? 'To Account (optional)' : 'To Account'}
-                        </Label>
-                        <Select
-                          value={rtForm.toAccountId || 'none'}
-                          onValueChange={(v) => setRtForm(f => ({ ...f, toAccountId: v === 'none' ? undefined : v }))}
-                        >
-                          <SelectTrigger id="rt-to-account">
-                            <SelectValue placeholder={rtForm.type === 'investment' ? 'External / none' : 'Destination account'} />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="none">
-                              {rtForm.type === 'investment' ? 'External / none' : 'Select account...'}
-                            </SelectItem>
-                            {accounts.map(a => (
-                              <SelectItem key={a.id} value={a.id}>
-                                {a.name} ({a.currency}){a.excludeFromProjection ? ' · Excluded' : ''}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    </div>
-                    {rtForm.type === 'investment' && (
-                      <p className="text-xs text-muted-foreground">
-                        {rtForm.accountId && rtForm.toAccountId
-                          ? `Moves funds from ${accountById.get(rtForm.accountId)?.name ?? 'source'} to ${accountById.get(rtForm.toAccountId)?.name ?? 'destination'}.`
-                          : rtForm.accountId
-                            ? `Subtracts from ${accountById.get(rtForm.accountId)?.name ?? 'source'} (external investment).`
-                            : rtForm.toAccountId
-                              ? `Subtracts from overall funds and adds to ${accountById.get(rtForm.toAccountId)?.name ?? 'destination'}.`
-                              : 'Subtracts from overall funds (external investment).'}
-                      </p>
-                    )}
-                  </div>
-                ) : (
-                  <div>
-                    <Label htmlFor="rt-account">Account (optional)</Label>
-                    <Select
-                      value={rtForm.accountId || 'none'}
-                      onValueChange={(v) => setRtForm(f => ({ ...f, accountId: v === 'none' ? undefined : v }))}
-                    >
-                      <SelectTrigger id="rt-account"><SelectValue placeholder="Select an account" /></SelectTrigger>
+                <MatchNamesDropdown
+                  idPrefix="rt-match"
+                  aliases={rtForm.matchAliases}
+                  onAliasesChange={(aliases) => setRtForm(f => ({ ...f, matchAliases: aliases }))}
+                  variableAmount={rtForm.variableAmount}
+                  onVariableAmountChange={(checked) => setRtForm(f => ({ ...f, variableAmount: checked }))}
+                  pendingAlias={rtAliasInput}
+                  onPendingAliasChange={setRtAliasInput}
+                />
+              </>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="min-w-0 space-y-1.5">
+                    <Label htmlFor="rt-estimate-type">Type</Label>
+                    <Select value={rtForm.type === 'revenue' ? 'revenue' : 'expense'} onValueChange={(v) => setRtForm(f => ({ ...f, type: v as TransactionType }))}>
+                      <SelectTrigger id="rt-estimate-type"><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="none">None</SelectItem>
-                        {accounts.map(a => (
-                          <SelectItem key={a.id} value={a.id}>
-                            {a.name} ({a.currency}){a.excludeFromProjection ? ' · Excluded' : ''}
-                          </SelectItem>
-                        ))}
+                        <SelectItem value="expense">Expense</SelectItem>
+                        <SelectItem value="revenue">Revenue</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
-                )}
-                {/* Match Aliases & Variable Amount */}
-                <div className="space-y-2 rounded-2xl p-3.5 bg-[#F4F3EF]">
-                  <Label className="text-xs font-medium">Match Aliases (scraped names that auto-link here)</Label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {rtForm.matchAliases.map(alias => (
-                      <Badge key={alias} variant="secondary" className="gap-1 text-xs">
-                        {alias}
-                        <button
-                          type="button"
-                          onClick={() => setRtForm(f => ({ ...f, matchAliases: f.matchAliases.filter(a => a !== alias) }))}
-                          className="hover:text-destructive"
-                          aria-label={`Remove alias ${alias}`}
-                        >
-                          <X className="h-3 w-3" />
-                        </button>
-                      </Badge>
-                    ))}
-                    {rtForm.matchAliases.length === 0 && (
-                      <span className="text-xs text-muted-foreground">None — matches by display name only</span>
-                    )}
-                  </div>
-                  <div className="flex gap-2">
-                    <Input
-                      value={rtAliasInput}
-                      onChange={e => setRtAliasInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          const clean = rtAliasInput.trim();
-                          if (clean && !rtForm.matchAliases.some(a => a.toLowerCase() === clean.toLowerCase())) {
-                            setRtForm(f => ({ ...f, matchAliases: [...f.matchAliases, clean] }));
-                          }
-                          setRtAliasInput('');
-                        }
-                      }}
-                      placeholder="e.g. SBB, SBB CFF FFS"
-                      className="h-8 text-xs"
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="h-8"
-                      onClick={() => {
-                        const clean = rtAliasInput.trim();
-                        if (clean && !rtForm.matchAliases.some(a => a.toLowerCase() === clean.toLowerCase())) {
-                          setRtForm(f => ({ ...f, matchAliases: [...f.matchAliases, clean] }));
-                        }
-                        setRtAliasInput('');
-                      }}
-                    >
-                      Add
-                    </Button>
-                  </div>
-                  <div className="flex items-center gap-2 pt-1">
-                    <Checkbox
-                      id="rt-var-amt"
-                      checked={rtForm.variableAmount}
-                      onCheckedChange={(c) => setRtForm(f => ({ ...f, variableAmount: !!c }))}
-                    />
-                    <Label htmlFor="rt-var-amt" className="text-xs text-muted-foreground cursor-pointer">
-                      Variable amount — match alias regardless of amount (default requires within ±10%)
-                    </Label>
+                  <div className="min-w-0 space-y-1.5">
+                    <Label htmlFor="rt-frequency">Frequency</Label>
+                    <Select value={rtForm.frequency} onValueChange={(v) => setRtForm(f => ({ ...f, frequency: v as RecurrenceFrequency }))}>
+                      <SelectTrigger id="rt-frequency"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="daily">Daily</SelectItem>
+                        <SelectItem value="weekly">Weekly</SelectItem>
+                        <SelectItem value="fortnightly">Fortnightly</SelectItem>
+                        <SelectItem value="monthly">Monthly</SelectItem>
+                        <SelectItem value="yearly">Yearly</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
                 </div>
+                {(() => {
+                  const parsed = evaluateMathExpression(rtForm.amount);
+                  if (isNaN(parsed) || parsed <= 0) return null;
+                  const daily = getEstimateDailyRate(parsed, rtForm.frequency);
+                  const monthly = getEstimateMonthlyEquivalent(parsed, rtForm.frequency);
+                  return (
+                    <div className="rounded-2xl bg-[#E8F4FD] px-3.5 py-2.5 flex items-center justify-between text-xs text-[#0C4A6E] tabular-nums">
+                      <span className="text-foreground/75">Daily reference</span>
+                      <span className="font-semibold">
+                        {formatCurrency(daily, rtForm.currency)} / day
+                        <span className="font-normal text-foreground/75 ml-1.5">
+                          ({formatCurrency(monthly, rtForm.currency)} / 30d)
+                        </span>
+                      </span>
+                    </div>
+                  );
+                })()}
               </>
             )}
           </div>

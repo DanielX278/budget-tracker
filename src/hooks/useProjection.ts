@@ -7,6 +7,7 @@ import {
   getEstimateDailyRate,
   getProjectionDays,
   getProjectionProjectDays,
+  getSkippedProjectionDaysForEstimate,
 } from '@/lib/recurring-matcher';
 import { getEffectiveCashflowType, isLinkedToVisibleAccount, isUnlinkedSourceToVisibleDest } from '@/lib/transfer-utils';
 import type { RecurringTransaction, ProjectItem, Transaction } from '@/lib/types';
@@ -155,14 +156,16 @@ export function useProjection(initialMonths?: number) {
       .filter(t => t.isEstimate && effType(t) !== 'revenue' && effType(t) !== null && !isTransactionIgnored(t))
       .reduce((sum, t) => {
         const dailyRate = getEstimateDailyRate(t.amount, t.frequency);
-        const effectiveDays = t.ignoreDuringProjectDays ? nonProjectProjectionDays : projectionDays;
+        const skippedDays = getSkippedProjectionDaysForEstimate(t, projects, targetDate, monthsAhead, now);
+        const effectiveDays = Math.max(0, projectionDays - skippedDays);
         return sum + convertCurrency(dailyRate * effectiveDays, t.currency, baseCurrency);
       }, 0);
     const recurringRevenueEstimates = recurringTransactions
       .filter(t => t.isEstimate && effType(t) === 'revenue' && !isTransactionIgnored(t))
       .reduce((sum, t) => {
         const dailyRate = getEstimateDailyRate(t.amount, t.frequency);
-        const effectiveDays = t.ignoreDuringProjectDays ? nonProjectProjectionDays : projectionDays;
+        const skippedDays = getSkippedProjectionDaysForEstimate(t, projects, targetDate, monthsAhead, now);
+        const effectiveDays = Math.max(0, projectionDays - skippedDays);
         return sum + convertCurrency(dailyRate * effectiveDays, t.currency, baseCurrency);
       }, 0);
     const recurringEstimates = recurringExpenseEstimates;

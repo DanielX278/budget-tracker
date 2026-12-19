@@ -114,7 +114,6 @@ export function AccountsBreakdown() {
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: r.color }} />
                   <span className="font-medium text-foreground truncate">{r.name}</span>
-                  <span className="text-[11px] font-mono text-foreground/75 shrink-0">{r.currency}</span>
                   {r.excluded && (
                     <span title="Excluded from cash flow" className="inline-flex shrink-0">
                       <EyeOff className="h-3.5 w-3.5 text-foreground/75" />

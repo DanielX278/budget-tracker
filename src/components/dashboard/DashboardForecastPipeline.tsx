@@ -1,8 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Calendar, CalendarPlus, ChevronDown, Info, X } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Calendar, ChevronDown, Info, X } from 'lucide-react';
 import { formatCurrency, convertCurrency } from '@/lib/currency-service';
-import { getEstimateDailyRate } from '@/lib/recurring-matcher';
+import { getEstimateDailyRate, getSkippedProjectionDaysForEstimate } from '@/lib/recurring-matcher';
 import { cn, formatDisplayDate } from '@/lib/utils';
 import {
   getProjectedTone,
@@ -65,9 +64,11 @@ interface DashboardForecastPipelineProps {
   computeOccurrences: (rt: RecurringTransaction) => number;
   getOccurrenceDates: (rt: RecurringTransaction) => string[];
   onPlanTransaction?: () => void;
+  onAddSpendingEstimate?: () => void;
   onBreakdownOpenChange?: (open: boolean) => void;
   onBreakdownOpenSettled?: () => void;
   onBreakdownCloseSettled?: () => void;
+  defaultBreakdownOpen?: boolean;
 }
 
 export function ConcaveBridge({
@@ -81,6 +82,7 @@ export function ConcaveBridge({
   impulseMode = 'css',
   elastic = false,
   elasticAttach = 'top',
+  topTintGradient = false,
 }: {
   topColor: string;
   bottomColor: string;
@@ -92,8 +94,10 @@ export function ConcaveBridge({
   impulseMode?: 'css' | 'wave';
   elastic?: boolean;
   elasticAttach?: 'top' | 'bottom';
+  topTintGradient?: boolean;
 }) {
   const gradId = useId();
+  const topTintGradId = useId();
   const clipId = useId();
   const flowGradId = useId();
   const width = 210;
@@ -128,6 +132,12 @@ export function ConcaveBridge({
             <stop offset="0%" stopColor={topColor} />
             <stop offset="100%" stopColor={bottomColor} />
           </linearGradient>
+          {topTintGradient && (
+            <linearGradient id={topTintGradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#000000" stopOpacity="1" />
+              <stop offset="100%" stopColor="#000000" stopOpacity="0" />
+            </linearGradient>
+          )}
           {impulseKey && impulseColor && (
             <>
               <clipPath id={clipId}>
@@ -152,6 +162,14 @@ export function ConcaveBridge({
           )}
         </defs>
         <path d={path} fill={`url(#${gradId})`} />
+        {topTintGradient && (
+          <path
+            data-bridge-top-tint
+            d={path}
+            fill={`url(#${topTintGradId})`}
+            className="pointer-events-none opacity-0 transition-opacity duration-150"
+          />
+        )}
         {impulseKey && impulseColor && (
           <g key={impulseKey} clipPath={`url(#${clipId})`}>
             {impulseMode === 'wave' ? (
@@ -298,20 +316,164 @@ function HorizontalConcaveBridge({
   );
 }
 
+function useElasticDrawer({
+  initialOpen = false,
+  resetDeps = [],
+  onOpenChange,
+  onOpenSettled,
+  onCloseSettled,
+}: {
+  initialOpen?: boolean;
+  resetDeps?: unknown[];
+  onOpenChange?: (open: boolean) => void;
+  onOpenSettled?: () => void;
+  onCloseSettled?: () => void;
+}) {
+  const [isOpen, setIsOpen] = useState(initialOpen);
+  const [isDrawerActive, setIsDrawerActive] = useState(initialOpen);
+  const [bounceTick, setBounceTick] = useState(0);
+  const isOpenRef = useRef(isOpen);
+  const clipRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const animRef = useRef<Animation | null>(null);
+
+  useEffect(() => {
+    isOpenRef.current = isOpen;
+  }, [isOpen]);
+
+  useLayoutEffect(() => {
+    animRef.current?.cancel();
+    animRef.current = null;
+    const clipEl = clipRef.current;
+    if (!clipEl) return;
+    clipEl.style.height = isOpenRef.current ? 'auto' : '0px';
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, resetDeps);
+
+  useEffect(() => {
+    return () => {
+      animRef.current?.cancel();
+      animRef.current = null;
+    };
+  }, []);
+
+  const toggle = () => {
+    const nextOpen = !isOpen;
+    setBounceTick((n) => n + 1);
+    setIsOpen(nextOpen);
+    onOpenChange?.(nextOpen);
+
+    const clipEl = clipRef.current;
+    const cardEl = cardRef.current;
+    if (!clipEl || !cardEl) {
+      setIsDrawerActive(nextOpen);
+      if (nextOpen) {
+        requestAnimationFrame(() => onOpenSettled?.());
+      } else {
+        onCloseSettled?.();
+      }
+      return;
+    }
+
+    const rawCurrentHeight = clipEl.getBoundingClientRect().height;
+    animRef.current?.cancel();
+    animRef.current = null;
+
+    // 24px overlap behind the parent card's rounded-3xl corners (-mt-6 / -mb-6)
+    // so the drawer slides smoothly behind the actual rounded edge with no flat clip line.
+    const tuckedHeight = 23;
+    // 23px corner tuck + 26px resting ConcaveBridge (-1px overlap) + card height
+    const naturalHeight = cardEl.getBoundingClientRect().height + 48;
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (reducedMotion || typeof clipEl.animate !== 'function') {
+      clipEl.style.height = nextOpen ? 'auto' : '0px';
+      setIsDrawerActive(nextOpen);
+      if (nextOpen) {
+        requestAnimationFrame(() => onOpenSettled?.());
+      } else {
+        onCloseSettled?.();
+      }
+      return;
+    }
+
+    const startHeight = isDrawerActive ? Math.max(tuckedHeight, rawCurrentHeight) : tuckedHeight;
+    setIsDrawerActive(true);
+    clipEl.style.height = `${startHeight}px`;
+
+    if (nextOpen) {
+      const overshoot = naturalHeight + 12;
+      const anim = clipEl.animate(
+        [
+          { height: `${startHeight}px`, easing: 'cubic-bezier(0.2, 1, 0.32, 1)' },
+          { height: `${overshoot}px`, offset: 0.72, easing: 'cubic-bezier(0.3, 0, 0.2, 1)' },
+          { height: `${naturalHeight}px` },
+        ],
+        { duration: 340, fill: 'none' },
+      );
+      animRef.current = anim;
+      anim.onfinish = () => {
+        if (animRef.current === anim) {
+          animRef.current = null;
+          clipEl.style.height = 'auto';
+          onOpenSettled?.();
+        }
+      };
+    } else {
+      const tug = startHeight + 8;
+      const anim = clipEl.animate(
+        [
+          { height: `${startHeight}px`, easing: 'cubic-bezier(0.33, 1, 0.68, 1)' },
+          { height: `${tug}px`, offset: 0.2, easing: 'cubic-bezier(0.6, 0, 0.85, 0.3)' },
+          { height: `${tuckedHeight}px` },
+        ],
+        { duration: 280, fill: 'none' },
+      );
+      animRef.current = anim;
+      anim.onfinish = () => {
+        if (animRef.current === anim) {
+          animRef.current = null;
+          clipEl.style.height = '0px';
+          setIsDrawerActive(false);
+          onCloseSettled?.();
+        }
+      };
+    }
+  };
+
+  const bounceClass =
+    bounceTick > 0
+      ? bounceTick % 2 === 1
+        ? 'animate-flow-strip-bounce-a'
+        : 'animate-flow-strip-bounce-b'
+      : undefined;
+
+  return { isOpen, isDrawerActive, bounceClass, clipRef, cardRef, toggle };
+}
+
 export function CurrentCashCard({
   currentCash,
   totalInvestments,
   baseCurrency,
+  accountsContent,
+  defaultAccountsOpen = false,
 }: {
   currentCash: number;
   totalInvestments: number;
   baseCurrency: Currency;
+  accountsContent?: React.ReactNode;
+  defaultAccountsOpen?: boolean;
 }) {
-  return (
-    <div
-      className="rounded-3xl p-6 sm:p-7 flex flex-wrap items-end justify-between gap-3"
-      style={{ backgroundColor: SURFACE_SKY }}
-    >
+  const accountsPanelId = useId();
+  const hasDrawer = Boolean(accountsContent);
+  const drawer = useElasticDrawer({
+    initialOpen: hasDrawer ? defaultAccountsOpen : false,
+  });
+
+  const innerContent = (
+    <>
       <div className="space-y-1">
         <h2 className="text-sm font-semibold tracking-[-0.01em] text-sky-900">
           Today, you have
@@ -327,7 +489,66 @@ export function CurrentCashCard({
           <span>Invested {formatCurrency(totalInvestments, baseCurrency)}</span>
         </span>
       )}
-    </div>
+    </>
+  );
+
+  if (!hasDrawer) {
+    return (
+      <div
+        className="rounded-3xl p-6 sm:p-7 flex flex-wrap items-end justify-between gap-3"
+        style={{ backgroundColor: SURFACE_SKY }}
+      >
+        {innerContent}
+      </div>
+    );
+  }
+
+  return (
+    <section aria-label="Current cash and accounts" className="flex flex-col">
+      <button
+        type="button"
+        aria-expanded={drawer.isOpen}
+        aria-controls={accountsPanelId}
+        title={drawer.isOpen ? 'Hide accounts' : 'Show accounts'}
+        onClick={drawer.toggle}
+        style={{ backgroundColor: SURFACE_SKY }}
+        className="peer/cash relative z-20 w-full text-left rounded-3xl p-6 sm:p-7 cursor-pointer select-none outline-none transition-[filter] duration-150 hover:brightness-[0.985] focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <div
+          className={cn(
+            'w-full flex flex-wrap items-end justify-between gap-3 origin-center',
+            drawer.bounceClass,
+          )}
+        >
+          {innerContent}
+        </div>
+      </button>
+
+      <div
+        ref={drawer.clipRef}
+        id={accountsPanelId}
+        aria-hidden={!drawer.isOpen}
+        inert={!drawer.isOpen}
+        className={cn(
+          'relative z-10 overflow-hidden flex flex-col justify-end peer-hover/cash:[&_[data-bridge-top-tint]]:opacity-[0.015]',
+          drawer.isDrawerActive ? '-mt-6' : 'mt-0',
+          !drawer.isOpen && 'pointer-events-none',
+        )}
+      >
+        <div className="flex flex-col min-h-full shrink-0 pt-[23px]">
+          <ConcaveBridge
+            topColor={SURFACE_SKY}
+            bottomColor={SURFACE_STONE}
+            elastic
+            elasticAttach="top"
+            topTintGradient
+          />
+          <div ref={drawer.cardRef} className="shrink-0">
+            {accountsContent}
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -359,10 +580,12 @@ export function DashboardForecastPipeline({
   recurringInvestmentsList,
   computeOccurrences,
   getOccurrenceDates,
-  onPlanTransaction,
+  onPlanTransaction: _onPlanTransaction,
+  onAddSpendingEstimate,
   onBreakdownOpenChange,
   onBreakdownOpenSettled,
   onBreakdownCloseSettled,
+  defaultBreakdownOpen = false,
 }: DashboardForecastPipelineProps) {
   const [projectedColorMode] = useProjectedColorMode();
   const netDelta = projection.projectedCash - projection.currentCash;
@@ -382,120 +605,16 @@ export function DashboardForecastPipeline({
   const shortHorizonLabel = selectedDate ? formatDisplayDate(selectedDate) : `${selectedMonths}mo`;
   const projectedSurface = projectedStyle.pipelineSurface;
 
-  // Collapsible Cash Flow Breakdown drawer (always starts collapsed on load)
+  // Collapsible Cash Flow Breakdown drawer
   const breakdownPanelId = useId();
-  const [isBreakdownOpen, setIsBreakdownOpen] = useState(false);
-  const [isDrawerActive, setIsDrawerActive] = useState(false);
-  const [stripBounceTick, setStripBounceTick] = useState(0);
-  const isBreakdownOpenRef = useRef(isBreakdownOpen);
-  const drawerClipRef = useRef<HTMLDivElement>(null);
-  const drawerCardRef = useRef<HTMLDivElement>(null);
-  const drawerAnimRef = useRef<Animation | null>(null);
-
-  useEffect(() => {
-    isBreakdownOpenRef.current = isBreakdownOpen;
-  }, [isBreakdownOpen]);
-
-  useLayoutEffect(() => {
-    drawerAnimRef.current?.cancel();
-    drawerAnimRef.current = null;
-    const clipEl = drawerClipRef.current;
-    if (!clipEl) return;
-    clipEl.style.height = isBreakdownOpenRef.current ? 'auto' : '0px';
-  }, [layout, separateCurrentCash]);
-
-  useEffect(() => {
-    return () => {
-      drawerAnimRef.current?.cancel();
-      drawerAnimRef.current = null;
-    };
-  }, []);
-
-  const handleToggleBreakdown = () => {
-    const nextOpen = !isBreakdownOpen;
-    setStripBounceTick((n) => n + 1);
-    setIsBreakdownOpen(nextOpen);
-    onBreakdownOpenChange?.(nextOpen);
-
-    const clipEl = drawerClipRef.current;
-    const cardEl = drawerCardRef.current;
-    if (!clipEl || !cardEl) {
-      setIsDrawerActive(nextOpen);
-      if (nextOpen) {
-        requestAnimationFrame(() => onBreakdownOpenSettled?.());
-      } else {
-        onBreakdownCloseSettled?.();
-      }
-      return;
-    }
-
-    const rawCurrentHeight = clipEl.getBoundingClientRect().height;
-    drawerAnimRef.current?.cancel();
-    drawerAnimRef.current = null;
-
-    // 24px overlap behind Projected Cash's rounded-3xl corners (-mt-6 / -mb-6)
-    // so the breakdown slides smoothly behind the actual rounded edge with no flat clip line.
-    const tuckedHeight = 23;
-    // 23px corner tuck + 26px resting ConcaveBridge (-1px overlap) + card height
-    const naturalHeight = cardEl.getBoundingClientRect().height + 48;
-    const reducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    if (reducedMotion || typeof clipEl.animate !== 'function') {
-      clipEl.style.height = nextOpen ? 'auto' : '0px';
-      setIsDrawerActive(nextOpen);
-      if (nextOpen) {
-        requestAnimationFrame(() => onBreakdownOpenSettled?.());
-      } else {
-        onBreakdownCloseSettled?.();
-      }
-      return;
-    }
-
-    const startHeight = isDrawerActive ? Math.max(tuckedHeight, rawCurrentHeight) : tuckedHeight;
-    setIsDrawerActive(true);
-    clipEl.style.height = `${startHeight}px`;
-
-    if (nextOpen) {
-      const overshoot = naturalHeight + 12;
-      const anim = clipEl.animate(
-        [
-          { height: `${startHeight}px`, easing: 'cubic-bezier(0.2, 1, 0.32, 1)' },
-          { height: `${overshoot}px`, offset: 0.72, easing: 'cubic-bezier(0.3, 0, 0.2, 1)' },
-          { height: `${naturalHeight}px` },
-        ],
-        { duration: 340, fill: 'none' },
-      );
-      drawerAnimRef.current = anim;
-      anim.onfinish = () => {
-        if (drawerAnimRef.current === anim) {
-          drawerAnimRef.current = null;
-          clipEl.style.height = 'auto';
-          onBreakdownOpenSettled?.();
-        }
-      };
-    } else {
-      const tug = startHeight + 8;
-      const anim = clipEl.animate(
-        [
-          { height: `${startHeight}px`, easing: 'cubic-bezier(0.33, 1, 0.68, 1)' },
-          { height: `${tug}px`, offset: 0.2, easing: 'cubic-bezier(0.6, 0, 0.85, 0.3)' },
-          { height: `${tuckedHeight}px` },
-        ],
-        { duration: 280, fill: 'none' },
-      );
-      drawerAnimRef.current = anim;
-      anim.onfinish = () => {
-        if (drawerAnimRef.current === anim) {
-          drawerAnimRef.current = null;
-          clipEl.style.height = '0px';
-          setIsDrawerActive(false);
-          onBreakdownCloseSettled?.();
-        }
-      };
-    }
-  };
+  const breakdownDrawer = useElasticDrawer({
+    initialOpen: defaultBreakdownOpen,
+    resetDeps: [layout, separateCurrentCash],
+    onOpenChange: onBreakdownOpenChange,
+    onOpenSettled: onBreakdownOpenSettled,
+    onCloseSettled: onBreakdownCloseSettled,
+  });
+  const { isOpen: isBreakdownOpen, isDrawerActive } = breakdownDrawer;
 
   // Contiguous color impulse flowing from Projected Cash through the joint into Cash Flow Breakdown
   const horizonKey = selectedDate ? `date:${selectedDate}` : `months:${selectedMonths}`;
@@ -548,7 +667,7 @@ export function DashboardForecastPipeline({
     'Unpaid Expenses',
     'Unpaid Project Expenses',
     'Recurring Expenses',
-    ...(estimateExpensesList.length > 0 ? ['Spending Estimates'] : []),
+    'Spending Estimates',
     ...((projection.unpaidInvestments + projection.recurringInvestments) > 0
       ? ['Future Investments']
       : []),
@@ -563,9 +682,7 @@ export function DashboardForecastPipeline({
     `−${formatCurrency(p.unpaidExpenses, baseCurrency)}`,
     `−${formatCurrency(p.unpaidProjectExpenses, baseCurrency)}`,
     `−${formatCurrency(p.recurringExpenses, baseCurrency)}`,
-    ...(estimateExpensesList.length > 0
-      ? [`−${formatCurrency(p.recurringEstimates, baseCurrency)}`]
-      : []),
+    `−${formatCurrency(p.recurringEstimates, baseCurrency)}`,
     ...((p.unpaidInvestments + p.recurringInvestments) > 0
       ? [`−${formatCurrency(p.unpaidInvestments + p.recurringInvestments, baseCurrency)}`]
       : []),
@@ -792,25 +909,18 @@ export function DashboardForecastPipeline({
       );
     }
 
-    const bounceClass =
-      stripBounceTick > 0
-        ? stripBounceTick % 2 === 1
-          ? 'animate-flow-strip-bounce-a'
-          : 'animate-flow-strip-bounce-b'
-        : undefined;
-
     return (
       <button
         type="button"
         aria-expanded={isBreakdownOpen}
         aria-controls={breakdownPanelId}
         title={isBreakdownOpen ? 'Hide cash flow breakdown' : 'Show cash flow breakdown'}
-        onClick={handleToggleBreakdown}
+        onClick={breakdownDrawer.toggle}
         className={cn(
           'w-full text-left rounded-2xl px-4 py-3 tabular-nums origin-center cursor-pointer select-none outline-none transition-colors duration-150 hover:bg-white/85 focus-visible:ring-2 focus-visible:ring-ring',
           layoutClass,
           surfaceClass,
-          bounceClass,
+          breakdownDrawer.bounceClass,
         )}
       >
         {content}
@@ -975,16 +1085,6 @@ export function DashboardForecastPipeline({
                 ({breakdownHorizonLabel})
               </span>
             </h2>
-            {onPlanTransaction && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="bg-transparent border-foreground/80 text-foreground hover:bg-foreground/5 hover:border-foreground shrink-0"
-                onClick={onPlanTransaction}
-              >
-                <CalendarPlus className="h-3.5 w-3.5" /> Plan
-              </Button>
-            )}
           </div>
 
           {!separateCurrentCash && layout === 'split-top' && renderHorizonControls()}
@@ -1117,9 +1217,8 @@ export function DashboardForecastPipeline({
                   </p>
                   {estimateRevenuesList.map(est => {
                     const daily = getEstimateDailyRate(est.amount, est.frequency);
-                    const effectiveDays = est.ignoreDuringProjectDays
-                      ? projection.nonProjectProjectionDays
-                      : projection.projectionDays;
+                    const skippedDays = getSkippedProjectionDaysForEstimate(est, projects, selectedDate, selectedMonths);
+                    const effectiveDays = Math.max(0, projection.projectionDays - skippedDays);
                     const totalInBase = convertCurrency(daily * effectiveDays, est.currency, baseCurrency);
                     return (
                       <div key={est.id} className="flex justify-between items-center gap-3 text-xs">
@@ -1127,8 +1226,8 @@ export function DashboardForecastPipeline({
                           {est.description}{' '}
                           <span className="text-muted-foreground tabular-nums">
                             ({formatCurrency(daily, est.currency)}/d
-                            {est.ignoreDuringProjectDays && projection.projectionProjectDays > 0
-                              ? ` · ${effectiveDays}d, excl. ${projection.projectionProjectDays}d projects`
+                            {skippedDays > 0
+                              ? ` · ${effectiveDays}d, excl. ${skippedDays}d projects`
                               : ''})
                           </span>
                         </span>
@@ -1266,7 +1365,7 @@ export function DashboardForecastPipeline({
               })(),
             })}
 
-            {estimateExpensesList.length > 0 && renderExpandableRow({
+            {renderExpandableRow({
               keyId: 'spending-estimates',
               label: 'Spending Estimates',
               amount: projection.recurringEstimates,
@@ -1274,16 +1373,23 @@ export function DashboardForecastPipeline({
               dotClass: 'bg-sky-600',
               barClass: 'bg-sky-600/75',
               amountClass: 'text-sky-800',
-              children: (
+              children: estimateExpensesList.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => onAddSpendingEstimate?.()}
+                  className="w-full text-left py-1 text-xs font-medium text-sky-800 hover:text-sky-900 hover:underline underline-offset-4 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+                >
+                  Add your first spending estimate
+                </button>
+              ) : (
                 <>
                   <p className="text-xs font-medium text-muted-foreground">
                     {estimateExpensesList.length} {estimateExpensesList.length === 1 ? 'estimate' : 'estimates'} · daily rate × {projection.projectionDays} days
                   </p>
                   {estimateExpensesList.map(est => {
                     const daily = getEstimateDailyRate(est.amount, est.frequency);
-                    const effectiveDays = est.ignoreDuringProjectDays
-                      ? projection.nonProjectProjectionDays
-                      : projection.projectionDays;
+                    const skippedDays = getSkippedProjectionDaysForEstimate(est, projects, selectedDate, selectedMonths);
+                    const effectiveDays = Math.max(0, projection.projectionDays - skippedDays);
                     const totalInBase = convertCurrency(daily * effectiveDays, est.currency, baseCurrency);
                     return (
                       <div key={est.id} className="flex justify-between items-center gap-3 text-xs">
@@ -1291,8 +1397,8 @@ export function DashboardForecastPipeline({
                           {est.description}{' '}
                           <span className="text-muted-foreground tabular-nums">
                             ({formatCurrency(daily, est.currency)}/d
-                            {est.ignoreDuringProjectDays && projection.projectionProjectDays > 0
-                              ? ` · ${effectiveDays}d, excl. ${projection.projectionProjectDays}d projects`
+                            {skippedDays > 0
+                              ? ` · ${effectiveDays}d, excl. ${skippedDays}d projects`
                               : ''})
                           </span>
                         </span>
@@ -1422,7 +1528,7 @@ export function DashboardForecastPipeline({
 
     return (
       <div
-        ref={drawerClipRef}
+        ref={breakdownDrawer.clipRef}
         id={breakdownPanelId}
         aria-hidden={!isBreakdownOpen}
         inert={!isBreakdownOpen}
@@ -1446,13 +1552,13 @@ export function DashboardForecastPipeline({
           {isDown ? (
             <>
               {bridgeNode}
-              <div ref={drawerCardRef} className="shrink-0">
+              <div ref={breakdownDrawer.cardRef} className="shrink-0">
                 {equationSegment}
               </div>
             </>
           ) : (
             <>
-              <div ref={drawerCardRef} className="shrink-0">
+              <div ref={breakdownDrawer.cardRef} className="shrink-0">
                 {equationSegment}
               </div>
               {bridgeNode}

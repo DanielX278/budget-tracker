@@ -104,7 +104,8 @@ CREATE TABLE IF NOT EXISTS projects (
   budgetBaseline REAL,
   budgetBaselineCurrency TEXT,
   budgetLockedAt TEXT,
-  defaultCurrency TEXT
+  defaultCurrency TEXT,
+  skippedEstimateIds TEXT
 );
 
 CREATE TABLE IF NOT EXISTS project_items (
@@ -150,7 +151,9 @@ CREATE TABLE IF NOT EXISTS transactions (
   needsReview INTEGER NOT NULL DEFAULT 0,
   createdAt TEXT,
   recurringId TEXT,
-  originalDescription TEXT
+  originalDescription TEXT,
+  matchAliases TEXT,
+  variableAmount INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS categories (
@@ -299,6 +302,9 @@ function runMigrationsAndDefaults(database: Database): void {
     if (!projColNames.includes('defaultCurrency')) {
       database.run("ALTER TABLE projects ADD COLUMN defaultCurrency TEXT");
     }
+    if (!projColNames.includes('skippedEstimateIds')) {
+      database.run("ALTER TABLE projects ADD COLUMN skippedEstimateIds TEXT");
+    }
 
     const tCols = database.exec("PRAGMA table_info(transactions)");
     const tColNames = tCols[0]?.values.map(row => row[1]) ?? [];
@@ -334,6 +340,12 @@ function runMigrationsAndDefaults(database: Database): void {
     }
     if (!tColNames.includes('originalDescription')) {
       database.run("ALTER TABLE transactions ADD COLUMN originalDescription TEXT");
+    }
+    if (!tColNames.includes('matchAliases')) {
+      database.run("ALTER TABLE transactions ADD COLUMN matchAliases TEXT");
+    }
+    if (!tColNames.includes('variableAmount')) {
+      database.run("ALTER TABLE transactions ADD COLUMN variableAmount INTEGER NOT NULL DEFAULT 0");
     }
 
     const rCols = database.exec("PRAGMA table_info(recurring_transactions)");
@@ -612,15 +624,25 @@ interface ProjectRow {
   budgetBaselineCurrency?: string | null;
   budgetLockedAt?: string | null;
   defaultCurrency?: string | null;
+  skippedEstimateIds?: string | null;
 }
 
 export function getAllProjects(): ProjectRow[] {
   return queryAll<ProjectRow>('SELECT * FROM projects');
 }
 
+function ensureColumn(database: Database, table: string, column: string, definition: string): void {
+  const cols = database.exec(`PRAGMA table_info(${table})`);
+  const names = cols[0]?.values.map(row => row[1]) ?? [];
+  if (!names.includes(column)) {
+    database.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
 export function insertProject(p: ProjectRow): void {
+  ensureColumn(getDB(), 'projects', 'skippedEstimateIds', 'TEXT');
   runSQL(
-    'INSERT INTO projects (id, name, archived, archivedAt, ignored, startDate, endDate, emergencyPercent, budgetBaseline, budgetBaselineCurrency, budgetLockedAt, defaultCurrency) VALUES (:id, :name, :archived, :archivedAt, :ignored, :startDate, :endDate, :emergencyPercent, :budgetBaseline, :budgetBaselineCurrency, :budgetLockedAt, :defaultCurrency)',
+    'INSERT INTO projects (id, name, archived, archivedAt, ignored, startDate, endDate, emergencyPercent, budgetBaseline, budgetBaselineCurrency, budgetLockedAt, defaultCurrency, skippedEstimateIds) VALUES (:id, :name, :archived, :archivedAt, :ignored, :startDate, :endDate, :emergencyPercent, :budgetBaseline, :budgetBaselineCurrency, :budgetLockedAt, :defaultCurrency, :skippedEstimateIds)',
     {
       ':id': p.id, ':name': p.name, ':archived': p.archived, ':archivedAt': p.archivedAt ?? null, ':ignored': p.ignored ?? 0,
       ':startDate': p.startDate ?? null, ':endDate': p.endDate ?? null,
@@ -629,13 +651,15 @@ export function insertProject(p: ProjectRow): void {
       ':budgetBaselineCurrency': p.budgetBaselineCurrency ?? null,
       ':budgetLockedAt': p.budgetLockedAt ?? null,
       ':defaultCurrency': p.defaultCurrency ?? null,
+      ':skippedEstimateIds': p.skippedEstimateIds ?? null,
     },
   );
 }
 
 export function updateProjectRow(p: ProjectRow): void {
+  ensureColumn(getDB(), 'projects', 'skippedEstimateIds', 'TEXT');
   runSQL(
-    'UPDATE projects SET name = :name, archived = :archived, archivedAt = :archivedAt, ignored = :ignored, startDate = :startDate, endDate = :endDate, emergencyPercent = :emergencyPercent, budgetBaseline = :budgetBaseline, budgetBaselineCurrency = :budgetBaselineCurrency, budgetLockedAt = :budgetLockedAt, defaultCurrency = :defaultCurrency WHERE id = :id',
+    'UPDATE projects SET name = :name, archived = :archived, archivedAt = :archivedAt, ignored = :ignored, startDate = :startDate, endDate = :endDate, emergencyPercent = :emergencyPercent, budgetBaseline = :budgetBaseline, budgetBaselineCurrency = :budgetBaselineCurrency, budgetLockedAt = :budgetLockedAt, defaultCurrency = :defaultCurrency, skippedEstimateIds = :skippedEstimateIds WHERE id = :id',
     {
       ':id': p.id, ':name': p.name, ':archived': p.archived, ':archivedAt': p.archivedAt ?? null, ':ignored': p.ignored ?? 0,
       ':startDate': p.startDate ?? null, ':endDate': p.endDate ?? null,
@@ -644,6 +668,7 @@ export function updateProjectRow(p: ProjectRow): void {
       ':budgetBaselineCurrency': p.budgetBaselineCurrency ?? null,
       ':budgetLockedAt': p.budgetLockedAt ?? null,
       ':defaultCurrency': p.defaultCurrency ?? null,
+      ':skippedEstimateIds': p.skippedEstimateIds ?? null,
     },
   );
 }
@@ -751,6 +776,8 @@ interface TransactionRow {
   createdAt?: string | null;
   recurringId?: string | null;
   originalDescription?: string | null;
+  matchAliases?: string | null; // JSON array of strings
+  variableAmount?: number; // 0 or 1
 }
 
 export function getAllTransactions(): TransactionRow[] {
@@ -758,16 +785,20 @@ export function getAllTransactions(): TransactionRow[] {
 }
 
 export function insertTransaction(t: TransactionRow): void {
+  ensureColumn(getDB(), 'transactions', 'matchAliases', 'TEXT');
+  ensureColumn(getDB(), 'transactions', 'variableAmount', 'INTEGER NOT NULL DEFAULT 0');
   runSQL(
-    'INSERT INTO transactions (id, description, amount, currency, type, date, paid, category, projectId, estimateBudgetId, ignored, source, reconciled, accountId, toAccountId, needsReview, createdAt, recurringId, originalDescription) VALUES (:id, :description, :amount, :currency, :type, :date, :paid, :category, :projectId, :estimateBudgetId, :ignored, :source, :reconciled, :accountId, :toAccountId, :needsReview, :createdAt, :recurringId, :originalDescription)',
-    { ':id': t.id, ':description': t.description, ':amount': t.amount, ':currency': t.currency, ':type': t.type, ':date': t.date, ':paid': t.paid, ':category': t.category, ':projectId': t.projectId, ':estimateBudgetId': t.estimateBudgetId ?? null, ':ignored': t.ignored, ':source': t.source, ':reconciled': t.reconciled, ':accountId': t.accountId, ':toAccountId': t.toAccountId ?? null, ':needsReview': t.needsReview ?? 0, ':createdAt': t.createdAt ?? null, ':recurringId': t.recurringId ?? null, ':originalDescription': t.originalDescription ?? null },
+    'INSERT INTO transactions (id, description, amount, currency, type, date, paid, category, projectId, estimateBudgetId, ignored, source, reconciled, accountId, toAccountId, needsReview, createdAt, recurringId, originalDescription, matchAliases, variableAmount) VALUES (:id, :description, :amount, :currency, :type, :date, :paid, :category, :projectId, :estimateBudgetId, :ignored, :source, :reconciled, :accountId, :toAccountId, :needsReview, :createdAt, :recurringId, :originalDescription, :matchAliases, :variableAmount)',
+    { ':id': t.id, ':description': t.description, ':amount': t.amount, ':currency': t.currency, ':type': t.type, ':date': t.date, ':paid': t.paid, ':category': t.category, ':projectId': t.projectId, ':estimateBudgetId': t.estimateBudgetId ?? null, ':ignored': t.ignored, ':source': t.source, ':reconciled': t.reconciled, ':accountId': t.accountId, ':toAccountId': t.toAccountId ?? null, ':needsReview': t.needsReview ?? 0, ':createdAt': t.createdAt ?? null, ':recurringId': t.recurringId ?? null, ':originalDescription': t.originalDescription ?? null, ':matchAliases': t.matchAliases ?? null, ':variableAmount': t.variableAmount ?? 0 },
   );
 }
 
 export function updateTransactionRow(t: TransactionRow): void {
+  ensureColumn(getDB(), 'transactions', 'matchAliases', 'TEXT');
+  ensureColumn(getDB(), 'transactions', 'variableAmount', 'INTEGER NOT NULL DEFAULT 0');
   runSQL(
-    'UPDATE transactions SET description = :description, amount = :amount, currency = :currency, type = :type, date = :date, paid = :paid, category = :category, projectId = :projectId, estimateBudgetId = :estimateBudgetId, ignored = :ignored, source = :source, reconciled = :reconciled, accountId = :accountId, toAccountId = :toAccountId, needsReview = :needsReview, createdAt = :createdAt, recurringId = :recurringId, originalDescription = :originalDescription WHERE id = :id',
-    { ':id': t.id, ':description': t.description, ':amount': t.amount, ':currency': t.currency, ':type': t.type, ':date': t.date, ':paid': t.paid, ':category': t.category, ':projectId': t.projectId, ':estimateBudgetId': t.estimateBudgetId ?? null, ':ignored': t.ignored, ':source': t.source, ':reconciled': t.reconciled, ':accountId': t.accountId, ':toAccountId': t.toAccountId ?? null, ':needsReview': t.needsReview ?? 0, ':createdAt': t.createdAt ?? null, ':recurringId': t.recurringId ?? null, ':originalDescription': t.originalDescription ?? null },
+    'UPDATE transactions SET description = :description, amount = :amount, currency = :currency, type = :type, date = :date, paid = :paid, category = :category, projectId = :projectId, estimateBudgetId = :estimateBudgetId, ignored = :ignored, source = :source, reconciled = :reconciled, accountId = :accountId, toAccountId = :toAccountId, needsReview = :needsReview, createdAt = :createdAt, recurringId = :recurringId, originalDescription = :originalDescription, matchAliases = :matchAliases, variableAmount = :variableAmount WHERE id = :id',
+    { ':id': t.id, ':description': t.description, ':amount': t.amount, ':currency': t.currency, ':type': t.type, ':date': t.date, ':paid': t.paid, ':category': t.category, ':projectId': t.projectId, ':estimateBudgetId': t.estimateBudgetId ?? null, ':ignored': t.ignored, ':source': t.source, ':reconciled': t.reconciled, ':accountId': t.accountId, ':toAccountId': t.toAccountId ?? null, ':needsReview': t.needsReview ?? 0, ':createdAt': t.createdAt ?? null, ':recurringId': t.recurringId ?? null, ':originalDescription': t.originalDescription ?? null, ':matchAliases': t.matchAliases ?? null, ':variableAmount': t.variableAmount ?? 0 },
   );
 }
 

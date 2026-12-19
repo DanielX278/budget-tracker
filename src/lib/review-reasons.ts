@@ -157,7 +157,7 @@ export function isTransactionNeedingReview(
 ): boolean {
   if (tx.ignored) return false;
   if (tx.needsReview) return true;
-  if (rules.dueRecurringAndPlanned && !tx.paid && tx.date < today) return true;
+  if (rules.dueRecurringAndPlanned && !tx.paid && tx.date <= today) return true;
   return false;
 }
 
@@ -307,7 +307,7 @@ export function analyzeTransactionReview({
 
   const isMissingAmount = !Number.isFinite(tx.amount) || tx.amount <= 0;
   const isSiriCapture = tx.source === 'siri';
-  const isOverdueUnpaid = !tx.paid && !tx.ignored && tx.date < today;
+  const isOverdueUnpaid = !tx.paid && !tx.ignored && tx.date <= today;
   const overdueDays = isOverdueUnpaid ? diffDaysISO(tx.date, today) : 0;
 
   const needsAccountField =

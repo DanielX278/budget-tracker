@@ -1,7 +1,7 @@
 // Offline-first Service Worker for Budget Tracker & Quick Capture PWA.
 // Active on HTTPS (e.g. GitHub Pages / Cloudflare Pages) and localhost.
 // Also handles Android PWA POST multipart/form-data Web Share Target (text + receipt images/screenshots).
-const CACHE_NAME = 'budget-tracker-shell-v5';
+const CACHE_NAME = 'budget-tracker-shell-v6';
 const SHARE_DB_NAME = 'budgetTrackerShareStaging';
 const SHARE_STORE_NAME = 'shares';
 
@@ -33,7 +33,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(['./', './capture.html', './favicon.svg', './apple-touch-icon.png']))
+      .then((cache) => cache.addAll(['./', './capture.html', './capture-manifest.webmanifest', './favicon.svg', './apple-touch-icon.png']))
       .catch(() => undefined),
   );
 });

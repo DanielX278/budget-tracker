@@ -1,9 +1,10 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   Calendar,
   Check,
   CheckCircle2,
+  Download,
   Eye,
   EyeOff,
   FolderOpen,
@@ -11,27 +12,26 @@ import {
   QrCode,
   Repeat,
   Smartphone,
-  Wifi,
-  WifiOff,
 } from 'lucide-react';
 import type { Currency } from '@/lib/types';
 import { formatCurrency } from '@/lib/currency-service';
 import { CategoryIcon } from '@/components/ui/CategoryIcon';
-import {
-  buildCapturePairingUrl,
-  getCompanionBaseUrl,
-  getOrCreateDesktopPairing,
-  isLocalhostOrigin,
-  type PairingConfig,
-  type SyncConnectionState,
-} from '@/lib/phoneSync';
+import { PaidStatusToggle } from '@/components/ui/PaidStatusToggle';
+import { Switch } from '@/components/ui/switch';
+import type { SyncConnectionState } from '@/lib/phoneSync';
 import type { SyncCoordinatorState } from '@/lib/syncCoordinator';
+import {
+  buildUniversalPairingQrUrl,
+  detectDefaultDesktopLabel,
+  getDesktopLabel,
+  getOrCreateVaultId,
+  isMacDesktop,
+  type PairingSyncMode,
+} from '@/lib/pairingQr';
 import {
   readSetupOsSelection,
   writeSetupOsSelection,
-  type DesktopOs,
   type PhoneOs,
-  type SetupOsSelection,
 } from '@/lib/phoneSetupChecklist';
 import { cn } from '@/lib/utils';
 import {
@@ -41,6 +41,31 @@ import {
 } from '@/lib/projected-color';
 
 /* ─── Helpers ─────────────────────────────────────────────────────── */
+
+function ExampleStamp() {
+  return (
+    <div
+      aria-label="Example preview"
+      className="pointer-events-none select-none absolute -top-3.5 -right-2 sm:-top-4 sm:-right-2.5 z-20 rotate-[7deg]"
+    >
+      <div className="rounded-[12px] bg-[linear-gradient(125deg,#A82CC2_0%,#E03E41_34%,#E87A1E_66%,#D99B00_84%,#246BCE_100%)] p-[2.5px]">
+        <div className="rounded-[9.5px] bg-[#FFFDF9]/95 px-2.5 py-1 border border-dashed border-[#E03E41]/65 flex items-center gap-1.5">
+          <span
+            aria-hidden="true"
+            className="h-2 w-2 rounded-full bg-[#246BCE]"
+          />
+          <span className="text-xs font-extrabold uppercase tracking-[0.18em] leading-none text-[#BE123C]">
+            EXAMPLE
+          </span>
+          <span
+            aria-hidden="true"
+            className="h-2 w-2 rounded-full bg-[#E87A1E]"
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function formatOffsetShortDate(offsetDays: number): string {
   const d = new Date();
@@ -141,7 +166,8 @@ export function UpcomingPlanPreview({
   };
 
   return (
-    <div className="rounded-3xl bg-[#F4F3EF] p-5 sm:p-6 space-y-5">
+    <div className="relative rounded-3xl bg-[#F4F3EF] px-5 pb-5 pt-7 sm:px-6 sm:pb-6 sm:pt-7 space-y-5">
+      <ExampleStamp />
       {/* Header + Horizon Switcher */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="text-sm font-medium text-foreground/75 space-y-0.5 min-w-0">
@@ -307,7 +333,7 @@ export function UpcomingPlanPreview({
   );
 }
 
-/* ─── Step 4: Projects Preview ────────────────────────────────────── */
+/* ─── Step 4: Projects Preview (Dual-Column Paid vs Planned) ──────── */
 
 interface ProjectsPreviewProps {
   baseCurrency: Currency;
@@ -315,147 +341,128 @@ interface ProjectsPreviewProps {
   hasRealAccounts: boolean;
 }
 
-interface StandaloneProjectItem {
-  id: 'flights' | 'hotel';
+interface ProjectDemoItem {
+  id: 'flights' | 'hotel' | 'tour';
   label: string;
   amount: number;
   paid: boolean;
-  hidden: boolean;
+  inForecast: boolean;
 }
-
-interface FoodEstimateExpense {
-  id: 'lunch' | 'dinner';
-  label: string;
-  amount: number;
-  paid: boolean;
-  hidden: boolean;
-}
-
-const FOOD_ESTIMATE_BUDGET = 400;
 
 export function ProjectsPreview({
   baseCurrency,
   startingCash,
   hasRealAccounts,
 }: ProjectsPreviewProps) {
-  const [items, setItems] = useState<StandaloneProjectItem[]>([
-    { id: 'flights', label: 'Flights', amount: 450, paid: true, hidden: false },
-    { id: 'hotel', label: 'Hotel', amount: 600, paid: false, hidden: false },
+  const [items, setItems] = useState<ProjectDemoItem[]>([
+    { id: 'flights', label: 'Flights', amount: 450, paid: true, inForecast: true },
+    { id: 'hotel', label: 'Hotel', amount: 600, paid: false, inForecast: true },
+    { id: 'tour', label: 'Boat tour', amount: 120, paid: false, inForecast: true },
   ]);
-  const [foodHidden, setFoodHidden] = useState(false);
-  const [foodItems, setFoodItems] = useState<FoodEstimateExpense[]>([
-    { id: 'lunch', label: 'Airport lunch', amount: 45, paid: true, hidden: false },
-    { id: 'dinner', label: 'Dinner out', amount: 90, paid: true, hidden: false },
-  ]);
+  const [lastMovedId, setLastMovedId] = useState<string | null>(null);
+  const [lastActionNote, setLastActionNote] = useState<string>(
+    'Tap a circle to mark an item paid, or flip a switch to test skipping it.',
+  );
+
+  useEffect(() => {
+    if (!lastMovedId) return;
+    const t = setTimeout(() => setLastMovedId(null), 700);
+    return () => clearTimeout(t);
+  }, [lastMovedId]);
 
   const initialBaseline = hasRealAccounts ? startingCash : 3250;
-  // Mirrors real useProjection.ts:
-  // accountBalances is the bank balance before unlinked paid project items;
-  // initially Flights (450) + Airport lunch (45) + Dinner out (90) = 585 are already paid.
-  const initialPaidTotal = 450 + 45 + 90;
-  const accountBalances = initialBaseline + initialPaidTotal;
+  // Mirrors real useProjection.ts: Flights (450) starts already paid out of startingCash.
+  const accountBalances = initialBaseline + 450;
 
-  // Paid & visible project items reduce Current cash (hiding an estimate also hides its sub-items)
-  const standalonePaid = items.reduce(
-    (sum, item) => (!item.hidden && item.paid ? sum + item.amount : sum),
+  const paidItems = items.filter((item) => item.paid);
+  const plannedItems = items.filter((item) => !item.paid);
+
+  const paidTotal = paidItems.reduce((sum, item) => sum + item.amount, 0);
+  const plannedIncludedTotal = plannedItems.reduce(
+    (sum, item) => (item.inForecast ? sum + item.amount : sum),
     0,
   );
-  const foodPaid = foodHidden
-    ? 0
-    : foodItems.reduce(
-      (sum, exp) => (!exp.hidden && exp.paid ? sum + exp.amount : sum),
-      0,
-    );
-  const currentPaidTotal = standalonePaid + foodPaid;
-  const currentCash = accountBalances - currentPaidTotal;
 
-  // Unpaid & visible direct items (standalone + unpaid estimate sub-items)
-  const unpaidStandalone = items.reduce(
-    (sum, item) => (!item.hidden && !item.paid ? sum + item.amount : sum),
-    0,
-  );
-  const unpaidFoodItems = foodHidden
-    ? 0
-    : foodItems.reduce(
-      (sum, exp) => (!exp.hidden && !exp.paid ? sum + exp.amount : sum),
-      0,
-    );
-
-  // Active sub-items (both paid and unpaid) consume the estimate budget; remaining is max(0, budget - used)
-  const visibleFoodUsed = foodHidden
-    ? 0
-    : foodItems.reduce((sum, exp) => (!exp.hidden ? sum + exp.amount : sum), 0);
-  const foodRemainingForForecast = foodHidden
-    ? 0
-    : Math.max(0, FOOD_ESTIMATE_BUDGET - visibleFoodUsed);
+  const currentCash = accountBalances - paidTotal;
+  const projectedCash = currentCash - plannedIncludedTotal;
 
   const [projectedColorMode] = useProjectedColorMode();
-  const remainingPlanned = unpaidStandalone + unpaidFoodItems + foodRemainingForForecast;
-  const projectedCash = currentCash - remainingPlanned;
   const projectedTone = getProjectedTone(currentCash, projectedCash, projectedColorMode);
   const projectedStyle = PROJECTED_TONE_STYLES[projectedTone];
 
-  const activeBudgetParts: number[] = [
-    ...items.filter((item) => !item.hidden).map((item) => item.amount),
-    ...(!foodHidden ? [Math.max(FOOD_ESTIMATE_BUDGET, visibleFoodUsed)] : []),
-  ];
-  const activeTotalBudget = activeBudgetParts.reduce((sum, amt) => sum + amt, 0);
-  const foodPct = Math.min(100, Math.round((visibleFoodUsed / FOOD_ESTIMATE_BUDGET) * 100));
+  const handleTogglePaid = (id: ProjectDemoItem['id']) => {
+    const target = items.find((i) => i.id === id);
+    if (!target) return;
 
-  const toggleStandalonePaid = (id: 'flights' | 'hotel') => {
     setItems((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, paid: !item.paid } : item)),
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        return item.paid
+          ? { ...item, paid: false, inForecast: true }
+          : { ...item, paid: true, inForecast: true };
+      }),
     );
+    setLastMovedId(id);
+
+    if (!target.paid) {
+      setLastActionNote(
+        target.inForecast
+          ? `${target.label} moved to Paid — Current cash dropped, Projected stayed steady.`
+          : `${target.label} moved to Paid — both Current and Projected cash updated.`,
+      );
+    } else {
+      setLastActionNote(
+        `${target.label} moved back to Planned — Current cash went up, Projected stayed steady.`,
+      );
+    }
   };
 
-  const toggleStandaloneHidden = (id: 'flights' | 'hotel') => {
+  const handleToggleForecast = (id: ProjectDemoItem['id']) => {
+    const target = items.find((i) => i.id === id);
+    if (!target || target.paid) return;
+
+    const nextIncluded = !target.inForecast;
     setItems((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, hidden: !item.hidden } : item)),
+      prev.map((item) =>
+        item.id === id ? { ...item, inForecast: nextIncluded } : item,
+      ),
     );
-  };
-
-  const toggleFoodPaid = (id: 'lunch' | 'dinner') => {
-    setFoodItems((prev) =>
-      prev.map((exp) => (exp.id === id ? { ...exp, paid: !exp.paid } : exp)),
-    );
-  };
-
-  const toggleFoodHidden = (id: 'lunch' | 'dinner') => {
-    setFoodItems((prev) =>
-      prev.map((exp) => (exp.id === id ? { ...exp, hidden: !exp.hidden } : exp)),
+    setLastActionNote(
+      nextIncluded
+        ? `${target.label} switched back on — included in Projected cash again.`
+        : `${target.label} switched off — Projected cash went up, Current cash stayed the same.`,
     );
   };
 
   return (
-    <div className="space-y-4">
-      {/* Current Cash vs Future Cash */}
+    <div className="relative space-y-4">
+      <ExampleStamp />
+
+      {/* Current Cash vs Projected Cash */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div className="rounded-3xl bg-[#D8EEFC] px-5 py-4 space-y-1">
-          <span className="block text-sm font-semibold text-foreground/75">
-            Today, your wallet has
-          </span>
+        <div className="rounded-3xl bg-[#D8EEFC] px-5 pt-5 pb-4 space-y-1">
+          <div className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-sky-700 shrink-0" aria-hidden="true" />
+            <span className="text-sm font-semibold text-sky-950/80">
+              Current cash
+            </span>
+          </div>
           <span className="block text-2xl font-bold tabular-nums tracking-[-0.025em] text-foreground">
             {formatCurrency(currentCash, baseCurrency)}
           </span>
-          <span className="flex items-center gap-1.5 text-xs sm:text-[13px] text-foreground/75 whitespace-nowrap">
-            <span>Changes when ticked Paid</span>
-            <span className="inline-flex items-center gap-1 shrink-0" aria-hidden="true">
-              <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-emerald-700 text-white">
-                <Check className="h-2.5 w-2.5 stroke-[3]" />
-              </span>
-              <span className="inline-flex h-4 w-4 items-center justify-center rounded-full border-2 border-violet-700/45 bg-white" />
-            </span>
+          <span className="block text-xs text-sky-950/70">
+            Updated by the Paid column
           </span>
         </div>
 
         <div
           className={cn(
-            'rounded-3xl px-5 py-4 space-y-1 transition-colors duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+            'rounded-3xl px-5 pt-5 pb-4 space-y-1 transition-colors duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
             projectedStyle.softBgClass,
           )}
         >
           <span className="block text-sm font-semibold text-foreground/75">
-            Next month, your wallet will have
+            Projected cash
           </span>
           <span
             className={cn(
@@ -465,265 +472,148 @@ export function ProjectsPreview({
           >
             {formatCurrency(projectedCash, baseCurrency)}
           </span>
-          <span className="flex items-center gap-1.5 text-xs sm:text-[13px] text-foreground/75 whitespace-nowrap">
-            <span>Changes when hidden</span>
-            <span className="inline-flex items-center gap-1 shrink-0" aria-hidden="true">
-              <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-white/85 text-foreground">
-                <Eye className="h-2.5 w-2.5" />
-              </span>
-              <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-white/65 text-muted-foreground">
-                <EyeOff className="h-2.5 w-2.5" />
-              </span>
-            </span>
+          <span className="block text-xs text-foreground/70">
+            Updated by the Planned column
           </span>
         </div>
       </div>
 
-      {/* Project Sheet (no main budget bar — only the Food estimate carries a progress bar) */}
-      <div className="rounded-3xl bg-[#F3EEFF] p-5 sm:p-6 space-y-4">
-        <div className="flex items-baseline justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold tracking-[-0.015em] text-foreground">
-              Summer Trip
-            </h2>
-            <p className="text-sm font-medium text-foreground/75 tabular-nums">
-              {formatCurrency(currentPaidTotal, baseCurrency)} paid
-            </p>
-          </div>
-          <div className="flex flex-wrap items-baseline justify-end gap-x-1.5 text-right shrink-0">
-            {activeBudgetParts.length > 1 && (
-              <span className="text-sm font-medium tabular-nums text-foreground/65">
-                {activeBudgetParts.join(' + ')} =
+      {/* Project Header */}
+      <div className="flex items-baseline justify-between gap-3 px-1 pt-1">
+        <h2 className="text-lg font-semibold tracking-[-0.015em] text-foreground">
+          Summer Trip
+        </h2>
+        <span className="text-sm font-semibold tabular-nums text-muted-foreground">
+          Total {formatWholeCurrency(paidTotal + plannedIncludedTotal, baseCurrency)}
+        </span>
+      </div>
+
+      {/* Dual-Column Workspace: Left = Paid (Today), Right = Planned (Future) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-start">
+        {/* LEFT COLUMN — Paid */}
+        <div className="rounded-3xl bg-sky-50/75 p-4 space-y-2.5 min-h-[212px]">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-semibold text-sky-950">Paid</span>
+              <span className="rounded-full bg-white/90 px-2 py-0.5 text-xs font-semibold tabular-nums text-sky-900">
+                {paidItems.length}
               </span>
-            )}
-            <span className="text-lg font-bold tabular-nums text-foreground">
-              {formatCurrency(activeTotalBudget, baseCurrency)}
+            </div>
+            <span className="text-xs font-semibold tabular-nums text-sky-900/75">
+              {formatWholeCurrency(paidTotal, baseCurrency)}
             </span>
           </div>
-        </div>
 
-        <div className="space-y-2">
-          {/* Standalone Items — Eye + Check next to each other on every row */}
-          {items.map((item) => (
-            <div
-              key={item.id}
-              className={cn(
-                'flex items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3 transition-opacity duration-150',
-                item.hidden && 'opacity-55',
-              )}
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="inline-flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    aria-pressed={item.hidden}
-                    aria-label={`${item.hidden ? 'Show' : 'Hide'} ${item.label} in future projection`}
-                    title={item.hidden ? 'Include in future projection' : 'Hide from future projection'}
-                    onClick={() => toggleStandaloneHidden(item.id)}
-                    className={cn(
-                      'inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                      item.hidden
-                        ? 'bg-[#F4F3EF] text-muted-foreground hover:text-foreground'
-                        : 'bg-[#F4F3EF] text-foreground hover:bg-[#ECEAE4]',
-                    )}
-                  >
-                    {item.hidden ? (
-                      <EyeOff className="h-4 w-4" />
-                    ) : (
-                      <Eye className="h-4 w-4" />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    aria-pressed={item.paid}
-                    aria-label={`Mark ${item.label} as ${item.paid ? 'planned' : 'paid'}`}
-                    title={item.paid ? 'Paid (click to mark planned)' : 'Planned (click to mark paid)'}
-                    onClick={() => toggleStandalonePaid(item.id)}
-                    className={cn(
-                      'inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                      item.paid
-                        ? 'bg-emerald-700 text-white hover:bg-emerald-800'
-                        : 'border-2 border-violet-700/40 bg-white text-transparent hover:border-violet-700',
-                    )}
-                  >
-                    <Check className="h-4 w-4 stroke-[2.5]" />
-                  </button>
+          {paidItems.length === 0 ? (
+            <p className="text-xs text-sky-950/65 text-center py-8 px-2">
+              Tap a circle in Planned to move an item here.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {paidItems.map((item) => (
+                <div
+                  key={item.id}
+                  className={cn(
+                    'flex items-center gap-2.5 rounded-2xl bg-white px-3.5 py-2.5 transition-[background-color,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+                    lastMovedId === item.id && 'ring-2 ring-sky-700/30 bg-sky-50/30',
+                  )}
+                >
+                  <PaidStatusToggle
+                    paid={true}
+                    onToggle={() => handleTogglePaid(item.id)}
+                    label={`Move ${item.label} back to Planned`}
+                  />
+                  <span className="text-sm font-medium text-foreground truncate flex-1">
+                    {item.label}
+                  </span>
+                  <span className="text-sm font-semibold tabular-nums text-foreground shrink-0">
+                    {formatWholeCurrency(item.amount, baseCurrency)}
+                  </span>
                 </div>
-
-                <span
-                  className={cn(
-                    'text-[15px] font-medium text-foreground truncate',
-                    item.hidden && 'line-through',
-                  )}
-                >
-                  {item.label}
-                </span>
-
-                <span
-                  className={cn(
-                    'rounded-full px-2.5 py-0.5 text-xs font-semibold shrink-0',
-                    item.hidden
-                      ? 'bg-[#F4F3EF] text-muted-foreground'
-                      : item.paid
-                        ? 'bg-[#E7F8F0] text-emerald-800'
-                        : 'bg-[#F3EEFF] text-violet-800',
-                  )}
-                >
-                  {item.hidden ? 'Hidden' : item.paid ? 'Paid' : 'Planned'}
-                </span>
-              </div>
-
-              <span className="text-[15px] font-semibold tabular-nums text-foreground shrink-0">
-                {formatCurrency(item.amount, baseCurrency)}
-              </span>
+              ))}
             </div>
-          ))}
-
-          {/* Budget Estimate with 2 Interactive Sub-Transactions (Eye + Check next to each other) */}
-          <div
-            className={cn(
-              'rounded-2xl bg-white px-4 py-3.5 space-y-3 transition-opacity duration-150',
-              foodHidden && 'opacity-60',
-            )}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  aria-pressed={foodHidden}
-                  aria-label={`${foodHidden ? 'Show' : 'Hide'} Food estimate in future projection`}
-                  title={foodHidden ? 'Include Food estimate in future projection' : 'Hide Food estimate from future projection'}
-                  onClick={() => setFoodHidden((prev) => !prev)}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#F4F3EF] text-foreground hover:bg-[#ECEAE4] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  {foodHidden ? (
-                    <EyeOff className="h-4 w-4 text-muted-foreground" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
-                  )}
-                </button>
-                <span
-                  className={cn(
-                    'text-[15px] font-semibold text-foreground',
-                    foodHidden && 'line-through',
-                  )}
-                >
-                  Food
-                </span>
-                <span className="rounded-full bg-[#E8F4FD] px-2.5 py-0.5 text-xs font-semibold text-sky-800">
-                  Estimate
-                </span>
-              </div>
-              <span className="text-[15px] font-semibold tabular-nums text-foreground">
-                {formatCurrency(visibleFoodUsed, baseCurrency)}{' '}
-                <span className="text-muted-foreground font-medium">
-                  / {formatCurrency(FOOD_ESTIMATE_BUDGET, baseCurrency)}
-                </span>
-              </span>
-            </div>
-
-            <div className="h-2 rounded-full bg-[#F4F3EF] overflow-hidden" aria-hidden="true">
-              <div
-                className="h-full rounded-full bg-sky-700 transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
-                style={{ width: `${foodPct}%` }}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              {foodItems.map((exp) => {
-                const isEffectivelyHidden = foodHidden || exp.hidden;
-                return (
-                  <div
-                    key={exp.id}
-                    className={cn(
-                      'flex items-center justify-between gap-2 rounded-xl bg-[#F4F3EF]/75 px-3 py-2 transition-opacity duration-150',
-                      isEffectivelyHidden && 'opacity-50',
-                    )}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="inline-flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          aria-pressed={isEffectivelyHidden}
-                          aria-label={`${isEffectivelyHidden ? 'Show' : 'Hide'} ${exp.label} inside Food estimate`}
-                          title={isEffectivelyHidden ? 'Show inside Food estimate' : 'Hide from Food estimate'}
-                          onClick={() => toggleFoodHidden(exp.id)}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-white text-foreground hover:bg-white/80 transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          {isEffectivelyHidden ? (
-                            <EyeOff className="h-3.5 w-3.5 text-muted-foreground" />
-                          ) : (
-                            <Eye className="h-3.5 w-3.5" />
-                          )}
-                        </button>
-
-                        <button
-                          type="button"
-                          aria-pressed={exp.paid}
-                          aria-label={`Mark ${exp.label} as ${exp.paid ? 'planned' : 'paid'}`}
-                          title={exp.paid ? 'Paid (click to mark planned)' : 'Planned (click to mark paid)'}
-                          onClick={() => toggleFoodPaid(exp.id)}
-                          className={cn(
-                            'inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                            exp.paid
-                              ? 'bg-emerald-700 text-white hover:bg-emerald-800'
-                              : 'border-2 border-sky-700/40 bg-white text-transparent hover:border-sky-700',
-                          )}
-                        >
-                          <Check className="h-3.5 w-3.5 stroke-[2.5]" />
-                        </button>
-                      </div>
-
-                      <span
-                        className={cn(
-                          'text-sm font-medium text-foreground truncate',
-                          isEffectivelyHidden && 'line-through',
-                        )}
-                      >
-                        {exp.label}
-                      </span>
-
-                      <span
-                        className={cn(
-                          'rounded-full px-2 py-0.5 text-xs font-semibold shrink-0',
-                          isEffectivelyHidden
-                            ? 'bg-white text-muted-foreground'
-                            : exp.paid
-                              ? 'bg-[#E7F8F0] text-emerald-800'
-                              : 'bg-[#E8F4FD] text-sky-800',
-                        )}
-                      >
-                        {isEffectivelyHidden ? 'Hidden' : exp.paid ? 'Paid' : 'Planned'}
-                      </span>
-                    </div>
-
-                    <span className="text-sm font-semibold tabular-nums text-foreground shrink-0">
-                      {formatCurrency(exp.amount, baseCurrency)}
-                    </span>
-                  </div>
-                );
-              })}
-
-              <p className="pt-1 text-sm text-muted-foreground tabular-nums">
-                {foodHidden
-                  ? "Food estimate hidden from next month's wallet."
-                  : `${formatCurrency(foodRemainingForForecast, baseCurrency)} still left inside the Food estimate.`}
-              </p>
-            </div>
-          </div>
+          )}
         </div>
 
-        <div className="text-sm font-medium text-foreground/75 space-y-0.5">
-          <p>Paid updates today&apos;s wallet while next month stays steady. Eye hides an item from next month&apos;s wallet.</p>
-          <p>Tap any check or eye icon above to try both.</p>
+        {/* RIGHT COLUMN — Planned */}
+        <div className="rounded-3xl bg-[#F4F3EF] p-4 space-y-2.5 min-h-[212px]">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-semibold text-foreground">Planned</span>
+              <span className="rounded-full bg-white/90 px-2 py-0.5 text-xs font-semibold tabular-nums text-foreground/75">
+                {plannedItems.length}
+              </span>
+            </div>
+            <span className="text-xs font-semibold tabular-nums text-muted-foreground">
+              {formatWholeCurrency(plannedIncludedTotal, baseCurrency)}
+            </span>
+          </div>
+
+          {plannedItems.length === 0 ? (
+            <p className="text-xs text-muted-foreground text-center py-8 px-2">
+              All items paid.
+              <br />
+              Tap a checkmark on the left to move one back.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {plannedItems.map((item) => (
+                <div
+                  key={item.id}
+                  className={cn(
+                    'flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 transition-[opacity,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+                    item.inForecast ? 'bg-white' : 'bg-white/50 opacity-55',
+                    lastMovedId === item.id && 'ring-2 ring-foreground/20',
+                  )}
+                >
+                  <PaidStatusToggle
+                    paid={false}
+                    ignored={!item.inForecast}
+                    onToggle={() => handleTogglePaid(item.id)}
+                    label={`Mark ${item.label} as paid`}
+                  />
+                  <span
+                    className={cn(
+                      'text-sm font-medium text-foreground truncate flex-1',
+                      !item.inForecast && 'line-through text-muted-foreground',
+                    )}
+                  >
+                    {item.label}
+                  </span>
+                  <span
+                    className={cn(
+                      'text-sm font-semibold tabular-nums shrink-0',
+                      item.inForecast ? 'text-foreground' : 'line-through text-muted-foreground',
+                    )}
+                  >
+                    {formatWholeCurrency(item.amount, baseCurrency)}
+                  </span>
+                  <Switch
+                    size="sm"
+                    checked={item.inForecast}
+                    onCheckedChange={() => handleToggleForecast(item.id)}
+                    aria-label={
+                      item.inForecast
+                        ? `Exclude ${item.label} from Projected cash`
+                        : `Include ${item.label} in Projected cash`
+                    }
+                  />
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
+
+      {/* Live 1-Line Explanation */}
+      <p className="px-1 text-sm font-medium text-foreground/75 leading-snug">
+        {lastActionNote}
+      </p>
     </div>
   );
 }
 
-/* ─── Step 5: Simplified Phone Automations + Folder + QR Code ─────── */
+/* ─── Step 5: Native Phone Companion Sync & QR Pairing ────────────── */
 
 interface PhoneAutomationsStepProps {
   sync: SyncCoordinatorState;
@@ -731,43 +621,60 @@ interface PhoneAutomationsStepProps {
   connectedPhones: number;
 }
 
-export function PhoneAutomationsStep({
-  sync,
-  phoneSyncState,
-  connectedPhones,
-}: PhoneAutomationsStepProps) {
-  const [osSelection, setOsSelection] = useState<SetupOsSelection>(() => readSetupOsSelection());
-  const [pairing] = useState<PairingConfig>(() => getOrCreateDesktopPairing());
-  const [companionBaseUrl, setCompanionBaseUrl] = useState<string>(() => getCompanionBaseUrl());
+export function PhoneAutomationsStep({ sync }: PhoneAutomationsStepProps) {
+  const isMac = useMemo(() => isMacDesktop(), []);
+  const desktopLabel = useMemo(() => getDesktopLabel() || detectDefaultDesktopLabel(), []);
+  const [phoneOs, setPhoneOs] = useState<PhoneOs>(() => readSetupOsSelection().phone);
+  const [connectingDrive, setConnectingDrive] = useState(false);
   const [qrSvg, setQrSvg] = useState<string>('');
 
-  const runningOnLocalhost = isLocalhostOrigin();
+  const isIos = phoneOs === 'ios';
+  const useIcloud = isIos && isMac && sync.vaultSupported;
+
+  const vaultConnected = sync.vaultStatus === 'connected';
+  const gdriveConnected = sync.gdriveStatus === 'connected';
+  const hasGdriveClientId = Boolean(sync.gdriveClientId?.trim());
+
+  const vaultId = useMemo(
+    () => getOrCreateVaultId(),
+    // Re-read after connecting a folder or Drive in case an existing vaultId was adopted
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [vaultConnected, gdriveConnected],
+  );
+
+  const activeMode: PairingSyncMode | null = useMemo(() => {
+    if (useIcloud) {
+      if (vaultConnected) return 'icloud';
+      if (gdriveConnected) return 'gdrive';
+      return null;
+    }
+    if (gdriveConnected) return 'gdrive';
+    if (isIos && vaultConnected) return 'icloud';
+    return null;
+  }, [useIcloud, vaultConnected, gdriveConnected, isIos]);
+
+  const folderName = sync.vaultFolderName || 'Budget Tracker';
+
+  const pairingUrl = useMemo(() => {
+    if (!activeMode) return null;
+    return buildUniversalPairingQrUrl({
+      vaultId,
+      mode: activeMode,
+      desktopLabel,
+      folderName,
+    });
+  }, [activeMode, vaultId, desktopLabel, folderName]);
 
   useEffect(() => {
-    if (!runningOnLocalhost) return;
     let active = true;
-    void fetch('/__lan-url')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { url?: string | null } | null) => {
-        if (!active || !data?.url) return;
-        setCompanionBaseUrl((prev) => (isLocalhostOrigin(prev) ? data.url! : prev));
-      })
-      .catch(() => {
-        // Static build without LAN middleware
-      });
-    return () => {
-      active = false;
-    };
-  }, [runningOnLocalhost]);
-
-  const pairingUrl = buildCapturePairingUrl(companionBaseUrl, pairing);
-
-  useEffect(() => {
-    let active = true;
+    if (!pairingUrl) {
+      setQrSvg('');
+      return;
+    }
     void QRCode.toString(pairingUrl, {
       type: 'svg',
       margin: 1,
-      width: 156,
+      width: 164,
       color: { dark: '#16181D', light: '#ffffff' },
     })
       .then((svg) => {
@@ -781,33 +688,33 @@ export function PhoneAutomationsStep({
     };
   }, [pairingUrl]);
 
-  const updatePhone = (phone: PhoneOs) => {
-    const next: SetupOsSelection = { ...osSelection, phone };
-    setOsSelection(next);
-    writeSetupOsSelection(next);
+  const updatePhone = (nextPhone: PhoneOs) => {
+    setPhoneOs(nextPhone);
+    writeSetupOsSelection({
+      phone: nextPhone,
+      desktop: isMac ? 'mac' : 'win',
+    });
   };
 
-  const updateDesktop = (desktop: DesktopOs) => {
-    const next: SetupOsSelection = { ...osSelection, desktop };
-    setOsSelection(next);
-    writeSetupOsSelection(next);
+  const handleConnectDrive = async () => {
+    setConnectingDrive(true);
+    try {
+      await sync.connectGoogleDrive();
+    } finally {
+      setConnectingDrive(false);
+    }
   };
 
-  const isIos = osSelection.phone === 'ios';
-  const isMac = osSelection.desktop === 'mac';
-
-  const folderHeading = isIos
-    ? '1. Create an iCloud folder to sync with your phone'
-    : isMac
-      ? '1. Create a Drive or Syncthing folder to sync with your phone'
-      : '1. Create a Drive or OneDrive folder to sync with your phone';
+  const baseUrl =
+    (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || '/';
+  const apkDownloadHref = `${baseUrl.replace(/\/+$/, '')}/companion/budget-tracker-companion.apk`;
 
   const jointHGradId = useId();
   const jointVGradId = useId();
 
   return (
     <div className="space-y-4">
-      {/* Device / OS Pickers */}
+      {/* Phone OS Picker (Desktop OS detected automatically) */}
       <div className="flex flex-wrap items-center gap-3">
         <div
           role="group"
@@ -820,7 +727,7 @@ export function PhoneAutomationsStep({
               { value: 'android', label: 'Android' },
             ] as const
           ).map((opt) => {
-            const active = osSelection.phone === opt.value;
+            const active = phoneOs === opt.value;
             return (
               <button
                 key={opt.value}
@@ -839,50 +746,28 @@ export function PhoneAutomationsStep({
             );
           })}
         </div>
-
-        <div
-          role="group"
-          aria-label="Choose your computer"
-          className="inline-flex items-center rounded-full bg-[#F4F3EF] p-1"
-        >
-          {(
-            [
-              { value: 'mac', label: 'Mac' },
-              { value: 'win', label: 'Windows' },
-            ] as const
-          ).map((opt) => {
-            const active = osSelection.desktop === opt.value;
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                aria-pressed={active}
-                onClick={() => updateDesktop(opt.value)}
-                className={cn(
-                  'rounded-full px-4 py-1.5 text-sm font-semibold transition-colors duration-150 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  active
-                    ? 'bg-[#16181D] text-white'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
-        </div>
       </div>
 
-      {/* 3-Step Simple Setup + Concave Gradient Joint + Live QR Code */}
-      <div className="flex flex-col md:flex-row items-stretch">
-        <div className="md:flex-1 min-w-0 rounded-3xl bg-[#F4F3EF] p-5 sm:p-6 space-y-5 flex flex-col justify-between">
-          {/* Step 1: Folder (no subtitle) */}
+      {/* 2-Step Setup + Concave Gradient Joint + Pairing QR */}
+      <div className="flex flex-col md:flex-row items-stretch md:items-center">
+        <div className="md:flex-1 min-w-0 rounded-3xl bg-[#F4F3EF] p-5 sm:p-6 space-y-5">
+          {/* Step 1: Connect sync folder / Google Drive */}
           <div className="space-y-3">
-            <p className="text-base font-semibold leading-snug text-foreground">
-              {folderHeading}
-            </p>
+            <div className="space-y-1">
+              <p className="text-base font-semibold leading-snug text-foreground">
+                {useIcloud
+                  ? '1. Connect your iCloud folder'
+                  : '1. Connect Google Drive'}
+              </p>
+              <p className="text-sm leading-relaxed text-foreground/75">
+                {useIcloud
+                  ? 'Pick your Budget Tracker folder in iCloud Drive. Your data stays strictly in your own files.'
+                  : `Sign in with Google so this ${desktopLabel} and your ${isIos ? 'iPhone' : 'Android'} share one private folder.`}
+              </p>
+            </div>
 
-            {sync.vaultSupported ? (
-              sync.vaultStatus === 'connected' ? (
+            {useIcloud ? (
+              vaultConnected ? (
                 <div className="inline-flex items-center gap-2 rounded-full bg-[#E7F8F0] px-4 py-2 text-sm font-semibold text-emerald-800">
                   <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span className="font-mono">{sync.vaultFolderName}/</span>
@@ -896,68 +781,62 @@ export function PhoneAutomationsStep({
                       ? sync.reconnectVault()
                       : sync.connectVault())
                   }
-                  className="inline-flex h-10 items-center gap-2 rounded-full bg-white hover:bg-white/85 px-4 text-sm font-semibold text-foreground transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="inline-flex h-10 items-center gap-2 rounded-full bg-[#16181D] hover:bg-[#292D36] px-4 text-sm font-semibold text-white transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <FolderOpen className="h-4 w-4" aria-hidden="true" />
                   <span>
                     {sync.vaultStatus === 'needs_permission'
                       ? `Reconnect ${sync.vaultFolderName ?? 'folder'}`
-                      : isIos
-                        ? 'Create iCloud folder'
-                        : 'Choose synced folder'}
+                      : 'Choose iCloud folder'}
                   </span>
                 </button>
               )
+            ) : gdriveConnected ? (
+              <div className="inline-flex items-center gap-2 rounded-full bg-[#E7F8F0] px-4 py-2 text-sm font-semibold text-emerald-800">
+                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="truncate max-w-[240px]">
+                  {sync.gdriveEmail || 'Google Drive connected'}
+                </span>
+              </div>
+            ) : hasGdriveClientId ? (
+              <button
+                type="button"
+                disabled={connectingDrive}
+                onClick={() => void handleConnectDrive()}
+                className="inline-flex h-10 items-center gap-2 rounded-full bg-[#16181D] hover:bg-[#292D36] disabled:opacity-60 px-4 text-sm font-semibold text-white transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span>
+                  {connectingDrive
+                    ? 'Signing in…'
+                    : sync.gdriveStatus === 'needs_reconnect'
+                      ? 'Sign in again'
+                      : 'Sign in with Google'}
+                </span>
+              </button>
             ) : (
               <p className="text-sm text-muted-foreground">
-                Open in Chrome or Edge on desktop to link the folder in one click.
+                Google Drive sign-in is not configured in this build yet.
               </p>
             )}
           </div>
 
-          {/* Step 2: What the QR Code Unlocks */}
+          {/* Step 2: Scan QR with phone camera */}
           <div className="border-t border-border/55 pt-4 space-y-3">
             <p className="text-base font-semibold leading-snug text-foreground">
-              {isIos
-                ? '2. Scan the QR for 3 Apple Shortcuts'
-                : '2. Scan the QR for 3 Android automations'}
+              2. Scan with your phone camera
             </p>
-            <ul className="list-disc pl-5 space-y-2 text-[15px] leading-snug text-foreground/85 marker:text-foreground/45">
-              {isIos ? (
-                <>
-                  <li>
-                    <strong className="font-semibold text-foreground">Apple Pay</strong> — auto-logs every card tap
-                  </li>
-                  <li>
-                    <strong className="font-semibold text-foreground">On-screen scan</strong> — reads emails, websites &amp; receipts
-                  </li>
-                  <li>
-                    <strong className="font-semibold text-foreground">Voice</strong> — log expenses by speaking to Siri
-                  </li>
-                </>
-              ) : (
-                <>
-                  <li>
-                    <strong className="font-semibold text-foreground">Wallet &amp; banks</strong> — auto-logs payment alerts via MacroDroid
-                  </li>
-                  <li>
-                    <strong className="font-semibold text-foreground">Screen &amp; emails</strong> — reads emails, websites &amp; receipts
-                  </li>
-                  <li>
-                    <strong className="font-semibold text-foreground">Share sheet</strong> — share any receipt photo or PDF
-                  </li>
-                </>
-              )}
-            </ul>
-          </div>
 
-          {/* Step 3: Point Shortcuts to Folder */}
-          <div className="border-t border-border/55 pt-4">
-            <p className="text-base font-semibold leading-snug text-foreground">
-              {isIos
-                ? '3. Point the shortcuts to your newly created BudgetTracker folder'
-                : '3. Point the automations to your newly created BudgetTracker folder'}
-            </p>
+            {!isIos && (
+              <a
+                href={apkDownloadHref}
+                download="budget-tracker-companion.apk"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white hover:bg-white/85 px-4 text-xs font-semibold text-foreground transition-colors"
+              >
+                <Smartphone className="h-3.5 w-3.5 text-sky-800" aria-hidden="true" />
+                <span>Download Android app</span>
+                <Download className="h-3 w-3 text-foreground/70" aria-hidden="true" />
+              </a>
+            )}
           </div>
         </div>
 
@@ -968,19 +847,19 @@ export function PhoneAutomationsStep({
         >
           <svg
             width="26"
-            height="272"
-            viewBox="0 0 26 272"
+            height="168"
+            viewBox="0 0 26 168"
             fill="none"
             className="block shrink-0"
           >
             <defs>
               <linearGradient id={jointHGradId} x1="0" y1="0" x2="1" y2="0">
                 <stop offset="0%" stopColor="#F4F3EF" />
-                <stop offset="100%" stopColor="#E8F4FD" />
+                <stop offset="100%" stopColor={activeMode ? '#E7F8F0' : '#E8F4FD'} />
               </linearGradient>
             </defs>
             <path
-              d="M 0 0 H 1 C 1 12.5, 3.5 16, 13 16 C 22.5 16, 25 12.5, 25 0 H 26 V 272 H 25 C 25 259.5, 22.5 256, 13 256 C 3.5 256, 1 259.5, 1 272 H 0 Z"
+              d="M 0 0 H 1 C 1 12.5, 3.5 16, 13 16 C 22.5 16, 25 12.5, 25 0 H 26 V 168 H 25 C 25 155.5, 22.5 152, 13 152 C 3.5 152, 1 155.5, 1 168 H 0 Z"
               fill={`url(#${jointHGradId})`}
             />
           </svg>
@@ -1000,7 +879,7 @@ export function PhoneAutomationsStep({
             <defs>
               <linearGradient id={jointVGradId} x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor="#F4F3EF" />
-                <stop offset="100%" stopColor="#E8F4FD" />
+                <stop offset="100%" stopColor={activeMode ? '#E7F8F0' : '#E8F4FD'} />
               </linearGradient>
             </defs>
             <path
@@ -1010,58 +889,64 @@ export function PhoneAutomationsStep({
           </svg>
         </div>
 
-        {/* Live QR Code */}
-        <div className="md:w-[300px] md:shrink-0 min-w-0 rounded-3xl bg-[#E8F4FD] p-5 flex flex-col items-center justify-between gap-4 text-center">
+        {/* Live Pairing QR Panel */}
+        <div
+          className={cn(
+            'md:w-[280px] md:shrink-0 min-w-0 rounded-3xl p-5 flex flex-col items-center justify-between gap-4 text-center transition-colors duration-200',
+            activeMode ? 'bg-[#E7F8F0]' : 'bg-[#E8F4FD]',
+          )}
+        >
           <div className="flex items-center justify-between gap-2 w-full">
             <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground whitespace-nowrap">
-              <Smartphone className="h-4 w-4 text-sky-800 shrink-0" aria-hidden="true" />
-              Phone companion
+              <Smartphone
+                className={cn(
+                  'h-4 w-4 shrink-0',
+                  activeMode ? 'text-emerald-800' : 'text-sky-800',
+                )}
+                aria-hidden="true"
+              />
+              <span>Pairing QR</span>
             </span>
             <span
               className={cn(
                 'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold shrink-0',
-                connectedPhones > 0
-                  ? 'bg-[#E7F8F0] text-emerald-800'
-                  : phoneSyncState === 'listening'
-                    ? 'bg-white/85 text-sky-800'
-                    : 'bg-white/75 text-foreground/75',
+                activeMode
+                  ? 'bg-white/90 text-emerald-800'
+                  : 'bg-white/80 text-sky-900',
               )}
             >
-              {connectedPhones > 0 ? (
+              {activeMode ? (
                 <>
-                  <Wifi className="h-3 w-3" aria-hidden="true" />
-                  <span>Live</span>
-                </>
-              ) : phoneSyncState === 'listening' ? (
-                <>
-                  <QrCode className="h-3 w-3" aria-hidden="true" />
+                  <Check className="h-3 w-3 stroke-[2.5]" aria-hidden="true" />
                   <span>Ready</span>
                 </>
               ) : (
-                <>
-                  <WifiOff className="h-3 w-3" aria-hidden="true" />
-                  <span>Offline</span>
-                </>
+                <span>Step 1 first</span>
               )}
             </span>
           </div>
 
           <div className="rounded-2xl bg-white p-3">
-            {qrSvg ? (
+            {activeMode && qrSvg ? (
               <div
                 className="leading-none"
                 dangerouslySetInnerHTML={{ __html: qrSvg }}
-                aria-label="Phone setup and companion QR code"
+                aria-label="Pairing QR code for the Budget Tracker phone app"
               />
             ) : (
-              <div className="h-[156px] w-[156px] flex items-center justify-center text-sm text-muted-foreground">
-                Loading QR…
+              <div className="h-[164px] w-[164px] rounded-xl bg-[#F4F3EF]/75 flex flex-col items-center justify-center gap-2 text-foreground/45">
+                <QrCode className="h-10 w-10" aria-hidden="true" />
+                <span className="text-xs font-medium px-3 text-foreground/65">
+                  Connect {useIcloud ? 'iCloud' : 'Google Drive'} to unlock
+                </span>
               </div>
             )}
           </div>
 
-          <p className="text-sm leading-snug text-foreground/75 text-balance">
-            Scan me to download the shortcuts and pair your phone to this tracker
+          <p className="text-xs leading-snug text-foreground/75 text-balance">
+            {activeMode
+              ? 'Scan with your camera — opens the app or web app.'
+              : 'Your phone stays paired automatically after one scan.'}
           </p>
         </div>
       </div>
@@ -1108,7 +993,8 @@ export function ReviewMatchPreview({ baseCurrency }: ReviewMatchPreviewProps) {
   const allDone = matchedPlan && confirmedProject && voiceSaved;
 
   return (
-    <div className="rounded-3xl bg-[#F4F3EF] p-4 sm:p-5">
+    <div className="relative rounded-3xl bg-[#F4F3EF] px-4 pb-4 pt-7 sm:px-5 sm:pb-5 sm:pt-7">
+      <ExampleStamp />
       {/* 1. Fully Automatic — Tracked from phone, no review needed */}
       <div className="rounded-2xl bg-[#E7F8F0]/80 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="space-y-1 min-w-0">
@@ -1222,16 +1108,16 @@ export function ReviewMatchPreview({ baseCurrency }: ReviewMatchPreviewProps) {
               <p>
                 Assigned to{' '}
                 <span className="underline decoration-2 underline-offset-2 font-semibold">
-                  Summer Trip › Food
-                </span>{' '}
-                and counted inside its estimate.
+                  Summer Trip
+                </span>
+                .
               </p>
             ) : (
               <>
                 <p>
                   Looks like part of{' '}
                   <span className="underline decoration-2 underline-offset-2 font-semibold">
-                    Summer Trip › Food
+                    Summer Trip
                   </span>
                   .
                 </p>

@@ -94,7 +94,7 @@ export function VaultFolderCard({ sync, compact = false }: VaultFolderCardProps)
 
       {!vaultSupported ? (
         <div className="rounded-2xl bg-white/75 p-3.5 text-xs text-muted-foreground leading-relaxed">
-          Your current browser does not expose the desktop File System Access API (available in <strong>Chrome, Edge, Brave, and Arc</strong> on macOS &amp; Windows). Your database stays safe in local IndexedDB, and you can use <strong>WebRTC P2P Pairing</strong> or the <strong>Todoist HTTP Bridge</strong> below in any browser including Safari and Firefox.
+          Your current browser does not allow picking local folders (supported in <strong>Chrome, Edge, Brave, and Arc</strong>). Use <strong>Google Drive</strong> in <strong>Settings → Sync</strong> for 1-click cloud folder sync in Safari and Firefox, or use WebRTC P2P Pairing below.
         </div>
       ) : (
         <>

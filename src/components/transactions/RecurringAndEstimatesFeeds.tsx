@@ -9,7 +9,6 @@ import { getEffectiveCashflowType } from '@/lib/transfer-utils';
 import { cn, formatDisplayDate } from '@/lib/utils';
 import type { Account, Project, ProjectItem, RecurringTransaction, Transaction } from '@/lib/types';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { CategoryCell } from '@/components/transactions/CategoryCell';
 import { ProjectCell } from '@/components/transactions/ProjectCell';
 import { TypeAccountCell } from '@/components/transactions/TypeAccountCell';
@@ -469,7 +468,7 @@ export function EstimatesListFeed({
   if (items.length === 0) {
     return (
       <p className="text-center text-sm text-muted-foreground py-8">
-        No estimates yet. Click &ldquo;Add Estimate&rdquo; or convert an existing recurring transaction.
+        No estimates yet.
       </p>
     );
   }
@@ -484,7 +483,6 @@ export function EstimatesListFeed({
                 <th className="py-3 pl-4 pr-2.5 min-w-[180px]">Estimate</th>
                 <th className="py-3 px-2.5 whitespace-nowrap">Rate</th>
                 <th className="py-3 px-2.5 whitespace-nowrap">Category</th>
-                <th className="py-3 px-2.5 whitespace-nowrap">Project Days</th>
                 <th className="py-3 px-2.5 text-right whitespace-nowrap">Amount</th>
                 <th className="py-3 pl-2 pr-4 text-right whitespace-nowrap">Actions</th>
               </tr>
@@ -535,20 +533,6 @@ export function EstimatesListFeed({
                           disabled={est.ignored}
                         />
                       </div>
-                    </td>
-                    <td className="py-2.5 px-2.5 align-middle whitespace-nowrap">
-                      <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none">
-                        <Checkbox
-                          checked={!!est.ignoreDuringProjectDays}
-                          disabled={est.ignored}
-                          onCheckedChange={(checked) =>
-                            onUpdateEstimate({ ...est, ignoreDuringProjectDays: checked === true })
-                          }
-                        />
-                        <span className={est.ignoreDuringProjectDays ? 'text-foreground font-medium' : ''}>
-                          Skip
-                        </span>
-                      </label>
                     </td>
                     <td
                       className={cn(
@@ -658,19 +642,6 @@ export function EstimatesListFeed({
                   disabled={est.ignored}
                 />
               </div>
-
-              <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none whitespace-nowrap">
-                <Checkbox
-                  checked={!!est.ignoreDuringProjectDays}
-                  disabled={est.ignored}
-                  onCheckedChange={(checked) =>
-                    onUpdateEstimate({ ...est, ignoreDuringProjectDays: checked === true })
-                  }
-                />
-                <span className={est.ignoreDuringProjectDays ? 'text-foreground font-medium' : ''}>
-                  Skip project days
-                </span>
-              </label>
 
               <span
                 className={cn(

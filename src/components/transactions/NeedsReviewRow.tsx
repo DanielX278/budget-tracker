@@ -678,7 +678,7 @@ export function NeedsReviewRow({
                 ? `Siri heard “${tx.originalDescription}”`
                 : 'From Siri'}
           </span>
-          <span className="text-foreground/55 font-normal shrink-0">· {formattedDate}</span>
+          <span className="text-foreground/65 font-normal shrink-0">· {formattedDate}</span>
         </p>
       );
     }
@@ -819,7 +819,7 @@ export function NeedsReviewRow({
           aria-label={`Paid amount for ${tx.description}`}
         />
       </span>
-      <span className="pointer-events-none font-mono text-xs text-foreground/55 select-none">
+      <span className="pointer-events-none font-mono text-xs text-foreground/65 select-none">
         {formatCurrencyLabel(tx.currency)}
       </span>
     </label>
