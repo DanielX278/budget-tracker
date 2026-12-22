@@ -4,6 +4,7 @@ import { useData } from '@/contexts/DataContext';
 import { useAtmosphere, type AtmospherePreference } from '@/contexts/AtmosphereContext';
 import { FLUX_PALETTES, FLUX_PALETTE_IDS } from '@/lib/oklab';
 import { SUPPORTED_CURRENCIES, CURRENCY_NAMES, type Currency } from '@/lib/types';
+import { getDisplayRate, getReferenceCurrency } from '@/lib/currency-service';
 import type { ReviewRulesConfig } from '@/lib/review-reasons';
 import { cn } from '@/lib/utils';
 import { Label } from '@/components/ui/label';
@@ -236,7 +237,7 @@ export function GeneralSettingsTab({
             Live rates fetch daily ECB rates when online and fall back cleanly offline.
           </p>
         </div>
-        <div>
+        <div className="flex flex-wrap items-center gap-3">
           <SegmentedControl
             ariaLabel="Exchange rate mode"
             value={currencyMode}
@@ -249,6 +250,11 @@ export function GeneralSettingsTab({
               { value: 'hardcoded', label: 'Fixed / Offline' },
             ]}
           />
+          {refCurrency !== baseCurrency && (
+            <span className="font-mono text-xs font-medium text-foreground/75 tabular-nums">
+              1 {refCurrency} = {getDisplayRate(refCurrency, baseCurrency)} {baseCurrency}
+            </span>
+          )}
         </div>
       </section>
 
