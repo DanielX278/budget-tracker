@@ -28,11 +28,11 @@ import {
   type SettingsTabId,
   type SettingsTabInput,
 } from '@/components/settings/settingsTypes';
-import { GeneralSettingsTab } from '@/components/settings/GeneralSettingsTab';
-import { SyncSettingsTab } from '@/components/settings/SyncSettingsTab';
-import { AiTestingSettingsTab } from '@/components/settings/AiTestingSettingsTab';
-import { KeywordsSettingsTab } from '@/components/settings/KeywordsSettingsTab';
+import { PersonalizeSettingsTab } from '@/components/settings/PersonalizeSettingsTab';
+import { PhoneSyncSettingsTab } from '@/components/settings/PhoneSyncSettingsTab';
+import { CategorizationAiSettingsTab } from '@/components/settings/CategorizationAiSettingsTab';
 import { DataBackupsSettingsTab } from '@/components/settings/DataBackupsSettingsTab';
+import { AdvancedLegacySettingsTab } from '@/components/settings/AdvancedLegacySettingsTab';
 
 interface SettingsDialogProps {
   open: boolean;
@@ -46,9 +46,6 @@ interface SettingsDialogProps {
 }
 
 const FORM_STORAGE_KEYS: Record<keyof PersistedSettingsForm, string> = {
-  todoistToken: 'budgetTracker_todoistToken',
-  todoistProjectId: 'budgetTracker_todoistProjectId',
-  todoistInboxId: 'budgetTracker_todoistInboxId',
   aiToken: 'budgetTracker_aiToken',
   aiModel: 'budgetTracker_aiModel',
 };
@@ -56,17 +53,11 @@ const FORM_STORAGE_KEYS: Record<keyof PersistedSettingsForm, string> = {
 function readInitialForm(): PersistedSettingsForm {
   if (typeof localStorage === 'undefined') {
     return {
-      todoistToken: '',
-      todoistProjectId: '',
-      todoistInboxId: '',
       aiToken: '',
       aiModel: DEFAULT_AI_MODEL,
     };
   }
   return {
-    todoistToken: localStorage.getItem('budgetTracker_todoistToken') || '',
-    todoistProjectId: localStorage.getItem('budgetTracker_todoistProjectId') || '',
-    todoistInboxId: localStorage.getItem('budgetTracker_todoistInboxId') || '',
     aiToken: localStorage.getItem('budgetTracker_aiToken') || '',
     aiModel: getEffectiveAiModel(),
   };
@@ -75,10 +66,7 @@ function readInitialForm(): PersistedSettingsForm {
 export function SettingsDialog({
   open,
   onOpenChange,
-  defaultTab = 'general',
-  phoneSyncState = 'idle',
-  connectedPhones = 0,
-  onPairingRegenerated,
+  defaultTab = 'personalize',
   sync,
   onOpenGuide,
 }: SettingsDialogProps) {
@@ -205,23 +193,12 @@ export function SettingsDialog({
 
           {/* Spacious Scrollable Tab Body */}
           <div className="flex-1 overflow-y-auto min-w-0 px-6 py-6 sm:px-8 sm:py-7 bg-background">
-            {activeTab === 'general' && (
-              <GeneralSettingsTab
-                onSaved={flashSaved}
-                onOpenOnboarding={() => {
-                  onOpenChange(false);
-                  openOnboarding();
-                }}
-              />
+            {activeTab === 'personalize' && (
+              <PersonalizeSettingsTab onSaved={flashSaved} />
             )}
 
-            {activeTab === 'sync' && (
-              <SyncSettingsTab
-                form={form}
-                onUpdateField={handleUpdateField}
-                phoneSyncState={phoneSyncState}
-                connectedPhones={connectedPhones}
-                onPairingRegenerated={onPairingRegenerated}
+            {activeTab === 'phone' && (
+              <PhoneSyncSettingsTab
                 sync={sync}
                 onOpenPhoneGuide={
                   onOpenGuide
@@ -234,20 +211,12 @@ export function SettingsDialog({
               />
             )}
 
-            {activeTab === 'ai' && (
-              <AiTestingSettingsTab
-                form={form}
-                keywordMap={keywordMap}
-                onUpdateField={handleUpdateField}
-                onOpenMatchSimulator={() => setMatchSimulatorOpen(true)}
-              />
-            )}
-
-            {activeTab === 'keywords' && (
-              <KeywordsSettingsTab
+            {activeTab === 'categorization' && (
+              <CategorizationAiSettingsTab
                 keywordMap={keywordMap}
                 onAddKeyword={handleAddKeyword}
                 onRemoveKeyword={handleRemoveKeyword}
+                onSaved={flashSaved}
               />
             )}
 
@@ -255,8 +224,22 @@ export function SettingsDialog({
               <DataBackupsSettingsTab
                 persisted={persisted}
                 sync={sync}
-                onGoToSyncTab={() => setActiveTab('sync')}
+                onGoToPhoneTab={() => setActiveTab('phone')}
+                onOpenOnboarding={() => {
+                  onOpenChange(false);
+                  openOnboarding();
+                }}
                 onCloseModal={() => onOpenChange(false)}
+                onSaved={flashSaved}
+              />
+            )}
+
+            {activeTab === 'advanced' && (
+              <AdvancedLegacySettingsTab
+                form={form}
+                onUpdateField={handleUpdateField}
+                onSaved={flashSaved}
+                onOpenMatchSimulator={() => setMatchSimulatorOpen(true)}
               />
             )}
           </div>

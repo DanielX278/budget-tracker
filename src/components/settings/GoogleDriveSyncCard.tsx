@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  AlertCircle,
   CheckCircle2,
   Download,
   RefreshCw,
@@ -65,9 +66,11 @@ export function GoogleDriveSyncCard({
 
   const statusLabel =
     gdriveStatus === 'connected'
-      ? gdriveEmail || 'Connected'
+      ? `Connected · ${gdriveEmail || 'Google Drive'}`
       : gdriveStatus === 'needs_reconnect'
-        ? 'Sign in again'
+        ? gdriveEmail
+          ? `Paused · ${gdriveEmail}`
+          : 'Session expired'
         : 'Not connected';
 
   return (
@@ -75,7 +78,7 @@ export function GoogleDriveSyncCard({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1 max-w-xl">
           <div className="flex flex-wrap items-center gap-2">
-            <h4 className="text-[17px] font-semibold text-foreground">
+            <h4 className="text-base font-semibold text-foreground">
               Google Drive
             </h4>
             {recommendedForBrowser && gdriveStatus !== 'connected' && (
@@ -90,13 +93,16 @@ export function GoogleDriveSyncCard({
               )}
             >
               {gdriveStatus === 'connected' && <CheckCircle2 className="h-3.5 w-3.5" />}
+              {gdriveStatus === 'needs_reconnect' && <AlertCircle className="h-3.5 w-3.5" />}
               <span>{statusLabel}</span>
             </span>
           </div>
-          <p className="text-[14.5px] leading-relaxed text-foreground/75">
-            {recommendedForBrowser
-              ? 'Works directly in this browser with 1-click sign-in. Everything stays privately in your own Google Drive folder—nothing is stored on our servers.'
-              : 'Best for Safari, Android phones, or Windows PCs. Everything stays privately in your own Google Drive—nothing is stored on our servers.'}
+          <p className="text-sm leading-relaxed text-foreground/75">
+            {gdriveStatus === 'needs_reconnect'
+              ? 'Your Google Drive account is still linked, just waiting for you to sign in again so syncing can continue.'
+              : recommendedForBrowser
+                ? 'Works in Safari with one-click sign-in. Your data stays privately inside your own Google Drive.'
+                : 'Best if you use Safari, an Android phone, or a Windows PC. Your data stays privately inside your own Google Drive.'}
           </p>
         </div>
 
@@ -145,9 +151,9 @@ export function GoogleDriveSyncCard({
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
         <div className="text-xs text-foreground/75 tabular-nums">
           {gdriveStatus === 'connected'
-            ? `Last synced at ${formatSyncTime(gdriveLastSyncAt)}`
+            ? `Last synced at ${formatSyncTime(gdriveLastSyncAt)}.`
             : hasClientId
-              ? 'Budget Tracker only sees its own folder in your Google Drive.'
+              ? 'Budget Tracker only accesses its own folder in your Google Drive.'
               : 'Google Drive sign-in is not configured in this build yet.'}
         </div>
 

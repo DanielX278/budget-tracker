@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Info, SlidersHorizontal } from 'lucide-react';
+import { Info } from 'lucide-react';
 import { useData } from '@/contexts/DataContext';
 import {
   analyzeTransactionReview,
@@ -19,10 +19,6 @@ import type {
 import type { RecurringOccurrenceMatchCandidate } from '@/lib/future-matcher';
 import type { ProjectSuggestion } from '@/lib/project-matcher';
 import { cn } from '@/lib/utils';
-import { Switch } from '@/components/ui/switch';
-import { Label } from '@/components/ui/label';
-import { SegmentedControl } from '@/components/ui/segmented-control';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   Dialog,
   DialogContent,
@@ -32,78 +28,25 @@ import {
 } from '@/components/ui/dialog';
 import { NeedsReviewRow, type AnalyzedReviewEntry } from '@/components/transactions/NeedsReviewRow';
 
-const REVIEW_RULE_ITEMS: ReadonlyArray<{
-  key: keyof ReviewRulesConfig;
-  label: string;
-  shortHint: string;
-}> = [
-  {
-    key: 'siriCaptures',
-    label: 'Siri voice (%siri%)',
-    shortHint: 'Verify amount on Siri inbox captures',
-  },
-  {
-    key: 'dueRecurringAndPlanned',
-    label: 'Due recurring & planned',
-    shortHint: 'Confirm whether overdue bills were paid',
-  },
-  {
-    key: 'potentialMatches',
-    label: 'Potential matches',
-    shortHint: 'Confirm before merging or linking',
-  },
-  {
-    key: 'uncertainProjects',
-    label: 'Uncertain project',
-    shortHint: 'Ask which project instead of auto-assigning',
-  },
-  {
-    key: 'missingAccount',
-    label: 'Missing account',
-    shortHint: 'Flag captures with no matched account',
-  },
-  {
-    key: 'missingCategory',
-    label: 'Missing category',
-    shortHint: 'Flag uncategorized items',
-  },
-  {
-    key: 'otherAutomatedImports',
-    label: 'Other auto-imports',
-    shortHint: 'Also review clean Apple Pay / email captures',
-  },
-];
-
 interface NeedsReviewHeaderActionsProps {
   surface: 'amber' | 'stone';
 }
 
 export function NeedsReviewHeaderActions({ surface }: NeedsReviewHeaderActionsProps) {
   const {
-    reviewLayout,
-    setReviewLayout,
     reviewSecondaryActionPlacement,
-    setReviewSecondaryActionPlacement,
     reviewPrimaryButtonStyle,
-    setReviewPrimaryButtonStyle,
     reviewPrimaryButtonIcon,
-    setReviewPrimaryButtonIcon,
     reviewRules,
-    setReviewRules,
   } = useData();
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
 
   const iconBtnClass = cn(
     'inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors duration-150 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring',
     surface === 'amber'
-      ? 'text-foreground/60 hover:text-foreground hover:bg-white/80 data-[state=open]:bg-white data-[state=open]:text-foreground'
-      : 'text-muted-foreground hover:text-foreground hover:bg-white data-[state=open]:bg-white data-[state=open]:text-foreground',
+      ? 'text-foreground/60 hover:text-foreground hover:bg-white/80'
+      : 'text-muted-foreground hover:text-foreground hover:bg-white',
   );
-
-  const toggleRule = (key: keyof ReviewRulesConfig, next: boolean) => {
-    setReviewRules({ ...reviewRules, [key]: next });
-  };
 
   return (
     <div className="flex items-center gap-1">
@@ -117,113 +60,6 @@ export function NeedsReviewHeaderActions({ surface }: NeedsReviewHeaderActionsPr
       >
         <Info className="h-3.5 w-3.5" />
       </button>
-
-      {/* Inline Review Settings Popover */}
-      <Popover open={settingsOpen} onOpenChange={setSettingsOpen}>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            aria-label="Needs Review settings"
-            title="Review layout & rules"
-            className={iconBtnClass}
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-          </button>
-        </PopoverTrigger>
-        <PopoverContent align="end" className="w-80 rounded-2xl p-4 space-y-4">
-          <div className="space-y-2">
-            <p className="text-xs font-semibold text-foreground">Layout</p>
-            <SegmentedControl
-              ariaLabel="Needs Review layout"
-              value={reviewLayout}
-              onValueChange={setReviewLayout}
-              className="w-full"
-              options={[
-                { value: 'grouped', label: 'Grouped' },
-                { value: 'flat', label: 'Flat list' },
-              ]}
-            />
-          </div>
-
-          <div className="space-y-2 pt-3 border-t border-border/60">
-            <p className="text-xs font-semibold text-foreground">Row layout</p>
-            <SegmentedControl
-              ariaLabel="Needs Review row layout"
-              size="xs"
-              fullWidth
-              value={reviewSecondaryActionPlacement}
-              onValueChange={setReviewSecondaryActionPlacement}
-              options={[
-                { value: 'left-hover', label: 'Left hover' },
-                { value: 'right-inline', label: 'Right inline' },
-                { value: 'amount-left', label: 'Amount left' },
-              ]}
-            />
-          </div>
-
-          <div className="space-y-2 pt-3 border-t border-border/60">
-            <p className="text-xs font-semibold text-foreground">Confirm button</p>
-            <SegmentedControl
-              ariaLabel="Confirm button style"
-              size="xs"
-              fullWidth
-              value={reviewPrimaryButtonStyle}
-              onValueChange={setReviewPrimaryButtonStyle}
-              options={[
-                { value: 'tinted', label: 'Tinted' },
-                { value: 'outline', label: 'Outline' },
-              ]}
-            />
-            <SegmentedControl
-              ariaLabel="Confirm button icon"
-              size="xs"
-              fullWidth
-              value={reviewPrimaryButtonIcon}
-              onValueChange={setReviewPrimaryButtonIcon}
-              options={[
-                { value: 'check', label: 'Check tick' },
-                { value: 'question-morph', label: '? → ✓ on hover' },
-              ]}
-            />
-          </div>
-
-          <div className="space-y-2 pt-3 border-t border-border/60">
-            <div className="space-y-0.5">
-              <p className="text-xs font-semibold text-foreground">What needs review</p>
-              <p className="text-xs text-muted-foreground">
-                Turn off any item to auto-confirm it on import.
-              </p>
-            </div>
-            <div className="divide-y divide-border/45">
-              {REVIEW_RULE_ITEMS.map((item) => (
-                <div
-                  key={item.key}
-                  className="flex items-center justify-between gap-3 py-2 first:pt-1 last:pb-0"
-                >
-                  <div className="min-w-0">
-                    <Label
-                      htmlFor={`popover-review-${item.key}`}
-                      className="text-xs font-medium text-foreground cursor-pointer block truncate"
-                    >
-                      {item.label}
-                    </Label>
-                    <p className="text-xs text-muted-foreground truncate">
-                      {item.shortHint}
-                    </p>
-                  </div>
-                  <Switch
-                    id={`popover-review-${item.key}`}
-                    size="sm"
-                    checked={reviewRules[item.key]}
-                    onCheckedChange={(next) => toggleRule(item.key, next)}
-                    className="shrink-0"
-                  />
-                </div>
-              ))}
-            </div>
-          </div>
-        </PopoverContent>
-      </Popover>
 
       {/* Preview Dialog showing every review type using the live NeedsReviewRow component */}
       <NeedsReviewPreviewDialog

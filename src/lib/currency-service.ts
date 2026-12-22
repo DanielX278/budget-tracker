@@ -135,24 +135,31 @@ interface RateCache {
   fetchedAt: number;
 }
 
+export type LiveRateStatus = 'idle' | 'loading' | 'live' | 'fallback';
+
 const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
 let rateCache: RateCache | null = null;
+let liveRateStatus: LiveRateStatus = 'idle';
 
 export async function fetchLiveRates(base: Currency = getBaseCurrency()): Promise<Record<string, number>> {
   // Return cached if still fresh
   if (rateCache && rateCache.base === base && Date.now() - rateCache.fetchedAt < CACHE_TTL_MS) {
+    liveRateStatus = 'live';
     return rateCache.rates;
   }
 
+  liveRateStatus = 'loading';
   try {
     const response = await fetch(`https://api.frankfurter.app/latest?from=${base}`);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
     const rates: Record<string, number> = { [base]: 1, ...data.rates };
     rateCache = { rates, base, fetchedAt: Date.now() };
+    liveRateStatus = 'live';
     return rates;
   } catch (error) {
     console.warn('Failed to fetch live rates, falling back to hardcoded:', error);
+    liveRateStatus = 'fallback';
     // Build fallback: invert hardcoded CHF rates to base currency
     const baseToChf = HARDCODED_TO_CHF[base] ?? 1;
     const fallback: Record<string, number> = {};
@@ -215,6 +222,28 @@ export function getDisplayRate(from: Currency, to: Currency): string {
   }
   const result = hardcodedConvert(1, from, to);
   return result.toFixed(4);
+}
+
+export function getDisplayRateInfo(
+  from: Currency,
+  to: Currency,
+): { rate: string; mode: CurrencyMode; source: 'live' | 'fixed' | 'loading' | 'fallback' } {
+  const mode = getCurrencyMode();
+  const fixedRate = hardcodedConvert(1, from, to).toFixed(4);
+  if (mode === 'hardcoded') {
+    return { rate: fixedRate, mode, source: 'fixed' };
+  }
+  if (liveRateStatus === 'loading') {
+    return { rate: fixedRate, mode, source: 'loading' };
+  }
+  if (liveRateStatus === 'live' && rateCache) {
+    const fromRate = rateCache.rates[from];
+    const toRate = rateCache.rates[to];
+    if (fromRate && toRate) {
+      return { rate: (toRate / fromRate).toFixed(4), mode, source: 'live' };
+    }
+  }
+  return { rate: fixedRate, mode, source: 'fallback' };
 }
 
 export function isCommonCurrency(c: Currency): boolean {

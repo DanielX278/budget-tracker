@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
-import { Check, Pencil, QrCode } from 'lucide-react';
+import { AlertCircle, Check, Pencil, QrCode } from 'lucide-react';
 import type { SyncCoordinatorState } from '@/lib/syncCoordinator';
 import {
   buildUniversalPairingQrUrl,
@@ -20,8 +20,11 @@ interface PhonePairingQrCardProps {
 
 export function PhonePairingQrCard({ sync }: PhonePairingQrCardProps) {
   const folderConnected = sync.vaultStatus === 'connected';
+  const folderPaused = sync.vaultStatus === 'needs_permission';
   const gdriveConnected = sync.gdriveStatus === 'connected';
+  const gdrivePaused = sync.gdriveStatus === 'needs_reconnect';
   const isReady = folderConnected || gdriveConnected;
+  const isPaused = !isReady && (folderPaused || gdrivePaused);
 
   const vaultId = useMemo(
     () => getOrCreateVaultId(),
@@ -87,6 +90,26 @@ export function PhonePairingQrCard({ sync }: PhonePairingQrCardProps) {
     void sync.syncNow(false);
   };
 
+  if (isPaused) {
+    return (
+      <div className="rounded-3xl bg-[#FEF5E4] p-5 sm:p-6 flex items-center gap-4">
+        <div className="h-12 w-12 rounded-2xl bg-white flex items-center justify-center shrink-0 text-amber-800">
+          <AlertCircle className="h-6 w-6" />
+        </div>
+        <div className="space-y-0.5">
+          <h4 className="text-base font-semibold text-foreground">
+            Reconnect above to show your QR code
+          </h4>
+          <p className="text-sm leading-relaxed text-foreground/75">
+            {folderPaused
+              ? `Your ${folderName} folder is still linked, just paused by your browser.`
+              : 'Your Google Drive account is still linked — just sign in again above.'}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   if (!isReady) {
     return (
       <div className="rounded-3xl bg-[#F4F3EF] p-5 sm:p-6 flex items-center gap-4">
@@ -94,11 +117,11 @@ export function PhonePairingQrCard({ sync }: PhonePairingQrCardProps) {
           <QrCode className="h-6 w-6" />
         </div>
         <div className="space-y-0.5">
-          <h4 className="text-[17px] font-semibold text-foreground">
+          <h4 className="text-base font-semibold text-foreground">
             Ready when you are
           </h4>
-          <p className="text-[14.5px] leading-relaxed text-foreground/75">
-            Connect your iCloud folder or sign in with Google above to get your one-time pairing QR code.
+          <p className="text-sm leading-relaxed text-foreground/75">
+            Choose iCloud Drive or Google Drive above to get your one-time pairing QR code.
           </p>
         </div>
       </div>
@@ -125,11 +148,11 @@ export function PhonePairingQrCard({ sync }: PhonePairingQrCardProps) {
       {/* Plain-English instructions & computer name */}
       <div className="space-y-3.5 flex-1 min-w-0">
         <div className="space-y-1">
-          <h4 className="text-[17px] font-semibold text-foreground">
+          <h4 className="text-base font-semibold text-foreground">
             Scan once with your phone
           </h4>
-          <p className="text-[14.5px] leading-relaxed text-foreground/75">
-            Scan with your phone&apos;s camera. If the native app is installed it opens automatically; otherwise Quick Capture opens right in your browser.
+          <p className="text-sm leading-relaxed text-foreground/75">
+            Point your phone&apos;s camera at this code. It opens the Budget Tracker app automatically, or Quick Capture in your browser if the app isn&apos;t installed yet.
           </p>
         </div>
 
@@ -191,7 +214,7 @@ export function PhonePairingQrCard({ sync }: PhonePairingQrCardProps) {
                     : 'text-foreground/75 hover:text-foreground',
                 )}
               >
-                iPhone (iCloud Folder)
+                iPhone (iCloud Drive)
               </button>
               <button
                 type="button"
@@ -210,8 +233,8 @@ export function PhonePairingQrCard({ sync }: PhonePairingQrCardProps) {
         ) : (
           <p className="text-xs font-medium text-emerald-900/80">
             {effectiveMode === 'icloud'
-              ? 'Pairing via iCloud Folder (best for iPhone). Using Android? Connect Google Drive above instead.'
-              : 'Pairing via Google Drive (works on both iPhone and Android).'}
+              ? 'Pairing through iCloud Drive (best for iPhone).'
+              : 'Pairing through Google Drive (works on both iPhone and Android).'}
           </p>
         )}
       </div>

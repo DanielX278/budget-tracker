@@ -3,6 +3,7 @@ import {
   Database,
   Download,
   FileSpreadsheet,
+  PlayCircle,
   RotateCcw,
   ShieldCheck,
   Trash2,
@@ -12,6 +13,11 @@ import { toast } from 'sonner';
 import { useData } from '@/contexts/DataContext';
 import { exportDatabaseBytes } from '@/lib/database';
 import { createBackupBundle, buildTransactionsCsv, triggerFileDownload } from '@/lib/backup';
+import {
+  PROCESSED_RETENTION_DAYS,
+  getProcessedAutoCleanupEnabled,
+  setProcessedAutoCleanupEnabled,
+} from '@/lib/vaultFolderSync';
 import type { SyncCoordinatorState } from '@/lib/syncCoordinator';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -21,18 +27,25 @@ import { InfoInlineCode, InfoLiveStatus } from '@/components/info/InfoPrimitives
 interface DataBackupsSettingsTabProps {
   persisted: boolean | null;
   sync?: SyncCoordinatorState;
-  onGoToSyncTab: () => void;
+  onGoToPhoneTab: () => void;
+  onOpenOnboarding: () => void;
   onCloseModal: () => void;
+  onSaved: () => void;
 }
 
 export function DataBackupsSettingsTab({
   persisted,
   sync,
-  onGoToSyncTab,
+  onGoToPhoneTab,
+  onOpenOnboarding,
   onCloseModal,
+  onSaved,
 }: DataBackupsSettingsTabProps) {
   const { accounts, transactions, projects, restoreFromBackup, resetAllLocalData } = useData();
   const [includeSecretsInBackup, setIncludeSecretsInBackup] = useState(false);
+  const [autoCleanupProcessed, setAutoCleanupProcessed] = useState<boolean>(() =>
+    getProcessedAutoCleanupEnabled(),
+  );
   const [restoring, setRestoring] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -108,12 +121,12 @@ export function DataBackupsSettingsTab({
 
   return (
     <div className="space-y-8">
-      {/* 1. Local Storage & Vault Status */}
-      <section className="rounded-2xl bg-teal-500/[0.08] dark:bg-teal-400/[0.09] p-6 space-y-3">
+      {/* 1. Local Storage Status */}
+      <section className="rounded-3xl bg-[#E6FAF6] p-5 sm:p-6 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-[17px] font-semibold text-foreground flex items-center gap-2">
-            <ShieldCheck className="h-5 w-5 text-teal-600 dark:text-teal-400" />
-            Local Storage Status
+          <h3 className="text-base font-semibold text-foreground inline-flex items-center gap-2">
+            <ShieldCheck className="h-5 w-5 text-teal-700" aria-hidden="true" />
+            Local storage status
           </h3>
           <InfoLiveStatus
             tone={sync?.vaultStatus === 'connected' || persisted ? 'emerald' : 'amber'}
@@ -128,19 +141,19 @@ export function DataBackupsSettingsTab({
           </InfoLiveStatus>
         </div>
         <p className="text-[15px] leading-relaxed text-foreground/75">
-          Your SQLite database lives privately inside this browser at{' '}
+          Your database is stored privately inside this browser at{' '}
           <InfoInlineCode>{currentOrigin || 'this URL'}</InfoInlineCode>.
           {sync && sync.vaultSupported && sync.vaultStatus !== 'connected' && (
             <>
               {' '}
               <button
                 type="button"
-                onClick={onGoToSyncTab}
-                className="font-medium text-teal-700 dark:text-teal-300 underline underline-offset-4 cursor-pointer"
+                onClick={onGoToPhoneTab}
+                className="font-semibold text-teal-800 underline underline-offset-4 cursor-pointer"
               >
                 Connect a synced folder
               </button>{' '}
-              for automatic disk backups.
+              to keep automatic copies on your computer.
             </>
           )}
         </p>
@@ -149,22 +162,34 @@ export function DataBackupsSettingsTab({
       {/* 2. Export & Backup */}
       <section className="space-y-4">
         <div className="space-y-1">
-          <h3 className="text-[17px] font-semibold text-foreground">Export &amp; backup</h3>
+          <h3 className="text-base font-semibold text-foreground tracking-[-0.015em]">
+            Export &amp; backup
+          </h3>
           <p className="text-[15px] leading-relaxed text-muted-foreground">
-            Download a copy anytime—always back up before clearing browser data or switching computers.
+            Save a copy before clearing your browser data or switching computers.
           </p>
         </div>
 
         <div className="flex flex-wrap gap-2.5">
-          <Button type="button" onClick={handleExportJsonBackup} className="gap-2">
+          <Button type="button" onClick={handleExportJsonBackup} className="rounded-full gap-2">
             <Download className="h-4 w-4" />
             Full Backup (.json)
           </Button>
-          <Button type="button" variant="secondary" onClick={handleExportSqlite} className="gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={handleExportSqlite}
+            className="rounded-full bg-[#F4F3EF] hover:bg-[#ECEAE4] gap-2"
+          >
             <Database className="h-4 w-4" />
             SQLite (.sqlite)
           </Button>
-          <Button type="button" variant="secondary" onClick={handleExportCsv} className="gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={handleExportCsv}
+            className="rounded-full bg-[#F4F3EF] hover:bg-[#ECEAE4] gap-2"
+          >
             <FileSpreadsheet className="h-4 w-4" />
             Spreadsheet (.csv)
           </Button>
@@ -181,17 +206,17 @@ export function DataBackupsSettingsTab({
             htmlFor="settings-include-secrets"
             className="text-sm text-muted-foreground cursor-pointer leading-snug"
           >
-            Include Todoist &amp; Gemini API keys in JSON backup (keep file private if enabled)
+            Include Gemini API key in JSON backup
           </Label>
         </div>
       </section>
 
       {/* 3. Restore Backup */}
-      <section className="pt-6 border-t border-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <section className="pt-6 border-t border-border/45 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1 max-w-lg">
-          <h3 className="text-[17px] font-semibold text-foreground">Restore from backup</h3>
+          <h3 className="text-base font-semibold text-foreground">Restore from backup</h3>
           <p className="text-[15px] leading-relaxed text-muted-foreground">
-            Import a previously exported <InfoInlineCode>.json</InfoInlineCode> file. Replaces your current browser data.
+            Load a saved <InfoInlineCode>.json</InfoInlineCode> backup file. This replaces the data currently in this browser.
           </p>
         </div>
         <input
@@ -206,19 +231,71 @@ export function DataBackupsSettingsTab({
           variant="secondary"
           onClick={() => fileInputRef.current?.click()}
           disabled={restoring}
-          className="gap-2 shrink-0"
+          className="rounded-full bg-[#F4F3EF] hover:bg-[#ECEAE4] gap-2 shrink-0"
         >
           <Upload className="h-4 w-4" />
           {restoring ? 'Restoring…' : 'Import Backup (.json)'}
         </Button>
       </section>
 
-      {/* 4. Danger Zone */}
-      <section className="rounded-2xl bg-rose-500/[0.08] dark:bg-rose-500/[0.11] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      {/* 4. Processed Receipt Cleanup */}
+      <section className="pt-6 border-t border-border/45">
+        <div className="flex items-start justify-between gap-6">
+          <div className="space-y-1 max-w-xl">
+            <Label
+              htmlFor="settings-processed-auto-cleanup"
+              className="text-base font-semibold text-foreground cursor-pointer"
+            >
+              Auto-delete processed receipts after {PROCESSED_RETENTION_DAYS} days
+            </Label>
+            <p className="text-[15px] leading-relaxed text-muted-foreground">
+              Automatically clear out old receipt files after {PROCESSED_RETENTION_DAYS} days once they&apos;ve been imported. Turn this off if you want to keep every file.
+            </p>
+          </div>
+          <Switch
+            id="settings-processed-auto-cleanup"
+            size="default"
+            checked={autoCleanupProcessed}
+            onCheckedChange={(next) => {
+              setAutoCleanupProcessed(next);
+              setProcessedAutoCleanupEnabled(next);
+              toast.success(
+                next
+                  ? `Processed receipts will auto-delete after ${PROCESSED_RETENTION_DAYS} days`
+                  : 'Processed receipts will be kept indefinitely',
+              );
+              onSaved();
+            }}
+            className="mt-1 shrink-0"
+          />
+        </div>
+      </section>
+
+      {/* 5. Setup Studio & Sample Data */}
+      <section className="rounded-3xl bg-[#E7F8F0] px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-0.5">
+          <h3 className="text-base font-semibold text-foreground">Setup studio &amp; sample data</h3>
+          <p className="text-sm leading-relaxed text-foreground/75">
+            Open the guided setup again anytime to add starter accounts or explore with sample data.
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={onOpenOnboarding}
+          className="gap-2 shrink-0 rounded-full bg-white hover:bg-white/90 text-foreground"
+        >
+          <PlayCircle className="h-4 w-4 text-emerald-700" />
+          <span>Open Setup Studio</span>
+        </Button>
+      </section>
+
+      {/* 6. Danger Zone */}
+      <section className="rounded-3xl bg-[#FFEBEF] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1 max-w-lg">
-          <h3 className="text-[16px] font-semibold text-destructive">Reset local data</h3>
-          <p className="text-[14.5px] leading-relaxed text-foreground/75">
-            Permanently wipe all accounts, transactions, projects, and settings stored in this browser.
+          <h3 className="text-base font-semibold text-rose-800">Reset local data</h3>
+          <p className="text-sm leading-relaxed text-foreground/75">
+            Permanently remove all accounts, transactions, projects, and settings stored in this browser.
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -228,7 +305,7 @@ export function DataBackupsSettingsTab({
               variant="ghost"
               size="sm"
               onClick={() => setConfirmReset(false)}
-              className="gap-1.5"
+              className="rounded-full gap-1.5"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Cancel
@@ -239,7 +316,7 @@ export function DataBackupsSettingsTab({
             variant="destructive"
             size="sm"
             onClick={() => void handleResetAll()}
-            className="gap-1.5"
+            className="rounded-full gap-1.5"
           >
             <Trash2 className="h-4 w-4" />
             {confirmReset ? 'Confirm Wipe' : 'Reset Data'}

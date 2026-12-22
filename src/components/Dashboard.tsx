@@ -64,7 +64,6 @@ import {
 import { getEffectiveCashflowType } from '@/lib/transfer-utils';
 import { isTransactionNeedingReview } from '@/lib/review-reasons';
 import { ConcaveBridge, CurrentCashCard, DashboardForecastPipeline } from '@/components/dashboard/DashboardForecastPipeline';
-import { DashboardSettings } from '@/components/dashboard/DashboardSettings';
 import { NeedsReviewBanner } from '@/components/dashboard/NeedsReviewBanner';
 import {
   RecentTransactionsSettings,
@@ -95,9 +94,9 @@ export function Dashboard({ onOpenProject, onAddSpendingEstimate }: DashboardPro
     baseCurrency, ratesVersion,
     projectionMonths: selectedMonths, setProjectionMonths,
     projectionDate: selectedDate, setProjectionDate,
-    dashboardForecastLayout, setDashboardForecastLayout,
-    dashboardSeparateCurrentCash, setDashboardSeparateCurrentCash,
-    reviewLayout, setReviewLayout, reviewRules,
+    dashboardForecastLayout,
+    dashboardSeparateCurrentCash,
+    reviewLayout, reviewRules,
   } = useData();
   const projection = useProjection();
   const projection12m = useProjection(12);
@@ -1421,18 +1420,6 @@ export function Dashboard({ onOpenProject, onAddSpendingEstimate }: DashboardPro
 
           {!dashboardSeparateCurrentCash && moveAccountsToRightCol && accountsSection}
         </div>
-      </div>
-
-      {/* Bottom-right Dashboard Customize Settings */}
-      <div className="fixed bottom-20 right-4 lg:bottom-5 lg:right-6 z-30">
-        <DashboardSettings
-          separateCurrentCash={dashboardSeparateCurrentCash}
-          onSeparateCurrentCashChange={setDashboardSeparateCurrentCash}
-          forecastLayout={dashboardForecastLayout}
-          onForecastLayoutChange={setDashboardForecastLayout}
-          reviewLayout={reviewLayout}
-          onReviewLayoutChange={setReviewLayout}
-        />
       </div>
 
       {/* Add Project Dialog */}

@@ -10,8 +10,7 @@
     "preview": "vite preview",
     "test": "node --import ./tests/register-ts.mjs --test tests/core.test.ts",
     "android:sim": "bash android/dev.sh",
-    "android:watch": "bash android/dev.sh --watch",
-    "postinstall": "bash scripts/nosync.sh"
+    "android:watch": "bash android/dev.sh --watch"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.2.2",

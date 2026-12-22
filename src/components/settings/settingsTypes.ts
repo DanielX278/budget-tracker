@@ -1,25 +1,36 @@
-export type SettingsTabId = 'general' | 'sync' | 'ai' | 'keywords' | 'data';
+export type SettingsTabId =
+  | 'personalize'
+  | 'phone'
+  | 'categorization'
+  | 'data'
+  | 'advanced';
 
 export type SettingsTabInput =
   | SettingsTabId
+  | 'general'
+  | 'sync'
   | 'integrations'
-  | 'categorization';
+  | 'ai'
+  | 'keywords';
 
 export function normalizeSettingsTab(tab?: SettingsTabInput): SettingsTabId {
   switch (tab) {
+    case 'phone':
     case 'sync':
     case 'integrations':
-      return 'sync';
-    case 'ai':
-      return 'ai';
-    case 'keywords':
+      return 'phone';
     case 'categorization':
-      return 'keywords';
+    case 'keywords':
+      return 'categorization';
     case 'data':
       return 'data';
+    case 'advanced':
+    case 'ai':
+      return 'advanced';
+    case 'personalize':
     case 'general':
     default:
-      return 'general';
+      return 'personalize';
   }
 }
 
@@ -27,52 +38,37 @@ export interface SettingsTabMeta {
   id: SettingsTabId;
   label: string;
   pillActive: string;
-  accentText: string;
-  softBand: string;
 }
 
 export const SETTINGS_TABS: SettingsTabMeta[] = [
   {
-    id: 'general',
-    label: 'General',
+    id: 'personalize',
+    label: 'Personalize',
     pillActive: 'bg-emerald-700 text-white',
-    accentText: 'text-emerald-800',
-    softBand: 'bg-emerald-50/85',
   },
   {
-    id: 'sync',
-    label: 'Sync',
+    id: 'phone',
+    label: 'Phone & Sync',
     pillActive: 'bg-sky-700 text-white',
-    accentText: 'text-sky-800',
-    softBand: 'bg-sky-50/85',
   },
   {
-    id: 'ai',
-    label: 'AI & Testing',
+    id: 'categorization',
+    label: 'Categories & Rules',
     pillActive: 'bg-violet-700 text-white',
-    accentText: 'text-violet-800',
-    softBand: 'bg-violet-50/85',
-  },
-  {
-    id: 'keywords',
-    label: 'Keywords',
-    pillActive: 'bg-amber-700 text-white',
-    accentText: 'text-amber-800',
-    softBand: 'bg-amber-50/85',
   },
   {
     id: 'data',
-    label: 'Data & Backups',
+    label: 'Data & Backup',
     pillActive: 'bg-teal-700 text-white',
-    accentText: 'text-teal-800',
-    softBand: 'bg-teal-50/85',
+  },
+  {
+    id: 'advanced',
+    label: 'Advanced & Legacy',
+    pillActive: 'bg-[#16181D] text-white',
   },
 ];
 
 export interface PersistedSettingsForm {
-  todoistToken: string;
-  todoistProjectId: string;
-  todoistInboxId: string;
   aiToken: string;
   aiModel: string;
 }
